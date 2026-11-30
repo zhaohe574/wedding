@@ -39,6 +39,7 @@ class DecoratePageLogic extends BaseLogic
     private const HOME_WIDGET_ORDER = [
         'banner',
         'home-brand',
+        'home-media-showcase',
         'home-service-categories',
         'home-recommend',
         'home-lucky-days',

@@ -58,6 +58,7 @@ import {
     normalizeHomeBrandContent,
     normalizeHomeHeroContent,
     normalizeHomeLuckyDaysContent,
+    normalizeHomeMediaShowcaseContent,
     normalizeHomePopupContent,
     normalizeHomeRecommendContent,
     normalizeHomeServiceCategoriesContent,
@@ -155,6 +156,7 @@ const parseJsonValue = <T,>(value: any, fallback: T): T => {
 const WIDGET_CONTENT_NORMALIZERS: Record<string, (raw: any) => any> = {
     banner: normalizeHomeHeroContent,
     'home-brand': normalizeHomeBrandContent,
+    'home-media-showcase': normalizeHomeMediaShowcaseContent,
     'home-service-categories': normalizeHomeServiceCategoriesContent,
     'home-recommend': normalizeHomeRecommendContent,
     'home-lucky-days': normalizeHomeLuckyDaysContent,

@@ -67,6 +67,51 @@
             <div v-if="isHidden('home-brand')" class="pv-hidden-mask">该组件已隐藏</div>
         </div>
 
+        <!-- ============ 图文视频橱窗（home-media-showcase） ============ -->
+        <div
+            class="pv-block"
+            :class="{ 'is-active': selected === indexOf('home-media-showcase') }"
+            @click="select('home-media-showcase')"
+        >
+            <span class="pv-block__tag">图文视频橱窗</span>
+            <div v-if="mediaShowcaseItems.length" class="media-showcase">
+                <div
+                    class="media-showcase__stage"
+                    :style="{ height: `calc(${mediaShowcaseHeight} * var(--pv-rpx, 0.5px))` }"
+                >
+                    <img
+                        v-if="currentMediaItem && currentMediaItem.image"
+                        class="media-showcase__media"
+                        :src="currentMediaItem.image"
+                        alt=""
+                    />
+                    <div v-else class="media-showcase__media media-showcase__media--blank" />
+
+                    <template v-if="currentMediaItem && currentMediaItem.type === 'video'">
+                        <div class="media-showcase__scrim" />
+                        <div class="media-showcase__play">
+                            <div class="media-showcase__play-tri" />
+                        </div>
+                        <span v-if="currentMediaItem.duration" class="media-showcase__duration">
+                            {{ currentMediaItem.duration }}
+                        </span>
+                    </template>
+
+                    <div v-if="mediaShowcaseItems.length > 1" class="media-showcase__dots">
+                        <span
+                            v-for="(item, i) in mediaShowcaseItems"
+                            :key="item.key"
+                            class="media-showcase__dot"
+                            :class="{ 'is-active': i === mediaShowcaseIndex }"
+                            @click.stop="mediaShowcaseIndex = i"
+                        />
+                    </div>
+                </div>
+            </div>
+            <div v-else class="pv-empty">未配置图片或视频，真机不显示本区块</div>
+            <div v-if="isHidden('home-media-showcase')" class="pv-hidden-mask">该组件已隐藏</div>
+        </div>
+
         <!-- ============ 四宫格（home-service-categories） ============ -->
         <div
             class="pv-block"
@@ -77,7 +122,10 @@
             <div
                 v-if="quickEntries.length"
                 class="tile-grid"
-                :class="`tile-grid--${categoryLayout}`"
+                :class="[
+                    `tile-grid--${categoryLayout}`,
+                    { 'tile-grid--after-showcase': mediaShowcaseVisible }
+                ]"
             >
                 <div
                     v-for="(entry, i) in quickEntries"
@@ -212,6 +260,7 @@
  * 与小程序 `pages/index/index.vue` 的关系：
  *   - **几何参数同源**：所有尺寸直接抄小程序的 rpx 数字，用 `rpx()` 换算成 px；
  *   - **装驱动的部分**：banner(首屏含上浮文字) / home-brand(数据条) /
+ *     home-media-showcase(图文视频橱窗，可切换素材) /
  *     home-service-categories(四宫格，含单卡高度) / home-recommend(本期推荐，仅显隐) /
  *     home-lucky-days(近期吉日，仅显隐) / home-flow(服务承诺) / home-popup-ad(弹窗)；
  *   - **兜底文案同源**：首屏文案与断行规则来自 `shared/contracts/decorate.ts`，
@@ -232,11 +281,13 @@ import {
     HOME_FLOW_DEFAULTS,
     HOME_SERVICE_CATEGORIES_DEFAULTS,
     isDecorateLinkConfigured,
+    isHomeMediaShowcaseItemValid,
+    normalizeHomeMediaShowcaseContent,
     normalizeHomeServiceCategoryItem,
     resolveHomeHeroHeight,
     resolveHomeHeroText
 } from '@shared/contracts/decorate'
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 const props = defineProps<{
     /** 当前页的组件列表（编辑态草稿） */
@@ -331,6 +382,41 @@ const stats = computed<Array<{ value: string; label: string }>>(() => {
         .filter((s: any) => s && s.value !== undefined && s.value !== null && s.value !== '')
         .slice(0, 3)
 })
+
+/* ---------------- home-media-showcase ---------------- */
+/** 橱窗整体：高度与条目；关闭或无有效素材时整块不显示，与真机同口径 */
+const mediaShowcaseContent = computed(() =>
+    normalizeHomeMediaShowcaseContent(contentOf('home-media-showcase'))
+)
+const mediaShowcaseItems = computed(() => {
+    const content = mediaShowcaseContent.value
+    return content.data
+        .filter(isHomeMediaShowcaseItemValid)
+        .map((item, index) => ({
+            key: `ms-${index}-${item.type}`,
+            type: item.type,
+            // 视频封面留空时回落到 image，与真机一致
+            image: toUrl(item.type === 'video' ? item.poster || item.image : item.image),
+            duration: item.duration
+        }))
+})
+const mediaShowcaseHeight = computed(() => mediaShowcaseContent.value.height)
+const mediaShowcaseIndex = ref(0)
+const currentMediaItem = computed(
+    () => mediaShowcaseItems.value[mediaShowcaseIndex.value] || mediaShowcaseItems.value[0] || null
+)
+const mediaShowcaseVisible = computed(
+    () => mediaShowcaseContent.value.enabled === 1 && mediaShowcaseItems.value.length > 0
+)
+
+/** 列表变化（删素材/改类型）时把预览下标夹回有效范围，避免预览空白 */
+watch(
+    () => mediaShowcaseItems.value.length,
+    (len) => {
+        const max = Math.max(0, len - 1)
+        if (mediaShowcaseIndex.value > max) mediaShowcaseIndex.value = max
+    }
+)
 
 /* ---------------- home-service-categories ---------------- */
 /** 四宫格布局：bento 错落 / grid 均分双列，与真机同字段 */
@@ -641,6 +727,99 @@ const popupEnabled = computed(() => Number(contentOf('home-popup-ad')?.enabled) 
     }
 }
 
+/* ---------------- 图文视频橱窗 ---------------- */
+.media-showcase {
+    padding: rpx(36) rpx(42) 0;
+
+    &__stage {
+        position: relative;
+        width: 100%;
+        overflow: hidden;
+        border-radius: $r-md;
+        background: $ink;
+        box-shadow: $shadow-card;
+    }
+
+    &__media {
+        position: absolute;
+        inset: 0;
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+
+        &--blank {
+            background: linear-gradient(135deg, #211d19 0%, #14110f 100%);
+        }
+    }
+
+    &__scrim {
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(180deg, rgba(24, 22, 20, 0) 42%, rgba(24, 22, 20, 0.34) 100%);
+        pointer-events: none;
+    }
+
+    &__play {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: rpx(104);
+        height: rpx(104);
+        border-radius: $r-pill;
+        background: rgba(20, 17, 15, 0.28);
+        backdrop-filter: blur(3px);
+    }
+
+    &__play-tri {
+        width: 0;
+        height: 0;
+        margin-left: rpx(8);
+        border-left: rpx(28) solid rgba(255, 255, 255, 0.92);
+        border-top: rpx(16) solid transparent;
+        border-bottom: rpx(16) solid transparent;
+    }
+
+    &__duration {
+        position: absolute;
+        right: rpx(22);
+        bottom: rpx(20);
+        padding: rpx(4) rpx(12);
+        border-radius: 4px;
+        background: rgba(20, 17, 15, 0.42);
+        font-size: 10px;
+        line-height: 1;
+        color: $on-dark;
+    }
+
+    &__dots {
+        position: absolute;
+        left: 50%;
+        bottom: rpx(18);
+        transform: translateX(-50%);
+        display: flex;
+        align-items: center;
+        gap: rpx(8);
+    }
+
+    &__dot {
+        width: rpx(10);
+        height: rpx(10);
+        border-radius: $r-pill;
+        background: rgba(255, 255, 255, 0.44);
+        cursor: pointer;
+
+        &.is-active {
+            width: rpx(28);
+            background: rgba(255, 255, 255, 0.96);
+        }
+    }
+}
+
 /* ---------------- 四宫格图文入口 ---------------- */
 .tile-grid {
     display: grid;
@@ -648,6 +827,11 @@ const popupEnabled = computed(() => Number(contentOf('home-popup-ad')?.enabled) 
     align-items: start;
     gap: rpx(18);
     padding: rpx(36) rpx(42) 0;
+
+    /* 上方有橱窗时收紧节奏，与真机 padding-top: 20rpx 一致 */
+    &--after-showcase {
+        padding-top: rpx(20);
+    }
 
     /* 均分双列：所有入口同尺寸，不再按 size 跨行跨列 */
     &--grid .tile {

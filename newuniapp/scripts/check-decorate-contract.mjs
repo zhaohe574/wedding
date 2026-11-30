@@ -215,6 +215,8 @@ const HOME_FIELD_PAIRS = [
     ['首屏主图数据项（HomeHeroItem）', 'HomeHeroItem', 'normalizeHeroItem', 'private static function buildDefaultBanner'],
     ['数据条内容（HomeBrandContent）', 'HomeBrandContent', 'normalizeBrandContent', 'private static function normalizeBrandStat'],
     ['数据条统计项（HomeBrandStat）', 'HomeBrandStat', 'normalizeBrandStat', 'private static function buildDefaultBrand'],
+    ['图文视频橱窗内容（HomeMediaShowcaseContent）', 'HomeMediaShowcaseContent', 'normalizeMediaShowcaseContent', 'private static function normalizeMediaShowcaseItem'],
+    ['图文视频橱窗项（HomeMediaShowcaseItem）', 'HomeMediaShowcaseItem', 'normalizeMediaShowcaseItem', 'private static function buildDefaultMediaShowcase'],
     ['四宫格内容（HomeServiceCategoriesContent）', 'HomeServiceCategoriesContent', 'normalizeCategoriesContent', 'private static function normalizeCategoryItem'],
     ['四宫格入口项（HomeServiceCategoryItem）', 'HomeServiceCategoryItem', 'normalizeCategoryItem', 'private static function buildDefaultCategories'],
     ['本期推荐内容（HomeRecommendContent）', 'HomeRecommendContent', 'normalizeRecommendContent', 'private static function buildDefaultRecommend'],

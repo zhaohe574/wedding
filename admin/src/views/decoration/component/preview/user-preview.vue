@@ -259,7 +259,7 @@ const orders = [
     { key: 'refund', label: '售后', count: 0, urgent: false, icon: Headset }
 ]
 
-/** 普通访客视角：服务人员工作台仅 is_staff=1 时出现，预览不展示 */
+/** 普通访客视角：「服务人员工作台」与「经营驾驶舱」均仅对有权限角色展示，预览不展示 */
 const more = ['我的钱包', '通知与提醒', '客服与帮助', '关于我们']
 
 const tabs = [

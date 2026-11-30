@@ -90,6 +90,7 @@ export const DECORATE_PAGES: DecoratePageDef[] = [
         widgets: [
             'banner',
             'home-brand',
+            'home-media-showcase',
             'home-service-categories',
             'home-recommend',
             'home-lucky-days',
@@ -156,6 +157,7 @@ export const DECORATE_PAGE_IDS = DECORATE_PAGES.map((p) => p.id)
 export const HOME_WIDGET_TITLES: Record<string, string> = {
     banner: '首屏主图',
     'home-brand': '数据条',
+    'home-media-showcase': '图文视频橱窗',
     'home-service-categories': '四宫格入口',
     'home-recommend': '本期推荐',
     'home-lucky-days': '近期吉日',
@@ -708,7 +710,116 @@ export function normalizeHomeBrandContent(raw: unknown): HomeBrandContent {
 }
 
 /* ------------------------------------------------------------------ *
- * 5.2 首页四宫格入口（home-service-categories）
+ * 5.2 首页图文视频橱窗（home-media-showcase）
+ * ------------------------------------------------------------------ */
+
+/**
+ * 橱窗整体高度（rpx，750 设计宽基准）。
+ * 默认 374 = （750 - 左右各 42rpx 边距）按 16:9 算出的高度，改默认值前先对一遍设计稿。
+ */
+export const HOME_MEDIA_SHOWCASE_HEIGHT_MIN = 240
+export const HOME_MEDIA_SHOWCASE_HEIGHT_MAX = 640
+export const HOME_MEDIA_SHOWCASE_HEIGHT_DEFAULT = 374
+
+/** 视频自动轮播间隔（秒） */
+export const HOME_MEDIA_SHOWCASE_INTERVAL_MIN = 2
+export const HOME_MEDIA_SHOWCASE_INTERVAL_MAX = 15
+export const HOME_MEDIA_SHOWCASE_INTERVAL_DEFAULT = 5
+
+/** 横向轮播条目上限：超过 10 条首页会过长，服务端保存时截断 */
+export const HOME_MEDIA_SHOWCASE_MAX_ITEMS = 10
+
+export type HomeMediaShowcaseItemType = 'image' | 'video'
+
+export const HOME_MEDIA_SHOWCASE_TYPES: ReadonlyArray<{
+    value: HomeMediaShowcaseItemType
+    label: string
+}> = [
+    { value: 'image', label: '图片' },
+    { value: 'video', label: '视频' }
+]
+
+export interface HomeMediaShowcaseItem {
+    /** '0' = 这一条不显示（配置保留，随时可开回来） */
+    is_show: '0' | '1'
+    type: HomeMediaShowcaseItemType
+    /** 图片素材；video 类型时作为封面兜底 */
+    image: string
+    video_url: string
+    /** 视频封面；留空时前端回落到 image */
+    poster: string
+    /** 时长角标文案，如 00:32 */
+    duration: string
+    link: DecorateLink
+}
+
+export interface HomeMediaShowcaseContent {
+    enabled: Int01
+    /** 橱窗高度，rpx（750 宽基准），区间 [HOME_MEDIA_SHOWCASE_HEIGHT_MIN, HOME_MEDIA_SHOWCASE_HEIGHT_MAX] */
+    height: number
+    autoplay: Int01
+    /** 自动轮播间隔（秒），区间 [HOME_MEDIA_SHOWCASE_INTERVAL_MIN, HOME_MEDIA_SHOWCASE_INTERVAL_MAX] */
+    interval: number
+    data: HomeMediaShowcaseItem[]
+}
+
+/**
+ * 默认值刻意留空 data：运营没配素材时真机整块不显示，
+ * 不在首页凭空造一张图或一段视频。
+ */
+export const HOME_MEDIA_SHOWCASE_DEFAULTS: HomeMediaShowcaseContent = {
+    enabled: 1,
+    height: HOME_MEDIA_SHOWCASE_HEIGHT_DEFAULT,
+    autoplay: 1,
+    interval: HOME_MEDIA_SHOWCASE_INTERVAL_DEFAULT,
+    data: []
+}
+
+export function normalizeHomeMediaShowcaseItem(raw: any): HomeMediaShowcaseItem {
+    return {
+        is_show: String(raw?.is_show ?? '1') === '0' ? '0' : '1',
+        type: raw?.type === 'video' ? 'video' : 'image',
+        image: toText(raw?.image),
+        video_url: toText(raw?.video_url),
+        poster: toText(raw?.poster),
+        duration: toText(raw?.duration).slice(0, 16),
+        link: normalizeLink(raw?.link)
+    }
+}
+
+export function normalizeHomeMediaShowcaseContent(raw: any): HomeMediaShowcaseContent {
+    return {
+        enabled: toInt01(raw?.enabled, HOME_MEDIA_SHOWCASE_DEFAULTS.enabled),
+        height: clampInt(
+            raw?.height,
+            HOME_MEDIA_SHOWCASE_HEIGHT_MIN,
+            HOME_MEDIA_SHOWCASE_HEIGHT_MAX,
+            HOME_MEDIA_SHOWCASE_HEIGHT_DEFAULT
+        ),
+        autoplay: toInt01(raw?.autoplay, HOME_MEDIA_SHOWCASE_DEFAULTS.autoplay),
+        interval: clampInt(
+            raw?.interval,
+            HOME_MEDIA_SHOWCASE_INTERVAL_MIN,
+            HOME_MEDIA_SHOWCASE_INTERVAL_MAX,
+            HOME_MEDIA_SHOWCASE_INTERVAL_DEFAULT
+        ),
+        // 不合并默认值：运营删空就是删空
+        data: Array.isArray(raw?.data)
+            ? raw.data.slice(0, HOME_MEDIA_SHOWCASE_MAX_ITEMS).map(normalizeHomeMediaShowcaseItem)
+            : []
+    }
+}
+
+/** 这一条是否真的能展示：类型对应的素材必须非空 */
+export function isHomeMediaShowcaseItemValid(item: HomeMediaShowcaseItem): boolean {
+    return (
+        item.is_show === '1' &&
+        (item.type === 'video' ? Boolean(item.video_url.trim()) : Boolean(item.image.trim()))
+    )
+}
+
+/* ------------------------------------------------------------------ *
+ * 5.3 首页四宫格入口（home-service-categories）
  * ------------------------------------------------------------------ */
 
 /** 入口版式：大图（占两行）/ 小图（标准格）/ 通栏（占两列） */
@@ -898,7 +1009,7 @@ export function normalizeHomeServiceCategoriesContent(
 }
 
 /* ------------------------------------------------------------------ *
- * 5.3 首页「本期推荐」与「近期吉日」（仅后台显隐开关）
+ * 5.4 首页「本期推荐」与「近期吉日」（仅后台显隐开关）
  * ------------------------------------------------------------------ */
 
 export interface HomeRecommendContent {

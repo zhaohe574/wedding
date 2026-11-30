@@ -13,6 +13,7 @@ export type DecorateWidgetName =
     | 'nav'
     | 'middle-banner'
     | 'home-brand'
+    | 'home-media-showcase'
     | 'home-feature-carousel'
     | 'home-service-categories'
     | 'home-recommend'
@@ -52,6 +53,7 @@ export interface DecoratePage {
 export const HOME_WIDGET_ORDER: DecorateWidgetName[] = [
     'banner',
     'home-brand',
+    'home-media-showcase',
     'home-service-categories',
     'home-recommend',
     'home-lucky-days',

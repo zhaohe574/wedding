@@ -8,11 +8,11 @@ declare(strict_types=1);
 namespace app\common\service;
 
 /**
- * 首页装修 7 个组件的数据契约（服务端镜像）。
+ * 首页装修 8 个组件的数据契约（服务端镜像）。
  *
  * ⚠ 字段定义与 `shared/contracts/decorate.ts` 的
- *   HomeHeroContent / HomeBrandContent / HomeServiceCategoriesContent /
- *   HomeRecommendContent / HomeLuckyDaysContent /
+ *   HomeHeroContent / HomeBrandContent / HomeMediaShowcaseContent /
+ *   HomeServiceCategoriesContent / HomeRecommendContent / HomeLuckyDaysContent /
  *   HomeFlowContent / HomePopupAdContent 一一对应，改字段时两边一起改。
  *
  * 为什么要有这个类：
@@ -33,6 +33,7 @@ class HomeDecorateService
     public const WIDGET_ORDER = [
         'banner',
         'home-brand',
+        'home-media-showcase',
         'home-service-categories',
         'home-recommend',
         'home-lucky-days',
@@ -48,6 +49,7 @@ class HomeDecorateService
     public const WIDGET_TITLES = [
         'banner' => '首屏主图',
         'home-brand' => '数据条',
+        'home-media-showcase' => '图文视频橱窗',
         'home-service-categories' => '四宫格入口',
         'home-recommend' => '本期推荐',
         'home-lucky-days' => '近期吉日',
@@ -64,6 +66,18 @@ class HomeDecorateService
     /** 四宫格单卡自定义高度（rpx，750 设计宽基准；0 = 跟随版式默认） */
     private const CATEGORY_ITEM_HEIGHT_MIN = 100;
     private const CATEGORY_ITEM_HEIGHT_MAX = 600;
+
+    /**
+     * 图文视频橱窗（rpx / 秒），与 shared/contracts/decorate.ts 的
+     * HOME_MEDIA_SHOWCASE_* 一一对应。
+     */
+    private const MEDIA_SHOWCASE_HEIGHT_MIN = 240;
+    private const MEDIA_SHOWCASE_HEIGHT_MAX = 640;
+    private const MEDIA_SHOWCASE_HEIGHT_DEFAULT = 374;
+    private const MEDIA_SHOWCASE_INTERVAL_MIN = 2;
+    private const MEDIA_SHOWCASE_INTERVAL_MAX = 15;
+    private const MEDIA_SHOWCASE_INTERVAL_DEFAULT = 5;
+    private const MEDIA_SHOWCASE_MAX_ITEMS = 10;
 
     /**
      * 首屏主图高度（rpx，750 设计宽基准），
@@ -84,6 +98,7 @@ class HomeDecorateService
         return match ($widgetName) {
             'banner' => self::buildDefaultBanner(),
             'home-brand' => self::buildDefaultBrand(),
+            'home-media-showcase' => self::buildDefaultMediaShowcase(),
             'home-service-categories' => self::buildDefaultCategories(),
             'home-recommend' => self::buildDefaultRecommend(),
             'home-lucky-days' => self::buildDefaultLuckyDays(),
@@ -162,6 +177,7 @@ class HomeDecorateService
         return match ($widgetName) {
             'banner' => self::normalizeHeroContent($content),
             'home-brand' => self::normalizeBrandContent($content),
+            'home-media-showcase' => self::normalizeMediaShowcaseContent($content),
             'home-service-categories' => self::normalizeCategoriesContent($content),
             'home-recommend' => self::normalizeRecommendContent($content),
             'home-lucky-days' => self::normalizeLuckyDaysContent($content),
@@ -319,6 +335,87 @@ class HomeDecorateService
     private static function normalizeBrandStyle($value): string
     {
         return (string)$value === 'card' ? 'card' : 'glass';
+    }
+
+    /* ------------------------------------------------------------------ *
+     * 图文视频橱窗（home-media-showcase）
+     * ------------------------------------------------------------------ */
+
+    /**
+     * @notes 橱窗内容：不合并默认值，运营删空就是删空
+     * @param array $content
+     * @return array
+     */
+    private static function normalizeMediaShowcaseContent(array $content): array
+    {
+        $list = self::listValue($content['data'] ?? []);
+        $items = [];
+        foreach (array_slice($list, 0, self::MEDIA_SHOWCASE_MAX_ITEMS) as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $items[] = self::normalizeMediaShowcaseItem($item);
+        }
+
+        return [
+            'enabled' => self::int01($content['enabled'] ?? 1),
+            'height' => self::clampInt(
+                $content['height'] ?? null,
+                self::MEDIA_SHOWCASE_HEIGHT_MIN,
+                self::MEDIA_SHOWCASE_HEIGHT_MAX,
+                self::MEDIA_SHOWCASE_HEIGHT_DEFAULT
+            ),
+            'autoplay' => self::int01($content['autoplay'] ?? 1),
+            'interval' => self::clampInt(
+                $content['interval'] ?? null,
+                self::MEDIA_SHOWCASE_INTERVAL_MIN,
+                self::MEDIA_SHOWCASE_INTERVAL_MAX,
+                self::MEDIA_SHOWCASE_INTERVAL_DEFAULT
+            ),
+            'data' => $items,
+        ];
+    }
+
+    /**
+     * @notes 单条素材：type 决定图片 / 视频哪个素材生效
+     * @param array $item
+     * @return array
+     */
+    private static function normalizeMediaShowcaseItem(array $item): array
+    {
+        $type = (string)($item['type'] ?? '');
+
+        return [
+            'is_show' => self::flag01($item['is_show'] ?? '1'),
+            'type' => in_array($type, ['image', 'video'], true) ? $type : 'image',
+            'image' => (string)($item['image'] ?? ''),
+            'video_url' => (string)($item['video_url'] ?? ''),
+            'poster' => (string)($item['poster'] ?? ''),
+            'duration' => self::limitText((string)($item['duration'] ?? ''), 16),
+            'link' => self::normalizeLink($item['link'] ?? []),
+        ];
+    }
+
+    /**
+     * @notes 默认图文视频橱窗组件：素材留空，真机无内容时整块不显示
+     * @return array
+     */
+    private static function buildDefaultMediaShowcase(): array
+    {
+        return [
+            'id' => uniqid('home_media_', true),
+            'title' => self::WIDGET_TITLES['home-media-showcase'],
+            'name' => 'home-media-showcase',
+            'pageScope' => ['home'],
+            'content' => [
+                'enabled' => 1,
+                'height' => self::MEDIA_SHOWCASE_HEIGHT_DEFAULT,
+                'autoplay' => 1,
+                'interval' => self::MEDIA_SHOWCASE_INTERVAL_DEFAULT,
+                'data' => [],
+            ],
+            'styles' => [],
+        ];
     }
 
     /* ------------------------------------------------------------------ *

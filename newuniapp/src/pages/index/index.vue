@@ -160,11 +160,25 @@
             </view>
         </view>
 
+        <!-- ============ 图文视频橱窗（装修 home-media-showcase 驱动；无有效素材时不渲染） ============ -->
+        <home-media-showcase
+            ref="mediaShowcaseRef"
+            :content="mediaShowcaseContent"
+            :resolve-url="resolveMediaUrl"
+        />
+
         <!-- ============ 四宫格 / 编辑部拼版（装修 home-service-categories 驱动；组件缺失才用内置四条） ============ -->
         <view
             v-if="quickEntries.length"
             class="tile-grid"
-            :class="[`tile-grid--${quickLayout}`, { stagger: quickStaggerOn, 'is-in': quickStaggerIn }]"
+            :class="[
+                `tile-grid--${quickLayout}`,
+                {
+                    stagger: quickStaggerOn,
+                    'is-in': quickStaggerIn,
+                    'tile-grid--after-showcase': hasMediaShowcase
+                }
+            ]"
         >
             <template v-for="(entry, index) in quickEntries" :key="entry.key">
                 <!-- #ifdef MP-WEIXIN -->
@@ -447,14 +461,23 @@
  *  - 本期推荐与吉日卡：**无数据（含请求失败）时整块不渲染**，连 section-header 一起隐藏。
  */
 import { computed, onUnmounted, reactive, ref, watch } from 'vue'
-import { onLoad, onReady, onShareAppMessage, onShareTimeline, onShow } from '@dcloudio/uni-app'
+import {
+    onHide,
+    onLoad,
+    onReady,
+    onShareAppMessage,
+    onShareTimeline,
+    onShow
+} from '@dcloudio/uni-app'
 import {
     HOME_FLOW_DEFAULTS,
     HOME_SERVICE_CATEGORIES_DEFAULTS,
     findWidget,
+    isHomeMediaShowcaseItemValid,
     normalizeHomeBrandContent,
     normalizeHomeFlowContent,
     normalizeHomeLuckyDaysContent,
+    normalizeHomeMediaShowcaseContent,
     normalizeHomeRecommendContent,
     normalizeHomeServiceCategoriesContent,
     parseDecoratePage,
@@ -479,6 +502,7 @@ import { report } from '@/platform/report'
 import { getDeviceInfo, getNavBarHeight } from '@/platform/device'
 import { bootTrace } from '@/utils/boot-trace'
 import { claimSplashEntry } from '@/utils/splash'
+import HomeMediaShowcase from './components/home-media-showcase.vue'
 
 /** 页面 setup 已执行（用于区分「JS 晚到」还是「框架延迟调 onLoad」） */
 bootTrace('index:setup')
@@ -548,6 +572,20 @@ const staff = ref<any[]>([])
 const brandContent = computed(() =>
     normalizeHomeBrandContent(findWidget<any>(page as any, 'home-brand'))
 )
+
+/**
+ * 图文视频橱窗：装修 home-media-showcase 的 content。
+ * 契约默认 data 留空，运营没配素材时真机整块不渲染。
+ */
+const mediaShowcaseContent = computed(() =>
+    normalizeHomeMediaShowcaseContent(findWidget<any>(page as any, 'home-media-showcase'))
+)
+const hasMediaShowcase = computed(
+    () =>
+        mediaShowcaseContent.value.enabled === 1 &&
+        mediaShowcaseContent.value.data.some(isHomeMediaShowcaseItemValid)
+)
+const mediaShowcaseRef = ref<InstanceType<typeof HomeMediaShowcase> | null>(null)
 
 const stats = computed<Array<{ value: string; label: string }>>(() => {
     if (brandContent.value.enabled !== 1) return []
@@ -991,11 +1029,24 @@ const luckyVisible = computed(
             (luckyState.value === 'ready' && luckySlots.value.length > 0))
 )
 
+/**
+ * 媒体地址规范化：绝对地址原样返回；相对路径与 domain 之间只留一个斜杠，
+ * 避免后台存 `/uploads/x.jpg`、域名又以 `/` 结尾时拼出 `//`。
+ */
+function resolveMediaUrl(url?: string) {
+    const value = String(url || '').trim()
+    if (!value) return ''
+    if (/^https?:/i.test(value)) return value
+    const domain = String((appStore.config && (appStore.config as any).domain) || '').replace(
+        /\/+$/,
+        ''
+    )
+    if (!domain) return value
+    return `${domain}/${value.replace(/^\/+/, '')}`
+}
+
 function imageUrl(url?: string) {
-    if (!url) return ''
-    if (/^https?:/.test(url)) return url
-    const domain = (appStore.config && (appStore.config as any).domain) || ''
-    return domain ? `${domain}${url}` : url
+    return resolveMediaUrl(url)
 }
 
 /** 风格标签：接口 tags 是字符串数组，取第一个；没有就不显示分隔线 */
@@ -1168,6 +1219,11 @@ onShow(() => {
     badgeStore.refresh()
 })
 watch(() => brand.value.name, syncNavTitle)
+
+/** 切走 tab / 跳页后收起橱窗视频，避免音频残留 */
+onHide(() => {
+    mediaShowcaseRef.value?.stopVideo()
+})
 
 onLoad(() => {
     bootTrace('index:onLoad')
@@ -1447,6 +1503,11 @@ onShareTimeline(() => buildTimelineShare(getHomeShareOptions()))
     align-items: start;
     gap: 18rpx;
     padding: 36rpx 42rpx 0;
+
+    /* 上方有橱窗时收紧节奏：橱窗自带 36rpx 上边距，四宫格只需 20rpx */
+    &--after-showcase {
+        padding-top: 20rpx;
+    }
 
     /* 均分双列（layout='grid'）：所有入口同尺寸，不跨行跨列；行内 entry.height 仍可覆写 */
     &--grid .tile {
