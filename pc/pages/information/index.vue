@@ -76,9 +76,15 @@
 import { getArticleCenter } from '~~/api/news'
 import placeholder from '@/assets/images/placeholder.png'
 // default 兜底：后端接口不可达时仍产出含真实文案的静态页，而不是空白/报错
-const { data: newsLists } = await useAsyncData(() => getArticleCenter(), {
-    default: () => []
-})
+// server: false —— 预渲染不固化空列表到 _payload.json，浏览器端水合后实时拉取
+const { data: newsLists } = await useAsyncData(
+    'pc-information-center',
+    () => getArticleCenter(),
+    {
+        server: false,
+        default: () => []
+    }
+)
 const splitData = <T,>(data: T[]) => {
     const size = 3
     return {

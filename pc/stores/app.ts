@@ -10,8 +10,25 @@ export const useAppStore = defineStore({
         config: {}
     }),
     getters: {
-        getImageUrl: (state) => (url: string) =>
-            url ? `${state.config.domain}${url}` : '',
+        // 统一图片地址拼接：无域名配置时降级为同源绝对路径，避免 `undefined/...`；
+        // 配置域名去掉尾部斜杠，避免与图片前导斜杠拼出 `//`（与 admin 侧实现一致）。
+        getImageUrl: (state) => (url: string) => {
+            const rawUrl = String(url || '').trim()
+            if (!rawUrl) {
+                return ''
+            }
+            if (
+                /^(https?:)?\/\//i.test(rawUrl) ||
+                /^(data|blob):/i.test(rawUrl)
+            ) {
+                return rawUrl
+            }
+            const domain = String(state.config.domain || '')
+                .trim()
+                .replace(/\/+$/, '')
+            const path = rawUrl.replace(/^\/+/, '')
+            return domain ? `${domain}/${path}` : `/${path}`
+        },
         getWebsiteConfig: (state) => state.config.website || {},
         getLoginConfig: (state) => state.config.login || {},
         getCopyrightConfig: (state) => state.config.copyright || [],

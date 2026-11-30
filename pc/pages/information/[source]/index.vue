@@ -77,6 +77,8 @@ const params = reactive({
 const { data, refresh, pending, error } = await useAsyncData(
     () => getArticleList(params),
     {
+        // server: false —— 预渲染不固化空列表到 _payload.json，浏览器端实时拉取
+        server: false,
         default: () => ({ lists: [], count: 0 })
     }
 )

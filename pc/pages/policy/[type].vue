@@ -40,6 +40,8 @@ const { data, error, refresh } = await useAsyncData(
         }),
     {
         // default 兜底：接口不可达时返回 null 走页面级空态，不抛错中断渲染
+        // server: false —— 预渲染不固化空内容到 _payload.json，浏览器端实时拉取
+        server: false,
         default: () => null,
         watch: [() => route.params.type]
     }

@@ -441,7 +441,10 @@ definePageMeta({
 
 const appStore = useAppStore()
 
-const { data: pageData } = await useAsyncData(() => getIndex(), {
+// server: false —— 预渲染只用默认文案产出完整 SEO HTML，
+// 装修数据（文字与图片）由浏览器端实时拉取，避免 _payload.json 冻结空数据。
+const { data: pageData } = await useAsyncData('pc-index', () => getIndex(), {
+    server: false,
     default: () => ({
         page: {
             data: '[]'
@@ -470,11 +473,7 @@ const miniprogramContent = computed<PcMiniProgramContent>(
 const isModuleEnabled = (widget: { content: { enabled: 0 | 1 } }) =>
     widget.content.enabled === 1
 
-const getImageUrl = (url?: string) => {
-    if (!url) return ''
-    if (/^https?:\/\//.test(url)) return url
-    return appStore.getImageUrl(url)
-}
+const getImageUrl = (url?: string) => appStore.getImageUrl(url || '')
 
 // ===== 标题折行：装修配置中的 \n 渲染为多行衬线排印 =====
 const splitLines = (text: string) =>
@@ -622,10 +621,21 @@ const seoTitle = computed(
     () => `${heroContent.value.brand_name}｜${heroTitleFlat.value}`
 )
 const seoDescription = computed(() => heroContent.value.eyebrow || '')
-const seoImage = computed(
-    () => heroImage.value || heroContent.value.image || ''
-)
 const siteUrl = 'https://www.gelinshe.com/pc/'
+// SEO 图片必须是绝对地址：相对路径基于站点根解析，异常时回退原值。
+const toAbsoluteUrl = (raw: string) => {
+    const value = String(raw || '').trim()
+    if (!value) return ''
+    if (/^https?:\/\//i.test(value)) return value
+    try {
+        return new URL(value, siteUrl).href
+    } catch {
+        return value
+    }
+}
+const seoImage = computed(() =>
+    toAbsoluteUrl(heroImage.value || heroContent.value.image || '')
+)
 
 useHead(() => ({
     title: seoTitle.value,
@@ -641,7 +651,7 @@ useHead(() => ({
     link: [{ rel: 'canonical', href: siteUrl }]
 }))
 
-useHead({
+useHead(() => ({
     script: [
         {
             type: 'application/ld+json',
@@ -657,7 +667,7 @@ useHead({
             })
         }
     ]
-})
+}))
 </script>
 
 <style lang="scss" scoped>

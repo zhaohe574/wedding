@@ -45,7 +45,11 @@ defineProps({
     }
 })
 
-const { data } = await useAsyncData(() => getArticleCate())
+const { data } = await useAsyncData(() => getArticleCate(), {
+    // server: false —— 预渲染不固化空分类到 _payload.json，浏览器端实时拉取
+    server: false,
+    default: () => []
+})
 const hasData = computed(() => {
     return data.value && data.value.length
 })
