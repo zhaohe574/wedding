@@ -57,7 +57,7 @@
                         </div>
                         <div>
                             <div class="text-gray-500 text-sm">已占用</div>
-                            <div class="text-2xl font-bold text-orange-500">{{ statistics.booked || 0 }}</div>
+                            <div class="text-2xl font-bold text-orange-500">{{ statistics.occupied ?? (Number(statistics.booked || 0) + Number(statistics.reserved || 0) + Number(statistics.locked || 0)) }}</div>
                         </div>
                     </div>
                 </el-card>

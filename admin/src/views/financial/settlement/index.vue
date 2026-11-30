@@ -1,13 +1,5 @@
 <template>
     <div class="settlement-management">
-        <el-alert
-            class="mb-4"
-            title="当前后台保留结算能力，成本管理与部分财务报表已在精简版后台下线"
-            type="info"
-            :closable="false"
-            show-icon
-        />
-
         <!-- 标签页 -->
         <el-tabs v-model="activeTab" class="mb-4">
             <el-tab-pane label="结算记录" name="records" />
@@ -19,9 +11,6 @@
         <!-- 结算记录 -->
         <template v-if="activeTab === 'records'">
             <el-card class="!border-none mb-4" shadow="never">
-                <div class="panel-tip">
-                    这里展示精简版后台仍保留的正式结算能力，微信转账以到账同步结果为准，批次执行完成仅代表已发起处理。
-                </div>
                 <el-form :model="queryParams" inline>
                     <el-form-item class="w-[200px]" label="服务人员">
                         <el-input v-model="queryParams.staff_name" placeholder="人员姓名" clearable />
@@ -37,6 +26,14 @@
                             <el-option label="结算失败" :value="3" />
                             <el-option label="转账处理中" :value="4" />
                             <el-option label="无需打款" :value="5" />
+                        </el-select>
+                    </el-form-item>
+                    <el-form-item class="w-[180px]" label="补收状态">
+                        <el-select v-model="queryParams.staff_due_collect_status" placeholder="全部" clearable>
+                            <el-option label="无需补收" :value="0" />
+                            <el-option label="待补收" :value="1" />
+                            <el-option label="部分补收" :value="2" />
+                            <el-option label="已补收" :value="3" />
                         </el-select>
                     </el-form-item>
                     <el-form-item class="w-[320px]" label="服务日期">
@@ -60,37 +57,66 @@
             <!-- 统计卡片 -->
             <el-row :gutter="16" class="mb-4">
                 <el-col :span="4">
-                    <el-card class="stat-card" shadow="never">
-                        <div class="stat-label">待结算笔数</div>
-                        <div class="stat-value">{{ recordStats.pending_count }}</div>
-                    </el-card>
-                </el-col>
-                <el-col :span="4">
-                    <el-card class="stat-card" shadow="never">
-                        <div class="stat-label">待结算金额</div>
+                    <el-card
+                        class="stat-card stat-card--clickable"
+                        :class="{ 'is-active': isStatActive('status', 0) }"
+                        shadow="never"
+                        @click="toggleStatFilter('status', 0)"
+                    >
+                        <div class="stat-label">待结算</div>
                         <div class="stat-value text-warning">¥{{ formatMoney(recordStats.pending_amount) }}</div>
+                        <div class="stat-sub">{{ recordStats.pending_count || 0 }} 笔</div>
                     </el-card>
                 </el-col>
                 <el-col :span="4">
-                    <el-card class="stat-card" shadow="never">
+                    <el-card
+                        class="stat-card stat-card--clickable"
+                        :class="{ 'is-active': isStatActive('status', 4) }"
+                        shadow="never"
+                        @click="toggleStatFilter('status', 4)"
+                    >
                         <div class="stat-label">转账处理中</div>
-                        <div class="stat-value text-primary">{{ recordStats.transfer_processing_count || 0 }}</div>
+                        <div class="stat-value text-primary">¥{{ formatMoney(recordStats.transfer_processing_amount) }}</div>
+                        <div class="stat-sub">{{ recordStats.transfer_processing_count || 0 }} 笔</div>
                     </el-card>
                 </el-col>
                 <el-col :span="4">
-                    <el-card class="stat-card" shadow="never">
-                        <div class="stat-label">无需打款</div>
-                        <div class="stat-value text-muted">{{ recordStats.no_payout_count || 0 }}</div>
+                    <el-card
+                        class="stat-card stat-card--clickable"
+                        :class="{ 'is-active': isStatActive('status', 1) }"
+                        shadow="never"
+                        @click="toggleStatFilter('status', 1)"
+                    >
+                        <div class="stat-label">已结算</div>
+                        <div class="stat-value text-success">¥{{ formatMoney(recordStats.settled_amount) }}</div>
+                        <div class="stat-sub">{{ recordStats.settled_count || 0 }} 笔</div>
+                    </el-card>
+                </el-col>
+                <el-col :span="4">
+                    <el-card
+                        class="stat-card stat-card--clickable"
+                        :class="{ 'is-active': isStatActive('status', 3) }"
+                        shadow="never"
+                        @click="toggleStatFilter('status', 3)"
+                    >
+                        <div class="stat-label">结算失败</div>
+                        <div class="stat-value text-danger">¥{{ formatMoney(recordStats.failed_amount) }}</div>
+                        <div class="stat-sub">{{ recordStats.failed_count || 0 }} 笔</div>
                     </el-card>
                 </el-col>
                 <el-col :span="4">
                     <el-card class="stat-card" shadow="never">
                         <div class="stat-label">平台抽成</div>
-                        <div class="stat-value text-success">¥{{ formatMoney(recordStats.platform_commission_amount) }}</div>
+                        <div class="stat-value text-primary">¥{{ formatMoney(recordStats.platform_commission_amount) }}</div>
                     </el-card>
                 </el-col>
                 <el-col :span="4">
-                    <el-card class="stat-card" shadow="never">
+                    <el-card
+                        class="stat-card stat-card--clickable"
+                        :class="{ 'is-active': isStatActive('staff_due_collect_status', 1) }"
+                        shadow="never"
+                        @click="toggleStatFilter('staff_due_collect_status', 1)"
+                    >
                         <div class="stat-label">待补平台</div>
                         <div class="stat-value text-danger">¥{{ formatMoney(recordStats.staff_due_left_amount) }}</div>
                     </el-card>
@@ -102,14 +128,33 @@
                     <div class="flex justify-between">
                         <span>结算记录</span>
                         <div class="flex gap-2">
-                            <el-button @click="handleGenerateSettlements">生成结算记录</el-button>
-                            <el-button @click="handleSyncTransfer()">同步转账状态</el-button>
-                            <el-button type="primary" :disabled="!selectedIds.length" @click="handleBatchSettle">
+                            <el-button
+                                :loading="submittingKey === 'generate'"
+                                :disabled="Boolean(submittingKey)"
+                                @click="handleGenerateSettlements"
+                            >生成结算记录</el-button>
+                            <el-button
+                                :loading="submittingKey === 'sync-all'"
+                                :disabled="Boolean(submittingKey)"
+                                @click="handleSyncTransfer()"
+                            >同步转账状态</el-button>
+                            <el-button
+                                type="primary"
+                                :loading="submittingKey === 'batch-settle'"
+                                :disabled="!selectedIds.length || Boolean(submittingKey)"
+                                @click="handleBatchSettle"
+                            >
                                 批量发起转账 ({{ selectedIds.length }})
                             </el-button>
                         </div>
                     </div>
                 </template>
+
+                <div v-if="queryParams.batch_id" class="mb-3">
+                    <el-tag closable type="primary" @close="clearBatchFilter">
+                        批次筛选：{{ batchFilterName || '#' + queryParams.batch_id }}
+                    </el-tag>
+                </div>
 
                 <el-table :data="tableData" v-loading="loading" @selection-change="handleSelectionChange">
                     <el-table-column type="selection" width="50" :selectable="isTransferSelectable" />
@@ -181,18 +226,41 @@
                             {{ row.transfer_fail_reason || row.fail_reason || '-' }}
                         </template>
                     </el-table-column>
-                    <el-table-column label="操作" width="260" fixed="right">
+                    <el-table-column label="操作" width="280" fixed="right">
                         <template #default="{ row }">
                             <el-button type="primary" link @click="showDetail(row)">详情</el-button>
-                            <el-button v-if="canTransfer(row)" type="success" link @click="handleSettle(row)">发起转账</el-button>
-                            <el-button v-if="canRetryTransfer(row)" type="warning" link @click="handleRetryTransfer(row)">重试</el-button>
+                            <el-button
+                                v-if="canTransfer(row)"
+                                type="success"
+                                link
+                                :loading="submittingKey === `settle-${row.id}`"
+                                :disabled="Boolean(submittingKey)"
+                                @click="handleSettle(row)"
+                            >发起转账</el-button>
+                            <el-button
+                                v-if="canRetryTransfer(row)"
+                                type="warning"
+                                link
+                                :loading="submittingKey === `retry-${row.id}`"
+                                :disabled="Boolean(submittingKey)"
+                                @click="handleRetryTransfer(row)"
+                            >重试</el-button>
                             <el-button
                                 v-if="Number(row?.status) === 0 && !isNoPayout(row) && !Number(row?.batch_id || 0)"
                                 type="danger"
                                 link
+                                :loading="submittingKey === `cancel-${row.id}`"
+                                :disabled="Boolean(submittingKey)"
                                 @click="handleCancelSettlement(row)"
                             >取消</el-button>
-                            <el-button v-if="row.status === 4" type="primary" link @click="handleSyncTransfer(row)">同步</el-button>
+                            <el-button
+                                v-if="row.status === 4"
+                                type="primary"
+                                link
+                                :loading="submittingKey === `sync-${row.id}`"
+                                :disabled="Boolean(submittingKey)"
+                                @click="handleSyncTransfer(row)"
+                            >同步</el-button>
                             <el-button link @click="showTransferDetail(row)">转账明细</el-button>
                         </template>
                     </el-table-column>
@@ -302,6 +370,8 @@
                     </div>
                 </template>
 
+                <div class="panel-tip">批次执行完成仅代表已发起处理，微信转账以到账同步结果为准。</div>
+
                 <el-table :data="batchList" v-loading="batchLoading">
                     <el-table-column prop="batch_sn" label="批次编号" width="160" />
                     <el-table-column prop="batch_name" label="批次名称" min-width="150" />
@@ -323,13 +393,31 @@
                             <el-tag :type="getBatchStatusType(row.status)">{{ row.status_text }}</el-tag>
                         </template>
                     </el-table-column>
-                    <el-table-column prop="create_time" label="创建时间" width="170" />
-                    <el-table-column label="操作" width="180" fixed="right">
+                    <el-table-column label="明细进度" min-width="230">
                         <template #default="{ row }">
-                            <el-button v-if="row.status === 0" type="success" link @click="handleAuditBatch(row, 1)">通过</el-button>
-                            <el-button v-if="row.status === 0" type="danger" link @click="handleAuditBatch(row, 2)">拒绝</el-button>
-                            <el-button v-if="row.status === 1" type="primary" link @click="handleExecuteBatch(row)">执行</el-button>
-                            <el-button v-if="[0, 1].includes(row.status)" type="warning" link @click="handleCancelBatch(row)">取消</el-button>
+                            已到账 {{ row.settled_count ?? 0 }} · 处理中 {{ row.processing_count ?? 0 }} · 失败 {{ row.failed_count ?? 0 }}
+                        </template>
+                    </el-table-column>
+                    <el-table-column prop="create_time" label="创建时间" width="170" />
+                    <el-table-column label="操作" width="240" fixed="right">
+                        <template #default="{ row }">
+                            <el-button v-if="row.status === 0" type="success" link
+                                :loading="submittingKey === `audit-${row.id}-1`"
+                                :disabled="Boolean(submittingKey)"
+                                @click="handleAuditBatch(row, 1)">通过</el-button>
+                            <el-button v-if="row.status === 0" type="danger" link
+                                :loading="submittingKey === `audit-${row.id}-2`"
+                                :disabled="Boolean(submittingKey)"
+                                @click="handleAuditBatch(row, 2)">拒绝</el-button>
+                            <el-button v-if="row.status === 1" type="primary" link
+                                :loading="submittingKey === `execute-${row.id}`"
+                                :disabled="Boolean(submittingKey)"
+                                @click="handleExecuteBatch(row)">执行</el-button>
+                            <el-button v-if="[0, 1].includes(row.status)" type="warning" link
+                                :loading="submittingKey === `batch-cancel-${row.id}`"
+                                :disabled="Boolean(submittingKey)"
+                                @click="handleCancelBatch(row)">取消</el-button>
+                            <el-button type="primary" link @click="viewBatchRecords(row)">查看明细</el-button>
                         </template>
                     </el-table-column>
                 </el-table>
@@ -603,7 +691,7 @@
                     <el-descriptions-item label="队长抽成">¥{{ formatMoney(currentSettlementDetail.leader_amount) }}</el-descriptions-item>
                     <el-descriptions-item label="包月金额">¥{{ formatMoney(currentSettlementDetail.monthly_fee_amount) }}</el-descriptions-item>
                     <el-descriptions-item label="本单月费抵扣">¥{{ formatMoney(currentSettlementDetail.monthly_fee_deduct_amount) }}</el-descriptions-item>
-                    <el-descriptions-item label="扣除成本">¥{{ formatMoney(currentSettlementDetail.cost_amount) }}</el-descriptions-item>
+                    <el-descriptions-item v-if="Number(currentSettlementDetail.cost_amount || 0) > 0" label="扣除成本">¥{{ formatMoney(currentSettlementDetail.cost_amount) }}</el-descriptions-item>
                     <el-descriptions-item label="结算金额">
                         <span class="detail-amount">¥{{ formatMoney(currentSettlementDetail.actual_amount) }}</span>
                     </el-descriptions-item>
@@ -792,9 +880,14 @@ const queryParams = reactive({
     staff_name: '',
     order_sn: '',
     status: '' as any,
+    staff_due_collect_status: '' as any,
+    batch_id: '' as any,
     start_date: '',
     end_date: ''
 })
+
+const batchFilterName = ref('')
+const submittingKey = ref('')
 
 const formatMoney = (val: number | string) => {
     const num = Number(val) || 0
@@ -865,7 +958,7 @@ const isNoPayout = (row: any) => {
 }
 
 const isTransferSelectable = (row: any) => {
-    return Number(row?.status) === 0 && !isNoPayout(row) && !row?.is_refund_blocked
+    return [0, 3].includes(Number(row?.status)) && !isNoPayout(row) && !row?.is_refund_blocked
 }
 
 const canTransfer = (row: any) => {
@@ -939,9 +1032,54 @@ const resetPage = () => {
 }
 
 const resetSearch = () => {
-    Object.assign(queryParams, { staff_name: '', order_sn: '', status: '', start_date: '', end_date: '' })
+    Object.assign(queryParams, {
+        staff_name: '',
+        order_sn: '',
+        status: '',
+        staff_due_collect_status: '',
+        batch_id: '',
+        start_date: '',
+        end_date: ''
+    })
+    batchFilterName.value = ''
     dateRange.value = []
     resetPage()
+}
+
+const isStatActive = (field: 'status' | 'staff_due_collect_status', value: number) => {
+    return String(queryParams[field]) === String(value)
+}
+
+const toggleStatFilter = (field: 'status' | 'staff_due_collect_status', value: number) => {
+    if (isStatActive(field, value)) {
+        queryParams[field] = ''
+    } else {
+        queryParams[field] = value
+        if (field === 'status') {
+            queryParams.staff_due_collect_status = ''
+        } else {
+            queryParams.status = ''
+        }
+    }
+    resetPage()
+}
+
+const clearBatchFilter = () => {
+    queryParams.batch_id = ''
+    batchFilterName.value = ''
+    resetPage()
+}
+
+const viewBatchRecords = (row: any) => {
+    queryParams.batch_id = row.id
+    batchFilterName.value = row.batch_sn || row.batch_name || ''
+    queryParams.page_no = 1
+    const alreadyRecords = activeTab.value === 'records'
+    activeTab.value = 'records'
+    if (alreadyRecords) {
+        fetchList()
+        fetchStats()
+    }
 }
 
 const fetchList = async () => {
@@ -974,11 +1112,17 @@ const handleSettle = async (row: any) => {
         ElMessage.warning('平台实收不足或无可打款金额，无需向服务人员打款')
         return
     }
-    await ElMessageBox.confirm(`确定给 ${row.staff?.name} 发起 ¥${formatMoney(row.actual_amount)} 微信商家转账？`, '确认转账')
-    await doSettle({ id: row.id })
-    ElMessage.success('操作成功')
-    fetchList()
-    fetchStats()
+    const confirmed = await ElMessageBox.confirm(`确定给 ${row.staff?.name} 发起 ¥${formatMoney(row.actual_amount)} 微信商家转账？`, '确认转账').catch(() => false)
+    if (!confirmed) return
+    submittingKey.value = `settle-${row.id}`
+    try {
+        await doSettle({ id: row.id })
+        ElMessage.success('操作成功')
+        fetchList()
+        fetchStats()
+    } finally {
+        submittingKey.value = ''
+    }
 }
 
 const handleBatchSettle = async () => {
@@ -986,22 +1130,40 @@ const handleBatchSettle = async () => {
         ElMessage.warning('请选择需要发起转账的结算记录')
         return
     }
-    await ElMessageBox.confirm(`确定批量处理选中的 ${selectedIds.value.length} 条结算记录？`, '批量转账')
-    const res = await batchSettle({ ids: selectedIds.value })
-    ElMessage.success(`已发起 ${res.success_count} 条，失败 ${res.fail_count} 条，请以转账同步后的到账状态为准`)
-    selectedIds.value = []
-    fetchList()
-    fetchStats()
+    const confirmed = await ElMessageBox.confirm(`确定批量处理选中的 ${selectedIds.value.length} 条结算记录？`, '批量转账').catch(() => false)
+    if (!confirmed) return
+    submittingKey.value = 'batch-settle'
+    try {
+        const res: any = await batchSettle({ ids: selectedIds.value })
+        ElMessage.success(
+            `已发起 ${res.success_count || 0} 条，跳过 ${res.skip_count || 0} 条，失败 ${res.fail_count || 0} 条`
+        )
+        if (Array.isArray(res?.errors) && res.errors.length) {
+            const first = res.errors[0]
+            const reason = typeof first === 'string' ? first : first?.message || first?.reason || first?.msg || ''
+            ElMessage.warning(reason ? `首条失败原因：${reason}` : `存在 ${res.errors.length} 条失败，请查看明细`)
+        }
+        selectedIds.value = []
+        fetchList()
+        fetchStats()
+    } finally {
+        submittingKey.value = ''
+    }
 }
 
 const handleGenerateSettlements = async () => {
-    const res = await generateSettlements({
-        start_date: queryParams.start_date,
-        end_date: queryParams.end_date
-    })
-    ElMessage.success(`已生成 ${res.count || 0} 条结算记录`)
-    fetchList()
-    fetchStats()
+    submittingKey.value = 'generate'
+    try {
+        const res = await generateSettlements({
+            start_date: queryParams.start_date,
+            end_date: queryParams.end_date
+        })
+        ElMessage.success(`已生成 ${res.count || 0} 条结算记录`)
+        fetchList()
+        fetchStats()
+    } finally {
+        submittingKey.value = ''
+    }
 }
 
 const handleRetryTransfer = async (row: any) => {
@@ -1009,28 +1171,45 @@ const handleRetryTransfer = async (row: any) => {
         ElMessage.warning('平台实收不足或无可打款金额，无需向服务人员打款')
         return
     }
-    await ElMessageBox.confirm('确定重新发起微信商家转账？', '重试确认')
-    await retrySettlementTransfer({ id: row.id })
-    ElMessage.success('重试成功')
-    fetchList()
-    fetchStats()
+    const confirmed = await ElMessageBox.confirm('确定重新发起微信商家转账？', '重试确认').catch(() => false)
+    if (!confirmed) return
+    submittingKey.value = `retry-${row.id}`
+    try {
+        await retrySettlementTransfer({ id: row.id })
+        ElMessage.success('重试成功')
+        fetchList()
+        fetchStats()
+    } finally {
+        submittingKey.value = ''
+    }
 }
 
 const handleSyncTransfer = async (row?: any) => {
-    const res = await syncSettlementTransfer(row?.id ? { id: row.id } : {})
-    ElMessage.success(
-        `同步完成：查询 ${res.query_count || 0} 条，已到账 ${res.success_count || 0} 条，待确认 ${res.wait_confirm_count || 0} 条`
-    )
-    fetchList()
-    fetchStats()
+    submittingKey.value = row?.id ? `sync-${row.id}` : 'sync-all'
+    try {
+        const res = await syncSettlementTransfer(row?.id ? { id: row.id } : {})
+        ElMessage.success(
+            `同步完成：查询 ${res.query_count || 0} 条，已到账 ${res.success_count || 0} 条，待确认 ${res.wait_confirm_count || 0} 条`
+        )
+        fetchList()
+        fetchStats()
+    } finally {
+        submittingKey.value = ''
+    }
 }
 
 const handleCancelSettlement = async (row: any) => {
-    await ElMessageBox.confirm('确定取消该笔待结算记录？取消后将回冲关联包月额度', '取消确认')
-    await cancelSettlement({ id: row.id })
-    ElMessage.success('取消成功')
-    fetchList()
-    fetchStats()
+    const confirmed = await ElMessageBox.confirm('确定取消该笔待结算记录？取消后将回冲关联包月额度', '取消确认').catch(() => false)
+    if (!confirmed) return
+    submittingKey.value = `cancel-${row.id}`
+    try {
+        await cancelSettlement({ id: row.id })
+        ElMessage.success('取消成功')
+        fetchList()
+        fetchStats()
+    } finally {
+        submittingKey.value = ''
+    }
 }
 
 
@@ -1078,26 +1257,44 @@ const handleCreateBatch = async () => {
 
 const handleAuditBatch = async (row: any, status: number) => {
     const action = status === 1 ? '通过' : '拒绝'
-    await ElMessageBox.confirm(`确定${action}该批次？`, '审核确认')
-    await auditBatch({ batch_id: row.id, status })
-    ElMessage.success('操作成功')
-    fetchBatchList()
+    const confirmed = await ElMessageBox.confirm(`确定${action}该批次？`, '审核确认').catch(() => false)
+    if (!confirmed) return
+    submittingKey.value = `audit-${row.id}-${status}`
+    try {
+        await auditBatch({ batch_id: row.id, status })
+        ElMessage.success('操作成功')
+        fetchBatchList()
+    } finally {
+        submittingKey.value = ''
+    }
 }
 
 const handleExecuteBatch = async (row: any) => {
-    await ElMessageBox.confirm('确定执行该批次结算？', '执行确认')
-    const res = await executeBatch({ id: row.id })
-    ElMessage.success(
-        `执行完成：已发起 ${res.sent_count ?? res.success_count} 条，已到账 ${res.settled_count ?? 0} 条，待确认 ${res.wait_confirm_count ?? 0} 条，失败 ${res.fail_count} 条`
-    )
-    fetchBatchList()
+    const confirmed = await ElMessageBox.confirm('确定执行该批次结算？', '执行确认').catch(() => false)
+    if (!confirmed) return
+    submittingKey.value = `execute-${row.id}`
+    try {
+        const res = await executeBatch({ id: row.id })
+        ElMessage.success(
+            `执行完成：已发起 ${res.sent_count ?? res.success_count} 条，已到账 ${res.settled_count ?? 0} 条，待确认 ${res.wait_confirm_count ?? 0} 条，失败 ${res.fail_count} 条`
+        )
+        fetchBatchList()
+    } finally {
+        submittingKey.value = ''
+    }
 }
 
 const handleCancelBatch = async (row: any) => {
-    await ElMessageBox.confirm('确定取消该批次？', '取消确认')
-    await cancelBatch({ id: row.id })
-    ElMessage.success('取消成功')
-    fetchBatchList()
+    const confirmed = await ElMessageBox.confirm('确定取消该批次？', '取消确认').catch(() => false)
+    if (!confirmed) return
+    submittingKey.value = `batch-cancel-${row.id}`
+    try {
+        await cancelBatch({ id: row.id })
+        ElMessage.success('取消成功')
+        fetchBatchList()
+    } finally {
+        submittingKey.value = ''
+    }
 }
 
 // 配置相关
@@ -1240,8 +1437,12 @@ onMounted(() => {
 
 <style scoped>
 .stat-card { text-align: center; }
+.stat-card--clickable { cursor: pointer; transition: border-color 0.2s, box-shadow 0.2s; }
+.stat-card--clickable:hover { border-color: #409EFF; }
+.stat-card.is-active { border-color: #409EFF; box-shadow: inset 0 0 0 1px #409EFF; }
 .stat-label { font-size: 14px; color: #909399; margin-bottom: 8px; }
 .stat-value { font-size: 24px; font-weight: bold; }
+.stat-sub { margin-top: 4px; font-size: 12px; color: #909399; }
 .text-primary { color: #409EFF; }
 .text-success { color: #67C23A; }
 .text-warning { color: #E6A23C; }

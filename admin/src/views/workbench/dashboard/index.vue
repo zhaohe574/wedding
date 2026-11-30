@@ -51,8 +51,9 @@
                         :show-text="false"
                     />
                     <div class="mt-2 text-tx-secondary text-xs">
-                        已占 {{ capacity.month_occupied_slots ?? 0 }} / 共
-                        {{ capacity.month_total_slots ?? 0 }} 个档期（已订
+                        已占 {{ capacity.month_occupied_slots ?? 0 }} / 可接
+                        {{ capacity.month_total_slots ?? 0 }} 个档期（可约
+                        {{ capacity.month_available_slots ?? Math.max(0, (capacity.month_total_slots ?? 0) - (capacity.month_occupied_slots ?? 0)) }}，已订
                         {{ capacity.month_booked_slots ?? 0 }}）
                     </div>
                 </div>
