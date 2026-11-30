@@ -25,7 +25,7 @@ class StaffSettlementLists extends BaseAdminDataLists implements ListsSearchInte
     public function setSearch(): array
     {
         return [
-            '=' => ['staff_id', 'status', 'settlement_type', 'batch_id'],
+            '=' => ['staff_id', 'status', 'settlement_type', 'batch_id', 'staff_due_collect_status'],
         ];
     }
 
@@ -66,14 +66,21 @@ class StaffSettlementLists extends BaseAdminDataLists implements ListsSearchInte
         if (!empty($list)) {
             $orderIds = array_values(array_filter(array_unique(array_column($list, 'order_id'))));
             if (!empty($orderIds)) {
+                // 与 StaffSettlementService::isOrderRefundBlocked 口径保持一致：待处理退款申请 + 订单退款中/已退款
                 $blockedOrderIds = \app\common\model\order\Refund::whereIn('order_id', $orderIds)
-                    ->whereIn('refund_status', [
-                        \app\common\model\order\Refund::STATUS_PENDING,
-                        \app\common\model\order\Refund::STATUS_APPROVED,
-                        \app\common\model\order\Refund::STATUS_PROCESSING
-                    ])
+                    ->whereIn('refund_status', \app\common\model\order\Refund::getPendingStatuses())
                     ->column('order_id');
                 $refundBlockMap = array_fill_keys(array_map('intval', $blockedOrderIds), true);
+
+                $refundingOrderIds = \app\common\model\order\Order::whereIn('id', $orderIds)
+                    ->whereIn('order_status', [
+                        \app\common\model\order\Order::STATUS_REFUNDING,
+                        \app\common\model\order\Order::STATUS_REFUNDED,
+                    ])
+                    ->column('id');
+                foreach ($refundingOrderIds as $refundingOrderId) {
+                    $refundBlockMap[(int)$refundingOrderId] = true;
+                }
             }
         }
 

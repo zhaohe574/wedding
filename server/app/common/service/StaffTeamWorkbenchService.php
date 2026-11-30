@@ -10,11 +10,10 @@ namespace app\common\service;
 use app\common\logic\BaseLogic;
 use app\common\model\order\Order;
 use app\common\model\order\OrderItem;
-use app\common\model\schedule\ManualSchedule;
-use app\common\model\schedule\Schedule;
 use app\common\model\staff\Staff;
 use app\common\model\staff\StaffTeam;
 use app\common\model\staff\StaffTeamMember;
+use app\common\service\ScheduleStatsService;
 use think\facade\Db;
 
 /**
@@ -93,57 +92,11 @@ class StaffTeamWorkbenchService extends BaseLogic
         $monthEnd = date('Y-m-t');
         $weekNames = ['日', '一', '二', '三', '四', '五', '六'];
 
-        // 近 14 天档期表
-        $scheduleRows = Schedule::whereIn('staff_id', $allStaffIds)
-            ->where('time_slot', Schedule::TIME_SLOT_ALL)
-            ->whereBetween('schedule_date', [$today, $end14])
-            ->field('staff_id, schedule_date, status')
-            ->select()
-            ->toArray();
-        $scheduleMap = [];
-        foreach ($scheduleRows as $sr) {
-            $scheduleMap[(int)$sr['staff_id']][(string)$sr['schedule_date']] = (int)$sr['status'];
-        }
+        // 近 14 天逐日可约状态（统一口径：稀疏存储，非不可接即可用）
+        $availabilityBatch = ScheduleStatsService::getStaffWindowAvailabilityBatch($allStaffIds, $today, $end14, null, false);
 
-        // 近 14 天线下自主档期表
-        $manualRows = ManualSchedule::whereIn('staff_id', $allStaffIds)
-            ->where('status', '<>', ManualSchedule::STATUS_CANCELLED)
-            ->whereBetween('schedule_date', [$today, $end14])
-            ->field('staff_id, schedule_date')
-            ->select()
-            ->toArray();
-        $manualMap = [];
-        foreach ($manualRows as $mr) {
-            $manualMap[(int)$mr['staff_id']][(string)$mr['schedule_date']] = true;
-        }
-
-        // 本月已占用天数
-        $occupiedStatuses = [
-            Schedule::STATUS_BOOKED,
-            Schedule::STATUS_LOCKED,
-            Schedule::STATUS_RESERVED,
-        ];
-        $monthScheduleRows = Schedule::whereIn('staff_id', $allStaffIds)
-            ->where('time_slot', Schedule::TIME_SLOT_ALL)
-            ->whereBetween('schedule_date', [$monthStart, $monthEnd])
-            ->whereIn('status', $occupiedStatuses)
-            ->field('staff_id, schedule_date')
-            ->select()
-            ->toArray();
-        $monthManualRows = ManualSchedule::whereIn('staff_id', $allStaffIds)
-            ->where('status', '<>', ManualSchedule::STATUS_CANCELLED)
-            ->whereBetween('schedule_date', [$monthStart, $monthEnd])
-            ->field('staff_id, schedule_date')
-            ->select()
-            ->toArray();
-
-        $monthDatesByStaff = [];
-        foreach ($monthScheduleRows as $r) {
-            $monthDatesByStaff[(int)$r['staff_id']][(string)$r['schedule_date']] = true;
-        }
-        foreach ($monthManualRows as $r) {
-            $monthDatesByStaff[(int)$r['staff_id']][(string)$r['schedule_date']] = true;
-        }
+        // 本月已占用天数（过期临时锁不计入，多来源按日期去重）
+        $monthBookedMap = ScheduleStatsService::getStaffOccupiedCountBatch($allStaffIds, $monthStart, $monthEnd, null, false);
 
         // 待确认订单统计
         $pendingConfirmRows = OrderItem::alias('oi')
@@ -165,9 +118,8 @@ class StaffTeamWorkbenchService extends BaseLogic
         // 构造单人 14 天热力图方法
         $buildMemberCard = static function (int $sid, int $memberId, int $memberStatus, bool $rowIsLeader) use (
             $staffMap,
-            $scheduleMap,
-            $manualMap,
-            $monthDatesByStaff,
+            $availabilityBatch,
+            $monthBookedMap,
             $pendingConfirmMap,
             $isLeader,
             $today,
@@ -175,22 +127,14 @@ class StaffTeamWorkbenchService extends BaseLogic
         ): array {
             $st = $staffMap[$sid] ?? null;
             $rawMobile = $st ? trim((string)($st->getData('mobile_full') ?: $st->getData('mobile'))) : '';
-
-            $unavailableStatuses = [
-                Schedule::STATUS_BOOKED,
-                Schedule::STATUS_LOCKED,
-                Schedule::STATUS_RESERVED,
-                Schedule::STATUS_UNAVAILABLE,
-            ];
+            $dayStates = $availabilityBatch[$sid]['days'] ?? [];
 
             $upcoming14d = [];
             $availableDays = 0;
             for ($i = 0; $i < 14; $i++) {
                 $ts = strtotime($today . ' +' . $i . ' days');
                 $d = date('Y-m-d', $ts);
-                $hasManual = !empty($manualMap[$sid][$d]);
-                $schStatus = $scheduleMap[$sid][$d] ?? Schedule::STATUS_AVAILABLE;
-                $available = !$hasManual && !in_array($schStatus, $unavailableStatuses, true);
+                $available = (bool)($dayStates[$d]['available'] ?? true);
                 if ($available) {
                     $availableDays++;
                 }
@@ -216,7 +160,7 @@ class StaffTeamWorkbenchService extends BaseLogic
                 'status' => $memberStatus,
                 'status_desc' => $rowIsLeader ? '队长' : StaffTeamMember::getStatusDesc($memberStatus),
                 'available_days_14d' => $availableDays,
-                'month_booked_days' => isset($monthDatesByStaff[$sid]) ? count($monthDatesByStaff[$sid]) : 0,
+                'month_booked_days' => (int)($monthBookedMap[$sid] ?? 0),
                 'pending_confirm_count' => $pendingConfirmMap[$sid] ?? 0,
                 'upcoming_14d' => $upcoming14d,
                 'can_toggle' => $isLeader && !$rowIsLeader,
@@ -262,8 +206,8 @@ class StaffTeamWorkbenchService extends BaseLogic
         for ($i = 0; $i < 7; $i++) {
             $d = date('Y-m-d', strtotime($today . ' +' . $i . ' days'));
             foreach ($activeStaffIds as $sid) {
-                $schStatus = $scheduleMap[$sid][$d] ?? Schedule::STATUS_AVAILABLE;
-                if (!empty($manualMap[$sid][$d]) || in_array($schStatus, [Schedule::STATUS_BOOKED, Schedule::STATUS_LOCKED, Schedule::STATUS_RESERVED], true)) {
+                $state = $availabilityBatch[$sid]['days'][$d]['state'] ?? 'available';
+                if (in_array($state, ['booked', 'reserved'], true)) {
                     $upcoming7dSchedules++;
                 }
             }

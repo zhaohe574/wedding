@@ -436,7 +436,8 @@ class Refund extends BaseModel
      */
     protected static function validateRefundRequest(Order $order, float $refundAmount): string
     {
-        [$allowed, $message] = \app\common\service\StaffSettlementService::guardRefundForOrder((int)$order->id);
+        // 待审提交只做只读校验，不提前取消待结算记录
+        [$allowed, $message] = \app\common\service\StaffSettlementService::checkRefundBlockedForOrder((int)$order->id, true);
         if (!$allowed) {
             return $message;
         }

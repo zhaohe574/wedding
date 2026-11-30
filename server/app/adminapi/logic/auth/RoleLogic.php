@@ -104,9 +104,9 @@ class RoleLogic extends BaseLogic
                 (new SystemRoleMenu)->insertAll($data);
             }
 
-            (new AdminAuthCache())->deleteTag();
-
             Db::commit();
+            // 提交后再清理权限缓存，避免并发请求在事务未提交时把旧权限重新写回缓存
+            (new AdminAuthCache())->deleteTag();
             return true;
         } catch (\Exception $e) {
             Db::rollback();

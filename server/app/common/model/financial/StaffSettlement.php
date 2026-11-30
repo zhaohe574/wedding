@@ -352,6 +352,9 @@ class StaffSettlement extends BaseModel
                     'remark' => '服务人员结算',
                 ]);
             }
+            if ((int)$this->batch_id > 0) {
+                SettlementBatch::refreshStatsById((int)$this->batch_id);
+            }
             return true;
         }
         return false;
@@ -456,7 +459,11 @@ class StaffSettlement extends BaseModel
         }
 
         $this->status = self::STATUS_CANCELLED;
-        return $this->save();
+        $saved = $this->save();
+        if ($saved) {
+            $this->notifyStatus();
+        }
+        return $saved;
     }
 
     /**
@@ -466,6 +473,12 @@ class StaffSettlement extends BaseModel
     {
         if (!in_array((int)$this->status, [self::STATUS_PENDING, self::STATUS_FAILED, self::STATUS_NO_PAYOUT], true)) {
             return false;
+        }
+
+        // 退款取消后与批次解绑，批次统计只保留已执行结果
+        $oldBatchId = (int)$this->batch_id;
+        if ($oldBatchId > 0) {
+            $this->batch_id = 0;
         }
 
         $this->status = self::STATUS_CANCELLED;
@@ -482,6 +495,13 @@ class StaffSettlement extends BaseModel
                 (string)($this->service_date ?: ''),
                 (float)$this->monthly_fee_deduct_amount
             );
+        }
+
+        if ($saved) {
+            $this->notifyStatus();
+            if ($oldBatchId > 0) {
+                SettlementBatch::refreshStatsById($oldBatchId);
+            }
         }
 
         return $saved;

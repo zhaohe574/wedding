@@ -26,7 +26,7 @@ class AccountBindingService
     {
         if ($adminId <= 0 || $userId < 0 || $staffId < 0) throw new \InvalidArgumentException('账号参数不合法');
         if (trim($reason) === '') throw new \RuntimeException('请填写绑定操作原因');
-        return Db::transaction(function () use ($adminId, $userId, $operatorId, $reason, $staffId) {
+        $result = Db::transaction(function () use ($adminId, $userId, $operatorId, $reason, $staffId) {
             $admin = Admin::where('id', $adminId)->lock(true)->find();
             if (!$admin) throw new \RuntimeException('后台账号不存在');
             if ((int)$admin->root === 1 && !(int)Admin::where('id', $operatorId)->value('root')) {
@@ -80,6 +80,9 @@ class AccountBindingService
             self::expireSessions($adminId);
             return self::detail($adminId);
         });
+        // 事务提交后再清一次权限缓存，确保不残留绑定前的旧权限
+        (new \app\common\cache\AdminAuthCache($adminId))->clearAuthCache();
+        return $result;
     }
 
     public static function expireSessions(int $adminId): void

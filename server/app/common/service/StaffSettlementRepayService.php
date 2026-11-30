@@ -143,7 +143,24 @@ class StaffSettlementRepayService extends BaseLogic
                     ->where('closed_time', 0)->lock(true)->order('id', 'desc')->find();
             }
             if ($repay && MoneyService::yuanToFen($repay->amount) !== MoneyService::yuanToFen($leftAmount)) {
-                throw new \RuntimeException('已有待确认的补交流水，请查询并关闭后重试');
+                // 金额不一致的待确认流水：先释放行锁向微信核实，再按最新状态流转
+                Db::commit();
+                $inTransaction = false;
+                WeChatPayService::reconcilePayment($repay, 'pay_sn');
+                Db::startTrans();
+                $inTransaction = true;
+                $settlement = StaffSettlement::where('id', (int)$settlement->id)->lock(true)->find();
+                if (!$settlement) {
+                    throw new \RuntimeException('结算记录不存在');
+                }
+                $leftAmount = self::validatePayableSettlement($settlement);
+                // 已支付/已关单的流水不会再命中，按最新状态继续新建补交单
+                $repay = StaffSettlementRepay::where('settlement_id', (int)$settlement->id)
+                    ->where('pay_status', StaffSettlementRepay::PAY_STATUS_PENDING)
+                    ->where('closed_time', 0)->lock(true)->order('id', 'desc')->find();
+                if ($repay && MoneyService::yuanToFen($repay->amount) !== MoneyService::yuanToFen($leftAmount)) {
+                    throw new \RuntimeException('已有待确认的补交流水，请查询并关闭后重试');
+                }
             }
             $repay = $repay ?: StaffSettlementRepay::createRepay([
                 'settlement_id' => (int)$settlement->id,
@@ -436,6 +453,9 @@ class StaffSettlementRepayService extends BaseLogic
         }
         if ((int)$settlement->status === StaffSettlement::STATUS_CANCELLED) {
             throw new \RuntimeException('已取消结算不可补交');
+        }
+        if (StaffSettlementService::isOrderRefundBlocked((int)$settlement->order_id)) {
+            throw new \RuntimeException('关联订单存在待处理退款申请，暂不可补交平台抽成');
         }
 
         return $leftAmount;

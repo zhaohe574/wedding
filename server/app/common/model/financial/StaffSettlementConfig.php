@@ -192,8 +192,9 @@ class StaffSettlementConfig extends BaseModel
 
     /**
      * @notes 计算结算金额
+     * @param bool $consumeMonthlyFee 包月模式是否真实扣减当月额度（预览场景传 false 只读估算）
      */
-    public static function calculateSettlement(float $orderAmount, int $staffId, int $categoryId = 0, string $serviceDate = ''): array
+    public static function calculateSettlement(float $orderAmount, int $staffId, int $categoryId = 0, string $serviceDate = '', bool $consumeMonthlyFee = true): array
     {
         $config = self::getConfig($staffId, $categoryId);
 
@@ -213,13 +214,18 @@ class StaffSettlementConfig extends BaseModel
         $monthlyFeeDeductAmount = 0.0;
 
         if ($settlementMode === self::MODE_MONTHLY) {
-            $monthlyFeeDeductAmount = StaffCompanyFeeUsage::consumeMonthlyFee(
-                $staffId,
-                (int)$rule['config_id'],
-                $serviceDate ?: date('Y-m-d'),
-                $monthlyFee,
-                $orderAmount
-            );
+            if ($consumeMonthlyFee) {
+                $monthlyFeeDeductAmount = StaffCompanyFeeUsage::consumeMonthlyFee(
+                    $staffId,
+                    (int)$rule['config_id'],
+                    $serviceDate ?: date('Y-m-d'),
+                    $monthlyFee,
+                    $orderAmount
+                );
+            } else {
+                // 只读估算：按当月已用额度推算理论可扣额，不写库
+                $monthlyFeeDeductAmount = self::previewMonthlyFeeDeduction($staffId, $serviceDate, $monthlyFee, $orderAmount);
+            }
             $companyAmount = $monthlyFeeDeductAmount;
         } else {
             $companyAmount = round($orderAmount * $companyRate / 100, 2);
@@ -232,7 +238,9 @@ class StaffSettlementConfig extends BaseModel
         $platformAmount = $companyAmount;
 
         if ($settlementMode === self::MODE_RATE && $settlementAmount < (float)$rule['min_amount']) {
-            $settlementAmount = round((float)$rule['min_amount'], 2);
+            // 保底金额不能超过订单可用池，避免保底高于单额时把公司抽成压成负数/溢出
+            $effectiveMinAmount = round(min((float)$rule['min_amount'], max($orderAmount - $leaderAmount, 0)), 2);
+            $settlementAmount = max($settlementAmount, $effectiveMinAmount);
             $companyAmount = round(max($orderAmount - $settlementAmount - $leaderAmount, 0), 2);
             $platformAmount = $companyAmount;
         }
@@ -256,6 +264,31 @@ class StaffSettlementConfig extends BaseModel
             'monthly_fee_amount' => $settlementMode === self::MODE_MONTHLY ? $monthlyFee : 0,
             'monthly_fee_deduct_amount' => $monthlyFeeDeductAmount,
         ];
+    }
+
+    /**
+     * @notes 只读估算包月费用当月可扣额（不写库）
+     */
+    protected static function previewMonthlyFeeDeduction(int $staffId, string $serviceDate, float $monthlyFee, float $orderAmount): float
+    {
+        $monthlyFee = round(max($monthlyFee, 0), 2);
+        $orderAmount = round(max($orderAmount, 0), 2);
+        if ($staffId <= 0 || $monthlyFee <= 0 || $orderAmount <= 0) {
+            return 0.0;
+        }
+
+        $timestamp = strtotime($serviceDate ?: date('Y-m-d')) ?: time();
+        $periodMonth = date('Y-m', $timestamp);
+        $usage = StaffCompanyFeeUsage::where('staff_id', $staffId)
+            ->where('period_month', $periodMonth)
+            ->find();
+        $usedAmount = $usage ? round((float)$usage->used_amount, 2) : 0.0;
+        $remaining = round(max($monthlyFee - $usedAmount, 0), 2);
+        if ($remaining <= 0) {
+            return 0.0;
+        }
+
+        return round(min($remaining, $orderAmount), 2);
     }
 
     /**

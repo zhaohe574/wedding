@@ -96,16 +96,26 @@ class SettlementBatch extends BaseModel
 
     /**
      * @notes 开始执行
+     * 原子条件更新：并发/重复点击只有一次能从「审核通过」推进到「处理中」
      */
     public function startExecute(int $adminId): bool
     {
-        if ((int)$this->status !== self::STATUS_APPROVED) {
+        $now = time();
+        $affected = self::where('id', (int)$this->id)
+            ->where('status', self::STATUS_APPROVED)
+            ->update([
+                'status' => self::STATUS_PROCESSING,
+                'execute_admin_id' => $adminId,
+                'execute_time' => $now,
+                'update_time' => $now,
+            ]);
+        if ($affected <= 0) {
             return false;
         }
         $this->status = self::STATUS_PROCESSING;
         $this->execute_admin_id = $adminId;
-        $this->execute_time = time();
-        return $this->save();
+        $this->execute_time = $now;
+        return true;
     }
 
     /**
@@ -174,14 +184,20 @@ class SettlementBatch extends BaseModel
             }
         }
         
-        // 更新批次统计
-        $this->success_count = $sentCount;
-        $this->fail_count = $failCount;
-        $this->success_amount = $sentAmount;
-        $this->fail_amount = $failAmount;
-        $this->status = self::STATUS_COMPLETED;
-        $this->complete_time = time();
-        $this->save();
+        // 更新批次统计（重锁批次行，避免并发刷新丢失统计）
+        Db::transaction(function () use ($sentCount, $failCount, $sentAmount, $failAmount) {
+            $batch = self::where('id', (int)$this->id)->lock(true)->find();
+            if (!$batch) {
+                return;
+            }
+            $batch->success_count = $sentCount;
+            $batch->fail_count = $failCount;
+            $batch->success_amount = $sentAmount;
+            $batch->fail_amount = $failAmount;
+            $batch->status = self::STATUS_COMPLETED;
+            $batch->complete_time = time();
+            $batch->save();
+        });
         
         return [
             'success' => true,
@@ -203,17 +219,26 @@ class SettlementBatch extends BaseModel
      */
     public function cancel(): bool
     {
-        if (!in_array((int)$this->status, [self::STATUS_PENDING, self::STATUS_APPROVED])) {
-            return false;
-        }
+        return Db::transaction(function () {
+            $locked = self::where('id', (int)$this->id)->lock(true)->find();
+            if (!$locked) {
+                return false;
+            }
 
-        // 释放批次关联，结算记录保持待结算状态
-        StaffSettlement::where('batch_id', (int)$this->id)
-            ->where('status', StaffSettlement::STATUS_PENDING)
-            ->update(['batch_id' => 0, 'update_time' => time()]);
+            // 以行锁后的最新状态为准，兼容调用方持有过期模型
+            $this->status = (int)$locked->status;
+            if (!in_array((int)$this->status, [self::STATUS_PENDING, self::STATUS_APPROVED], true)) {
+                return false;
+            }
 
-        $this->status = self::STATUS_CANCELLED;
-        return $this->save();
+            // 释放批次关联，结算记录保持待结算状态
+            StaffSettlement::where('batch_id', (int)$this->id)
+                ->where('status', StaffSettlement::STATUS_PENDING)
+                ->update(['batch_id' => 0, 'update_time' => time()]);
+
+            $this->status = self::STATUS_CANCELLED;
+            return $this->save();
+        });
     }
 
     /**
@@ -221,6 +246,11 @@ class SettlementBatch extends BaseModel
      */
     public function updateStats(): bool
     {
+        if ((int)$this->status === self::STATUS_CANCELLED) {
+            // 已取消批次保留取消时的快照，不再刷新统计
+            return false;
+        }
+
         $stats = StaffSettlement::where('batch_id', $this->id)
             ->field([
                 'COUNT(*) as total_count',
@@ -231,13 +261,37 @@ class SettlementBatch extends BaseModel
                 'SUM(CASE WHEN status = ' . StaffSettlement::STATUS_FAILED . ' THEN actual_amount ELSE 0 END) as fail_amount',
             ])
             ->find();
+        // 模型查询返回 Model 实例，统一转数组后取值，避免依赖 ArrayAccess 语义
+        $stats = $stats ? (is_array($stats) ? $stats : $stats->toArray()) : [];
         
-        $this->total_count = $stats['total_count'] ?? 0;
-        $this->total_amount = $stats['total_amount'] ?? 0;
-        $this->success_count = $stats['success_count'] ?? 0;
-        $this->success_amount = $stats['success_amount'] ?? 0;
-        $this->fail_count = $stats['fail_count'] ?? 0;
-        $this->fail_amount = $stats['fail_amount'] ?? 0;
+        // 全为空时 SUM() 返回 null，必须强转避免写入 NOT NULL 列报错
+        $this->total_count = (int)($stats['total_count'] ?? 0);
+        $this->total_amount = round((float)($stats['total_amount'] ?? 0), 2);
+        $this->success_count = (int)($stats['success_count'] ?? 0);
+        $this->success_amount = round((float)($stats['success_amount'] ?? 0), 2);
+        $this->fail_count = (int)($stats['fail_count'] ?? 0);
+        $this->fail_amount = round((float)($stats['fail_amount'] ?? 0), 2);
         return $this->save();
+    }
+
+    /**
+     * @notes 按批次ID刷新统计（供结算状态变更时联动调用）
+     */
+    public static function refreshStatsById(int $batchId): void
+    {
+        if ($batchId <= 0) {
+            return;
+        }
+
+        Db::transaction(function () use ($batchId) {
+            $batch = self::where('id', $batchId)->lock(true)->find();
+            if (!$batch) {
+                return;
+            }
+            if ((int)$batch->status === self::STATUS_CANCELLED) {
+                return;
+            }
+            $batch->updateStats();
+        });
     }
 }

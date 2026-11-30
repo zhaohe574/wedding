@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace app\common\service;
 
 use app\common\enum\user\UserTerminalEnum;
+use app\common\model\financial\SettlementBatch;
 use app\common\model\financial\StaffCompanyFeeUsage;
 use app\common\model\financial\StaffSettlement;
 use app\common\model\financial\StaffSettlementConfig;
@@ -90,7 +91,12 @@ class StaffSettlementService
                 $query->where('o.balance_paid', 1)
                     ->whereOr('o.balance_amount', '<=', 0);
             })
-            ->whereNotIn('o.order_status', [Order::STATUS_REFUNDING, Order::STATUS_REFUNDED])
+            // 排除存在待处理退款的订单，避免挂起退款单占满 limit 导致扫描饿死
+            ->whereNotExists(function ($query) {
+                $query->name('refund')->alias('pending_refund')
+                    ->whereColumn('pending_refund.order_id', 'o.id')
+                    ->whereIn('pending_refund.refund_status', Refund::getPendingStatuses());
+            })
             ->where('oi.staff_id', '>', 0)
             ->whereIn('oi.item_type', [OrderItem::TYPE_SERVICE, OrderItem::TYPE_RELATED_STAFF])
             ->where('oi.item_status', '<>', OrderItem::STATUS_CANCELLED)
@@ -122,6 +128,14 @@ class StaffSettlementService
             if (!$order || !$this->canGenerateForOrder($order)) {
                 return 0;
             }
+
+            // 部分退款订单按「实收 - 已退」重新计算结算基数，避免按退款前金额多结算
+            $orderRefundedNet = self::getOrderRefundedNetAmount($orderId);
+            $effectiveOrderAmount = round(max((float)$order->pay_amount - $orderRefundedNet, 0), 2);
+            if ($orderRefundedNet > 0 && $effectiveOrderAmount <= 0) {
+                return 0;
+            }
+
             $items = OrderItem::where('order_id', $orderId)
                 ->where('staff_id', '>', 0)
                 ->whereIn('item_type', [OrderItem::TYPE_SERVICE, OrderItem::TYPE_RELATED_STAFF])
@@ -155,11 +169,10 @@ class StaffSettlementService
                 return 0;
             }
 
-            // 订单实收低于结算基础金额时（整单折让），按比例将实收分摊到各订单项
+            // 订单实收净额低于结算基础金额时（整单折让或部分退款），按比例将实收分摊到各订单项
             $itemAmountMap = $baseAmountMap;
-            $orderPayAmount = round((float)$order->pay_amount, 2);
-            if ((float)$order->pay_amount > 0 && $orderPayAmount < round($totalStaffBase, 2)) {
-                $itemAmountMap = self::allocatePlatformPaidShares((float)$order->pay_amount, $items, $totalStaffBase, $baseAmountMap);
+            if ($effectiveOrderAmount > 0 && $effectiveOrderAmount < round($totalStaffBase, 2)) {
+                $itemAmountMap = self::allocatePlatformPaidShares($effectiveOrderAmount, $items, $totalStaffBase, $baseAmountMap);
             }
 
             $platformPaidShareMap = self::allocatePlatformPaidShares(
@@ -384,18 +397,48 @@ class StaffSettlementService
             $sendResult = (new WeChatMerchantTransferService())->createTransferBill($transfer);
             $message = (string)($sendResult['message'] ?? '微信商家转账失败');
 
-            // 事务 + 行锁回写转账结果并刷新结算状态
-            $finalStatus = Db::transaction(function () use ($transfer, $sendResult, $message) {
-                $lockedTransfer = StaffSettlementTransfer::where('id', (int)$transfer->id)->lock(true)->find();
+            // 事务 + 行锁回写转账结果并刷新结算状态（锁序：先结算，再转账明细）
+            $finalStatus = Db::transaction(function () use ($prep, $sendResult, $message) {
+                $lockedSettlement = StaffSettlement::where('id', (int)$prep['settlement_id'])->lock(true)->find();
+                $lockedTransfer = StaffSettlementTransfer::where('id', (int)$prep['transfer_id'])->lock(true)->find();
                 if (!$lockedTransfer) {
-                    return (int)$transfer->status;
+                    return 0;
                 }
                 if (!($sendResult['success'] ?? false)) {
-                    $lockedTransfer->markFailed($message, $sendResult['response'] ?? []);
+                    if (!empty($sendResult['uncertain'])) {
+                        // 结果不确定：保持转账中并按原商户单号查单核实，严禁换新单重发
+                        $lockedTransfer->markUncertain($message, $sendResult['response'] ?? []);
+                        if ($lockedSettlement) {
+                            $this->refreshSettlementFromTransfers($lockedSettlement);
+                        }
+                        return (int)$lockedTransfer->status;
+                    }
+                    if (!$lockedTransfer->isFinalSuccess()) {
+                        $lockedTransfer->markFailed($message, $sendResult['response'] ?? []);
+                    }
+                    if (!empty($sendResult['definite_fail']) && empty($sendResult['response'])) {
+                        // 本地前置校验失败（未向微信发单）：清空微信状态，便于原单复用重试
+                        $lockedTransfer->wx_state = '';
+                        $lockedTransfer->save();
+                    }
+                    if ($lockedSettlement) {
+                        $this->refreshSettlementFromTransfers($lockedSettlement);
+                    }
+                    return (int)$lockedTransfer->status;
+                }
+
+                // 微信 V3 下单响应通常不带金额字段，仅在报文携带金额时才做比对，避免无意义告警
+                $amountError = '';
+                if ($this->resolveTransferNotifyAmountFen($sendResult['response'] ?? []) !== null) {
+                    $amountError = $this->validateTransferNotifyAmount($lockedTransfer, $sendResult['response'] ?? []);
+                }
+                if ($amountError !== '') {
+                    Log::error('服务人员转账发起金额校验不一致：out_bill_no='
+                        . (string)$lockedTransfer->out_bill_no . '，' . $amountError);
+                    $lockedTransfer->markUncertain('转账金额校验不一致，已转入查单核实', $sendResult['response'] ?? []);
                 } else {
                     $lockedTransfer->applyWechatResult($sendResult['response'] ?? []);
                 }
-                $lockedSettlement = StaffSettlement::where('id', (int)$lockedTransfer->settlement_id)->lock(true)->find();
                 if ($lockedSettlement) {
                     $this->refreshSettlementFromTransfers($lockedSettlement);
                 }
@@ -403,6 +446,13 @@ class StaffSettlementService
             });
 
             if (!($sendResult['success'] ?? false)) {
+                if (!empty($sendResult['uncertain'])) {
+                    return [
+                        'success' => false,
+                        'uncertain' => true,
+                        'message' => '转账结果待确认，已转入状态同步，请勿重复打款：' . $message,
+                    ];
+                }
                 return ['success' => false, 'message' => $message];
             }
 
@@ -419,9 +469,15 @@ class StaffSettlementService
                 ])
                 ->find();
             if ($activeTransfer) {
+                // 已有转账在途：保持结算为处理中，避免把在途单误标失败后换单重发
                 $settlement->markTransferProcessing();
             } else {
-                $settlement->markFailed($e->getMessage());
+                $definiteFailed = StaffSettlementTransfer::where('settlement_id', (int)$settlement->id)
+                    ->where('status', StaffSettlementTransfer::STATUS_FAILED)
+                    ->find();
+                if ($definiteFailed) {
+                    $settlement->markFailed($e->getMessage());
+                }
             }
             Log::write('服务人员结算转账发起失败：' . $e->getMessage());
             return ['success' => false, 'message' => $e->getMessage()];
@@ -430,23 +486,28 @@ class StaffSettlementService
 
     /**
      * @notes 退款前处理订单关联结算。待结算自动取消，已进入资金链路则阻断退款。
+     * @param int $orderId 订单ID
+     * @param bool $cancelEligible 是否允许取消待结算记录（false 时只做只读校验，不写库）
+     * @param bool $lock 是否对结算记录加行锁
      */
-    public static function guardRefundForOrder(int $orderId): array
+    public static function guardRefundForOrder(int $orderId, bool $cancelEligible = true, bool $lock = true): array
     {
         if ($orderId <= 0) {
             return [true, ''];
         }
 
-        $settlements = StaffSettlement::where('order_id', $orderId)
+        $query = StaffSettlement::where('order_id', $orderId)
             ->whereIn('status', [
                 StaffSettlement::STATUS_PENDING,
                 StaffSettlement::STATUS_SETTLED,
                 StaffSettlement::STATUS_FAILED,
                 StaffSettlement::STATUS_TRANSFER_PROCESSING,
                 StaffSettlement::STATUS_NO_PAYOUT,
-            ])
-            ->lock(true)
-            ->select();
+            ]);
+        if ($lock) {
+            $query->lock(true);
+        }
+        $settlements = $query->select();
         if ($settlements->isEmpty()) {
             return [true, ''];
         }
@@ -479,11 +540,24 @@ class StaffSettlementService
             }
         }
 
+        // 只读校验：不接受取消待结算记录时不写库
+        if (!$cancelEligible) {
+            return [true, ''];
+        }
+
         foreach ($settlements as $settlement) {
             $settlement->cancelForRefund();
         }
 
         return [true, '已取消待结算记录'];
+    }
+
+    /**
+     * @notes 退款阻断只读校验（不改动结算状态）
+     */
+    public static function checkRefundBlockedForOrder(int $orderId, bool $lock = false): array
+    {
+        return self::guardRefundForOrder($orderId, false, $lock);
     }
 
     /**
@@ -505,7 +579,22 @@ class StaffSettlementService
             StaffSettlementTransfer::STATUS_WAIT_USER_CONFIRM,
         ]);
         if ($settlementId > 0) {
+            // 单笔手动同步不做冷却过滤
             $query->where('settlement_id', $settlementId);
+        } else {
+            // 批量同步按状态分级冷却，避免每分钟 cron 反复打微信查单接口触发限流
+            $now = time();
+            $query->where(function ($q) use ($now) {
+                $q->where('last_query_time', 0)
+                    ->whereOr(function ($q1) use ($now) {
+                        $q1->where('status', StaffSettlementTransfer::STATUS_PROCESSING)
+                            ->where('last_query_time', '<=', $now - 30);
+                    })
+                    ->whereOr(function ($q2) use ($now) {
+                        $q2->where('status', StaffSettlementTransfer::STATUS_WAIT_USER_CONFIRM)
+                            ->where('last_query_time', '<=', $now - 180);
+                    });
+            });
         }
 
         $transfers = $query->order('last_query_time', 'asc')
@@ -518,7 +607,6 @@ class StaffSettlementService
         }
 
         $client = new WeChatMerchantTransferService();
-        $touchedSettlementIds = [];
 
         foreach ($transfers as $transfer) {
             try {
@@ -526,7 +614,34 @@ class StaffSettlementService
                 $result['query_count']++;
 
                 if (!($queryResult['success'] ?? false)) {
-                    $transfer->saveQueryResult($queryResult['response'] ?? []);
+                    $responseData = $queryResult['response'] ?? [];
+                    if (
+                        !empty($queryResult['not_found'])
+                        && (int)$transfer->send_time > 0
+                        && (int)$transfer->send_time <= time() - 300
+                    ) {
+                        // 微信侧查无此单且已过 5 分钟窗口：确认未受理，可安全换单重试
+                        $finalized = Db::transaction(function () use ($transfer, $responseData) {
+                            $lockedSettlement = StaffSettlement::where('id', (int)$transfer->settlement_id)->lock(true)->find();
+                            $lockedTransfer = StaffSettlementTransfer::where('id', (int)$transfer->id)->lock(true)->find();
+                            if (!$lockedTransfer || $lockedTransfer->isFinalSuccess()) {
+                                return false;
+                            }
+                            $lockedTransfer->wx_state = '';
+                            $lockedTransfer->markFailed('微信侧未查询到该转账单，可安全重试', $responseData);
+                            if ($lockedSettlement) {
+                                $this->refreshSettlementFromTransfers($lockedSettlement);
+                            }
+                            return true;
+                        });
+                        if ($finalized) {
+                            $result['fail_count']++;
+                        } else {
+                            $transfer->saveQueryResult($responseData);
+                        }
+                    } else {
+                        $transfer->saveQueryResult($responseData);
+                    }
                     continue;
                 }
 
@@ -543,24 +658,32 @@ class StaffSettlementService
                     continue;
                 }
 
-                // 事务 + 行锁：与回调路径对齐，避免并发（cron 与回调同时到达）重复刷新结算金额
-                Db::startTrans();
-                try {
+                // 事务 + 行锁：锁序统一为先 StaffSettlement 再 StaffSettlementTransfer，
+                // 并在同事务内刷新结算，避免并发（cron 与回调同时到达）重复刷新结算金额
+                $status = Db::transaction(function () use ($transfer, $response) {
+                    $lockedSettlement = StaffSettlement::where('id', (int)$transfer->settlement_id)->lock(true)->find();
                     $lockedTransfer = StaffSettlementTransfer::where('id', (int)$transfer->id)->lock(true)->find();
                     if (!$lockedTransfer) {
-                        Db::rollback();
-                        Log::error('服务人员转账状态同步找不到转账单：id=' . (int)$transfer->id);
-                        $result['fail_count']++;
-                        continue;
+                        return -1;
                     }
-
+                    if ($lockedTransfer->isFinalSuccess()) {
+                        return null;
+                    }
                     $lockedTransfer->applyWechatResult($response, true);
-                    $status = (int)$lockedTransfer->status;
-                    $settlementId = (int)$lockedTransfer->settlement_id;
-                    Db::commit();
-                } catch (\Throwable $e) {
-                    Db::rollback();
-                    throw $e;
+                    if ($lockedSettlement) {
+                        $this->refreshSettlementFromTransfers($lockedSettlement);
+                    }
+                    return (int)$lockedTransfer->status;
+                });
+
+                if ($status === null) {
+                    // 已到账终态：跳过，不重复刷新结算
+                    continue;
+                }
+                if ($status < 0) {
+                    Log::error('服务人员转账状态同步找不到转账单：id=' . (int)$transfer->id);
+                    $result['fail_count']++;
+                    continue;
                 }
 
                 if ($status === StaffSettlementTransfer::STATUS_SUCCESS) {
@@ -572,18 +695,9 @@ class StaffSettlementService
                 } else {
                     $result['processing_count']++;
                 }
-
-                $touchedSettlementIds[$settlementId] = true;
             } catch (\Throwable $e) {
                 Log::write('服务人员转账状态同步失败：' . $e->getMessage());
                 $result['fail_count']++;
-            }
-        }
-
-        foreach (array_keys($touchedSettlementIds) as $id) {
-            $settlement = StaffSettlement::find((int)$id);
-            if ($settlement) {
-                $this->refreshSettlementFromTransfers($settlement);
             }
         }
 
@@ -691,9 +805,18 @@ class StaffSettlementService
             return false;
         }
 
+        // 事务外先定位结算单ID，保证事务内可严格按「先结算、再转账明细」的顺序加锁
+        $preTransfer = StaffSettlementTransfer::where('out_bill_no', $outBillNo)->find();
+        if (!$preTransfer) {
+            Log::error('商家转账回调找不到转账单：out_bill_no=' . $outBillNo);
+            return false;
+        }
+        $settlementId = (int)$preTransfer->settlement_id;
+
         Db::startTrans();
         try {
-            // 1. 行锁：并发/重复回调串行处理，避免结算金额被重复刷新
+            // 1. 行锁：统一锁序，先锁结算单再锁转账明细，避免与其他链路交叉死锁
+            $settlement = StaffSettlement::where('id', $settlementId)->lock(true)->find();
             $transfer = StaffSettlementTransfer::where('out_bill_no', $outBillNo)->lock(true)->find();
             if (!$transfer) {
                 Db::rollback();
@@ -726,7 +849,6 @@ class StaffSettlementService
             $transfer->notify_data = StaffSettlementTransfer::encodePayload($payload);
             $transfer->applyWechatResult($payload, true);
 
-            $settlement = StaffSettlement::where('id', (int)$transfer->settlement_id)->lock(true)->find();
             if ($settlement) {
                 $this->refreshSettlementFromTransfers($settlement);
             }
@@ -886,6 +1008,34 @@ class StaffSettlementService
         $amount = 0.0;
         foreach ($payments as $payment) {
             $amount += max(round((float)$payment->pay_amount - (float)($payment->refund_amount ?? 0), 2), 0);
+        }
+
+        return round($amount, 2);
+    }
+
+    /**
+     * @notes 获取订单已退款净额，排除补偿退款对应的支付流水
+     */
+    public static function getOrderRefundedNetAmount(int $orderId): float
+    {
+        if ($orderId <= 0) {
+            return 0.0;
+        }
+
+        $compensationPaymentIds = Refund::where('order_id', $orderId)
+            ->where('is_compensation', 1)
+            ->where('payment_id', '>', 0)
+            ->column('payment_id');
+        $compensationPaymentIds = array_values(array_unique(array_filter(array_map('intval', $compensationPaymentIds ?: []))));
+
+        $query = Payment::where('order_id', $orderId);
+        if (!empty($compensationPaymentIds)) {
+            $query->whereNotIn('id', $compensationPaymentIds);
+        }
+
+        $amount = 0.0;
+        foreach ($query->select() as $payment) {
+            $amount += round((float)($payment->refund_amount ?? 0), 2);
         }
 
         return round($amount, 2);
@@ -1052,7 +1202,8 @@ class StaffSettlementService
     protected function buildOutBillNo(int $settlementId): string
     {
         $settlementPart = str_pad((string)($settlementId % 10000000000), 10, '0', STR_PAD_LEFT);
-        return 'ST' . date('YmdHis') . $settlementPart . mt_rand(10, 99);
+        // 总长固定 32 字符：ST(2) + 时间(14) + 结算ID(10) + 随机(6)，随机尾缀消除同秒碰撞
+        return 'ST' . date('YmdHis') . $settlementPart . bin2hex(random_bytes(3));
     }
 
     /**
@@ -1073,33 +1224,47 @@ class StaffSettlementService
                 return;
             }
 
+            $refreshed = false;
+            $batchRefreshed = false;
             foreach ($transfers as $transfer) {
                 if ((int)$transfer->status === StaffSettlementTransfer::STATUS_SUCCESS) {
-                    $locked->settle(
+                    // settle() 成功时内部已联动刷新批次统计，无需在函数末尾重复调用
+                    $batchRefreshed = (bool)$locked->settle(
                         (string)$transfer->transfer_bill_no ?: (string)$transfer->out_bill_no,
                         StaffSettlement::SETTLE_WAY_WECHAT
                     );
-                    return;
+                    $refreshed = true;
+                    break;
                 }
             }
 
-            foreach ($transfers as $transfer) {
-                if (in_array((int)$transfer->status, [
-                    StaffSettlementTransfer::STATUS_PROCESSING,
-                    StaffSettlementTransfer::STATUS_WAIT_USER_CONFIRM,
+            if (!$refreshed) {
+                foreach ($transfers as $transfer) {
+                    if (in_array((int)$transfer->status, [
+                        StaffSettlementTransfer::STATUS_PROCESSING,
+                        StaffSettlementTransfer::STATUS_WAIT_USER_CONFIRM,
+                    ], true)) {
+                        $locked->markTransferProcessing();
+                        $refreshed = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!$refreshed) {
+                // 全部转账均已终止：仅当最新一条为失败/关闭时才把结算标记为失败
+                $latest = $transfers[$transfers->count() - 1];
+                if (in_array((int)$latest->status, [
+                    StaffSettlementTransfer::STATUS_FAILED,
+                    StaffSettlementTransfer::STATUS_CLOSED,
                 ], true)) {
-                    $locked->markTransferProcessing();
-                    return;
+                    $locked->markFailed((string)$latest->fail_reason ?: '微信商家转账失败');
                 }
             }
 
-            // 全部转账均已终止：仅当最新一条为失败/关闭时才把结算标记为失败
-            $latest = $transfers[$transfers->count() - 1];
-            if (in_array((int)$latest->status, [
-                StaffSettlementTransfer::STATUS_FAILED,
-                StaffSettlementTransfer::STATUS_CLOSED,
-            ], true)) {
-                $locked->markFailed((string)$latest->fail_reason ?: '微信商家转账失败');
+            // 批次进度联动刷新，避免批次统计停留在执行前的快照
+            if (!$batchRefreshed && (int)$locked->batch_id > 0) {
+                SettlementBatch::refreshStatsById((int)$locked->batch_id);
             }
         });
     }

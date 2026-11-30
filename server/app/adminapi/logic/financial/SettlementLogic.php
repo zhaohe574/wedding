@@ -99,7 +99,34 @@ class SettlementLogic extends BaseLogic
                 return true;
             }
 
-            return $settlement->settle();
+            // 非微信结算：事务内重锁并复核，避免并发重复结算
+            return Db::transaction(function () use ($id) {
+                $locked = StaffSettlement::where('id', $id)->lock(true)->find();
+                if (!$locked) {
+                    self::setError('结算记录不存在');
+                    return false;
+                }
+                if ($locked->isNoPayout()) {
+                    self::setError('平台实收不足或无可打款金额，无需向服务人员打款');
+                    return false;
+                }
+                if (StaffSettlementService::isOrderRefundBlocked((int)$locked->order_id)) {
+                    self::setError(StaffSettlementService::REFUND_PAYOUT_BLOCKED_MESSAGE);
+                    return false;
+                }
+                if (!in_array((int)$locked->status, [
+                    StaffSettlement::STATUS_PENDING,
+                    StaffSettlement::STATUS_FAILED,
+                ], true)) {
+                    self::setError('结算状态不正确');
+                    return false;
+                }
+                if (!$locked->settle()) {
+                    self::setError('结算失败');
+                    return false;
+                }
+                return true;
+            });
         } catch (\Exception $e) {
             self::setError($e->getMessage());
             return false;
@@ -114,34 +141,78 @@ class SettlementLogic extends BaseLogic
         try {
             $successCount = 0;
             $failCount = 0;
+            $skipCount = 0;
+            $errors = [];
 
             foreach ($ids as $id) {
                 $settlement = StaffSettlement::find($id);
-                if ($settlement && in_array((int)$settlement->status, [
+                if (!$settlement) {
+                    $skipCount++;
+                    continue;
+                }
+
+                if (in_array((int)$settlement->status, [
                     StaffSettlement::STATUS_PENDING,
                     StaffSettlement::STATUS_FAILED,
                 ], true) && !$settlement->isNoPayout()
                     && !StaffSettlementService::isOrderRefundBlocked((int)$settlement->order_id)) {
-                    if ((int)$settlement->settle_way === StaffSettlement::SETTLE_WAY_WECHAT) {
-                        $result = (new StaffSettlementService())->sendSettlementTransfer($settlement, true);
-                        $success = (bool)($result['success'] ?? false);
-                    } else {
-                        $success = $settlement->settle();
+                    $error = '';
+                    try {
+                        if ((int)$settlement->settle_way === StaffSettlement::SETTLE_WAY_WECHAT) {
+                            $result = (new StaffSettlementService())->sendSettlementTransfer($settlement, true);
+                            $success = (bool)($result['success'] ?? false);
+                            $error = (string)($result['message'] ?? '微信商家转账失败');
+                        } else {
+                            $success = Db::transaction(function () use ($id, &$error) {
+                                $locked = StaffSettlement::where('id', $id)->lock(true)->find();
+                                if (!$locked) {
+                                    $error = '结算记录不存在';
+                                    return false;
+                                }
+                                if ($locked->isNoPayout()) {
+                                    $error = '平台实收不足或无可打款金额，无需向服务人员打款';
+                                    return false;
+                                }
+                                if (StaffSettlementService::isOrderRefundBlocked((int)$locked->order_id)) {
+                                    $error = StaffSettlementService::REFUND_PAYOUT_BLOCKED_MESSAGE;
+                                    return false;
+                                }
+                                if (!in_array((int)$locked->status, [
+                                    StaffSettlement::STATUS_PENDING,
+                                    StaffSettlement::STATUS_FAILED,
+                                ], true)) {
+                                    $error = '结算状态不正确';
+                                    return false;
+                                }
+                                return $locked->settle();
+                            });
+                            if (!$success && $error === '') {
+                                $error = '结算失败';
+                            }
+                        }
+                    } catch (\Throwable $e) {
+                        $success = false;
+                        $error = $e->getMessage();
                     }
 
                     if ($success) {
                         $successCount++;
                     } else {
                         $failCount++;
+                        if (count($errors) < 5) {
+                            $errors[] = $settlement->settlement_sn . ': ' . $error;
+                        }
                     }
                 } else {
-                    $failCount++;
+                    $skipCount++;
                 }
             }
 
             return [
                 'success_count' => $successCount,
                 'fail_count' => $failCount,
+                'skip_count' => $skipCount,
+                'errors' => $errors,
             ];
         } catch (\Throwable $e) {
             self::setError($e->getMessage());
@@ -194,39 +265,56 @@ class SettlementLogic extends BaseLogic
         $startDate = trim((string)($params['start_date'] ?? '')) ?: date('Y-m-01');
         $endDate = trim((string)($params['end_date'] ?? '')) ?: date('Y-m-d');
 
-        $query = StaffSettlement::whereBetween('service_date', [$startDate, $endDate])
-            ->where('status', '<>', StaffSettlement::STATUS_CANCELLED);
+        // 单条 SQL 聚合，避免 13 次 clone 查询在数据量大时串行打库
+        $stats = StaffSettlement::whereBetween('service_date', [$startDate, $endDate])
+            ->where('status', '<>', StaffSettlement::STATUS_CANCELLED)
+            ->field([
+                'SUM(CASE WHEN status = ' . StaffSettlement::STATUS_PENDING . ' THEN actual_amount ELSE 0 END) as pending_amount',
+                'SUM(CASE WHEN status = ' . StaffSettlement::STATUS_SETTLED . ' THEN actual_amount ELSE 0 END) as settled_amount',
+                'SUM(CASE WHEN status = ' . StaffSettlement::STATUS_PENDING . ' THEN 1 ELSE 0 END) as pending_count',
+                'SUM(CASE WHEN status = ' . StaffSettlement::STATUS_SETTLED . ' THEN 1 ELSE 0 END) as settled_count',
+                'SUM(CASE WHEN status = ' . StaffSettlement::STATUS_TRANSFER_PROCESSING . ' THEN 1 ELSE 0 END) as transfer_processing_count',
+                'SUM(CASE WHEN status = ' . StaffSettlement::STATUS_TRANSFER_PROCESSING . ' THEN actual_amount ELSE 0 END) as transfer_processing_amount',
+                'SUM(CASE WHEN status = ' . StaffSettlement::STATUS_NO_PAYOUT . ' THEN 1 ELSE 0 END) as no_payout_count',
+                'SUM(CASE WHEN status = ' . StaffSettlement::STATUS_FAILED . ' THEN 1 ELSE 0 END) as failed_count',
+                'SUM(CASE WHEN status = ' . StaffSettlement::STATUS_FAILED . ' THEN actual_amount ELSE 0 END) as failed_amount',
+                'SUM(platform_amount) as platform_commission_amount',
+                'SUM(platform_paid_share_amount) as platform_paid_share_amount',
+                'SUM(staff_due_platform_amount) as staff_due_platform_amount',
+                'SUM(staff_due_collected_amount) as staff_due_collected_amount',
+            ])
+            ->find();
+        // 模型查询返回 Model 实例，必须兼容 toArray()，否则命中数据时会被清空
+        $stats = $stats ? (is_array($stats) ? $stats : $stats->toArray()) : [];
 
-        $totalPending = (clone $query)->where('status', StaffSettlement::STATUS_PENDING)->sum('actual_amount');
-        $totalSettled = (clone $query)->where('status', StaffSettlement::STATUS_SETTLED)->sum('actual_amount');
-        $pendingCount = (clone $query)->where('status', StaffSettlement::STATUS_PENDING)->count();
-        $settledCount = (clone $query)->where('status', StaffSettlement::STATUS_SETTLED)->count();
-        $transferProcessingCount = (clone $query)->where('status', StaffSettlement::STATUS_TRANSFER_PROCESSING)->count();
-        $transferProcessingAmount = (clone $query)->where('status', StaffSettlement::STATUS_TRANSFER_PROCESSING)->sum('actual_amount');
-        $noPayoutCount = (clone $query)->where('status', StaffSettlement::STATUS_NO_PAYOUT)->count();
-        $failedCount = (clone $query)->where('status', StaffSettlement::STATUS_FAILED)->count();
-        $failedAmount = (clone $query)->where('status', StaffSettlement::STATUS_FAILED)->sum('actual_amount');
-        $platformCommissionAmount = (clone $query)->sum('platform_amount');
-        $platformPaidShareAmount = (clone $query)->sum('platform_paid_share_amount');
-        $staffDuePlatformAmount = (clone $query)->sum('staff_due_platform_amount');
-        $staffDueCollectedAmount = (clone $query)->sum('staff_due_collected_amount');
+        $pendingAmount = round((float)($stats['pending_amount'] ?? 0), 2);
+        $settledAmount = round((float)($stats['settled_amount'] ?? 0), 2);
+        $pendingCount = (int)($stats['pending_count'] ?? 0);
+        $settledCount = (int)($stats['settled_count'] ?? 0);
+        $transferProcessingCount = (int)($stats['transfer_processing_count'] ?? 0);
+        $transferProcessingAmount = round((float)($stats['transfer_processing_amount'] ?? 0), 2);
+        $noPayoutCount = (int)($stats['no_payout_count'] ?? 0);
+        $failedCount = (int)($stats['failed_count'] ?? 0);
+        $failedAmount = round((float)($stats['failed_amount'] ?? 0), 2);
+        $staffDuePlatformAmount = round((float)($stats['staff_due_platform_amount'] ?? 0), 2);
+        $staffDueCollectedAmount = round((float)($stats['staff_due_collected_amount'] ?? 0), 2);
 
         return [
-            'pending_amount' => round($totalPending, 2),
-            'settled_amount' => round($totalSettled, 2),
+            'pending_amount' => $pendingAmount,
+            'settled_amount' => $settledAmount,
             'pending_count' => $pendingCount,
             'settled_count' => $settledCount,
             'transfer_processing_count' => $transferProcessingCount,
-            'transfer_processing_amount' => round($transferProcessingAmount, 2),
+            'transfer_processing_amount' => $transferProcessingAmount,
             'no_payout_count' => $noPayoutCount,
             'failed_count' => $failedCount,
-            'failed_amount' => round($failedAmount, 2),
-            'platform_commission_amount' => round($platformCommissionAmount, 2),
-            'platform_paid_share_amount' => round($platformPaidShareAmount, 2),
-            'staff_due_platform_amount' => round($staffDuePlatformAmount, 2),
-            'staff_due_collected_amount' => round($staffDueCollectedAmount, 2),
+            'failed_amount' => $failedAmount,
+            'platform_commission_amount' => round((float)($stats['platform_commission_amount'] ?? 0), 2),
+            'platform_paid_share_amount' => round((float)($stats['platform_paid_share_amount'] ?? 0), 2),
+            'staff_due_platform_amount' => $staffDuePlatformAmount,
+            'staff_due_collected_amount' => $staffDueCollectedAmount,
             'staff_due_left_amount' => round(max($staffDuePlatformAmount - $staffDueCollectedAmount, 0), 2),
-            'total_amount' => round($totalPending + $totalSettled + $transferProcessingAmount, 2),
+            'total_amount' => round($pendingAmount + $settledAmount + $transferProcessingAmount, 2),
             'total_count' => $pendingCount + $settledCount + $transferProcessingCount + $noPayoutCount,
         ];
     }
@@ -302,10 +390,25 @@ class SettlementLogic extends BaseLogic
                 return false;
             }
 
-            $settlementIds = array_map('intval', array_column($pendingSettlements->toArray(), 'id'));
-
-            $totalAmount = 0.0;
+            // 退款阻断中的订单不进批次，避免批次执行时整批被跳过
+            $validSettlements = [];
             foreach ($pendingSettlements as $settlement) {
+                if (StaffSettlementService::isOrderRefundBlocked((int)$settlement->order_id)) {
+                    continue;
+                }
+                $validSettlements[] = $settlement;
+            }
+
+            if (empty($validSettlements)) {
+                Db::rollback();
+                self::setError('没有找到待结算的记录');
+                return false;
+            }
+
+            $settlementIds = [];
+            $totalAmount = 0.0;
+            foreach ($validSettlements as $settlement) {
+                $settlementIds[] = (int)$settlement->id;
                 $totalAmount += (float)($settlement->actual_amount ?? 0);
             }
             $totalAmount = round($totalAmount, 2);
@@ -314,7 +417,7 @@ class SettlementLogic extends BaseLogic
                 'batch_name' => $params['batch_name'] ?? '结算批次-' . date('Y-m-d'),
                 'settle_start_date' => $startDate,
                 'settle_end_date' => $endDate,
-                'total_count' => count($pendingSettlements),
+                'total_count' => count($validSettlements),
                 'total_amount' => $totalAmount,
                 'remark' => $params['remark'] ?? '',
             ]);
@@ -326,7 +429,7 @@ class SettlementLogic extends BaseLogic
             return [
                 'batch_id' => $batch->id,
                 'batch_sn' => $batch->batch_sn,
-                'total_count' => count($pendingSettlements),
+                'total_count' => count($validSettlements),
                 'total_amount' => round($totalAmount, 2),
             ];
         } catch (\Exception $e) {
@@ -342,17 +445,27 @@ class SettlementLogic extends BaseLogic
     public static function auditBatch(array $params, int $adminId): bool
     {
         try {
-            $batch = SettlementBatch::find($params['batch_id']);
-            if (!$batch) {
-                self::setError('批次不存在');
-                return false;
-            }
+            return Db::transaction(function () use ($params, $adminId) {
+                $batch = SettlementBatch::where('id', (int)($params['batch_id'] ?? 0))->lock(true)->find();
+                if (!$batch) {
+                    self::setError('批次不存在');
+                    return false;
+                }
 
-            if ($params['status'] == 1) {
-                return $batch->approve($adminId, $params['remark'] ?? '');
-            } else {
-                return $batch->cancel();
-            }
+                if ((int)($params['status'] ?? 0) === 1) {
+                    if (!$batch->approve($adminId, (string)($params['remark'] ?? ''))) {
+                        self::setError('批次状态不正确');
+                        return false;
+                    }
+                    return true;
+                }
+
+                if (!$batch->cancel()) {
+                    self::setError('批次状态不正确');
+                    return false;
+                }
+                return true;
+            });
         } catch (\Exception $e) {
             self::setError($e->getMessage());
             return false;
@@ -365,14 +478,23 @@ class SettlementLogic extends BaseLogic
     public static function executeBatch(array $params, int $adminId): array|bool
     {
         try {
-            $batch = SettlementBatch::find($params['batch_id']);
-            if (!$batch) {
-                self::setError('批次不存在');
-                return false;
-            }
+            // 抢占与状态校验放在事务内完成，微信 HTTP 请求留在事务外
+            $batch = Db::transaction(function () use ($params, $adminId) {
+                $batch = SettlementBatch::where('id', (int)($params['batch_id'] ?? 0))->lock(true)->find();
+                if (!$batch) {
+                    self::setError('批次不存在');
+                    return null;
+                }
 
-            if (!$batch->startExecute($adminId)) {
-                self::setError('批次状态不正确');
+                if (!$batch->startExecute($adminId)) {
+                    self::setError('批次状态不正确');
+                    return null;
+                }
+
+                return $batch;
+            });
+
+            if (!$batch) {
                 return false;
             }
 
@@ -389,13 +511,19 @@ class SettlementLogic extends BaseLogic
     public static function cancelBatch(array $params): bool
     {
         try {
-            $batch = SettlementBatch::find($params['batch_id']);
-            if (!$batch) {
-                self::setError('批次不存在');
-                return false;
-            }
+            return Db::transaction(function () use ($params) {
+                $batch = SettlementBatch::where('id', (int)($params['batch_id'] ?? 0))->lock(true)->find();
+                if (!$batch) {
+                    self::setError('批次不存在');
+                    return false;
+                }
 
-            return $batch->cancel();
+                if (!$batch->cancel()) {
+                    self::setError('批次状态不正确');
+                    return false;
+                }
+                return true;
+            });
         } catch (\Exception $e) {
             self::setError($e->getMessage());
             return false;

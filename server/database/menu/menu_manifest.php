@@ -1017,17 +1017,6 @@ return [
                     'legacy_ids' => [97],
                 ],
                 [
-                    'key' => 'page.decoration.tabbar',
-                    'type' => 'C',
-                    'name' => '底部导航',
-                    'icon' => 'el-icon-Position',
-                    'sort' => 95,
-                    'path' => 'tabbar',
-                    'component' => 'decoration/tabbar',
-                    'perms' => 'decorate.tabbar/detail',
-                    'legacy_ids' => [99],
-                ],
-                [
                     'key' => 'page.decoration.pc',
                     'type' => 'C',
                     'name' => 'PC端装修',
@@ -1068,7 +1057,20 @@ return [
                     'perms' => 'setting.customerService/getConfig',
                     'legacy_ids' => [675],
                 ],
-                // ---- 以下为被合并的旧渠道/装修页（保留 key/权限，仅从侧边栏隐藏）----
+                // ---- 以下为已退役/被合并的旧渠道与装修页（保留 key/legacy_ids，退役置 is_disable=1 / is_show=0）----
+                [
+                    'key' => 'page.decoration.tabbar',
+                    'type' => 'C',
+                    'name' => '底部导航',
+                    'icon' => 'el-icon-Position',
+                    'sort' => 95,
+                    'path' => 'tabbar',
+                    'component' => 'decoration/tabbar',
+                    'perms' => 'decorate.tabbar/detail',
+                    'is_show' => 0,
+                    'retired' => true,
+                    'legacy_ids' => [99],
+                ],
                 [
                     'key' => 'page.channel.weapp',
                     'type' => 'C',

@@ -55,6 +55,7 @@ class StaffCenterValidate extends BaseValidate
         'is_show' => 'in:0,1',
         'is_recommend' => 'in:0,1',
         'status' => 'integer|egt:0',
+        'only_due' => 'in:0,1',
         'remark' => 'max:255',
         'year' => 'integer|between:1970,2100',
         'keyword' => 'max:100',
@@ -510,7 +511,7 @@ class StaffCenterValidate extends BaseValidate
 
     public function sceneSettlementLists(): StaffCenterValidate
     {
-        return $this->only(['status', 'page_no', 'page_size']);
+        return $this->only(['status', 'only_due', 'page_no', 'page_size']);
     }
 
     public function sceneSettlementReceive(): StaffCenterValidate

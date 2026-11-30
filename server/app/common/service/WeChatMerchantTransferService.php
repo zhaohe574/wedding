@@ -124,7 +124,7 @@ class WeChatMerchantTransferService
     {
         $config = self::getConfig();
         if ((int)$config['enabled'] !== 1) {
-            return ['success' => false, 'skipped' => true, 'message' => '微信商家转账未启用'];
+            return ['success' => false, 'skipped' => true, 'uncertain' => false, 'definite_fail' => true, 'message' => '微信商家转账未启用'];
         }
 
         try {
@@ -134,10 +134,10 @@ class WeChatMerchantTransferService
             $userName = trim((string)$transfer->user_name);
 
             if ($amountFen <= 0) {
-                return ['success' => false, 'message' => '转账金额必须大于0'];
+                return ['success' => false, 'uncertain' => false, 'definite_fail' => true, 'message' => '转账金额必须大于0'];
             }
             if ($amountFen >= $thresholdFen && $userName === '') {
-                return ['success' => false, 'message' => '转账金额达到实名校验阈值，必须维护收款实名姓名'];
+                return ['success' => false, 'uncertain' => false, 'definite_fail' => true, 'message' => '转账金额达到实名校验阈值，必须维护收款实名姓名'];
             }
 
             $payload = [
@@ -161,6 +161,8 @@ class WeChatMerchantTransferService
             if (!$reportInfos) {
                 return [
                     'success' => false,
+                    'uncertain' => false,
+                    'definite_fail' => true,
                     'message' => '微信商家转账场景报备信息未配置，请按商户平台场景要求填写',
                 ];
             }
@@ -175,6 +177,8 @@ class WeChatMerchantTransferService
                 if (!($encryptResult['success'] ?? false)) {
                     return [
                         'success' => false,
+                        'uncertain' => false,
+                        'definite_fail' => true,
                         'message' => (string)($encryptResult['message'] ?? '收款实名加密失败'),
                     ];
                 }
@@ -190,11 +194,30 @@ class WeChatMerchantTransferService
                 $client = $client->withHeaders($headers);
             }
             $response = $client->postJson(self::TRANSFER_BILL_URL, $payload);
+            $statusCode = method_exists($response, 'getStatusCode') ? (int)$response->getStatusCode() : 200;
             $result = $response->toArray(false);
 
-            if (!empty($result['code']) || !empty($result['message'])) {
+            if (!empty($result['code']) || !empty($result['message']) || $statusCode >= 400) {
+                $code = strtoupper((string)($result['code'] ?? ''));
+                // 系统异常/限流/银行异常等无法判定微信是否已受理，必须走查单核实，严禁换单重发
+                if ($statusCode >= 500 || in_array($code, [
+                    'SYSTEM_ERROR',
+                    'SYSTEMERROR',
+                    'FREQUENCY_LIMITED',
+                    'BANK_ERROR',
+                    'RATELIMIT_EXCEEDED',
+                ], true)) {
+                    return [
+                        'success' => false,
+                        'uncertain' => true,
+                        'message' => $this->formatWechatError($result),
+                        'response' => $result,
+                    ];
+                }
                 return [
                     'success' => false,
+                    'uncertain' => false,
+                    'definite_fail' => true,
                     'message' => $this->formatWechatError($result),
                     'response' => $result,
                 ];
@@ -209,6 +232,7 @@ class WeChatMerchantTransferService
             Log::write('微信商家转账发起失败：' . $e->getMessage());
             return [
                 'success' => false,
+                'uncertain' => true,
                 'message' => $e->getMessage(),
                 'response' => ['exception' => $e->getMessage()],
             ];
@@ -231,6 +255,15 @@ class WeChatMerchantTransferService
             $result = $response->toArray(false);
 
             if (!empty($result['code']) || !empty($result['message'])) {
+                // 微信侧查无此单：调用方可据此在超时窗口后安全换单重试（避免结果不确定时重复出款）
+                if (strtoupper((string)($result['code'] ?? '')) === 'NOT_FOUND') {
+                    return [
+                        'success' => false,
+                        'not_found' => true,
+                        'message' => $this->formatWechatError($result),
+                        'response' => $result,
+                    ];
+                }
                 return [
                     'success' => false,
                     'message' => $this->formatWechatError($result),

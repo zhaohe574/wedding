@@ -14,6 +14,7 @@ use app\common\model\schedule\ScheduleLock;
 use app\common\model\schedule\ScheduleRule;
 use app\common\model\schedule\Waitlist;
 use app\common\model\staff\Staff;
+use app\common\service\ScheduleStatsService;
 use think\facade\Db;
 
 /**
@@ -444,32 +445,26 @@ class ScheduleLogic extends BaseLogic
      */
     public static function statistics(array $params): array
     {
-        $staffId = $params['staff_id'] ?? 0;
-        $year = $params['year'] ?? date('Y');
-        $month = $params['month'] ?? date('m');
+        $staffId = (int)($params['staff_id'] ?? 0);
+        $year = (int)($params['year'] ?? date('Y'));
+        $month = (int)($params['month'] ?? date('m'));
 
         $startDate = sprintf('%04d-%02d-01', $year, $month);
         $endDate = date('Y-m-t', strtotime($startDate));
 
-        $query = Schedule::whereBetween('schedule_date', [$startDate, $endDate]);
-        if ($staffId > 0) {
-            $query->where('staff_id', $staffId);
-        }
-        $query->where('time_slot', Schedule::TIME_SLOT_ALL);
-
-        $total = (clone $query)->count();
-        $available = (clone $query)->where('status', Schedule::STATUS_AVAILABLE)->count();
-        $booked = (clone $query)->where('status', Schedule::STATUS_BOOKED)->count();
-        $locked = (clone $query)->where('status', Schedule::STATUS_LOCKED)->count();
-        $reserved = (clone $query)->where('status', Schedule::STATUS_RESERVED)->count();
+        $staffIds = $staffId > 0 ? [$staffId] : ScheduleStatsService::getActiveStaffIds();
+        $stats = ScheduleStatsService::getRangeCapacityStats($staffIds, $startDate, $endDate);
 
         return [
-            'total' => $total,
-            'available' => $available,
-            'booked' => $booked,
-            'locked' => $locked,
-            'reserved' => $reserved,
-            'booking_rate' => $total > 0 ? round($booked / $total * 100, 2) : 0,
+            'total' => $stats['total'],
+            'available' => $stats['available'],
+            'booked' => $stats['booked'],
+            'locked' => $stats['locked'],
+            'reserved' => $stats['reserved'],
+            'occupied' => $stats['occupied'],
+            'unavailable' => $stats['unavailable'],
+            'calendar_total' => $stats['calendar_total'],
+            'booking_rate' => $stats['booking_rate_2'],
         ];
     }
 

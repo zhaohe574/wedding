@@ -18,6 +18,7 @@ use app\common\model\order\OrderChange;
 use app\common\model\order\OrderLog;
 use app\common\model\order\OrderItem;
 use app\common\model\order\Payment;
+use app\common\model\order\Refund;
 use app\common\model\package\PackageBooking;
 use app\common\model\questionnaire\CoupleQuestionnaireAnswer;
 use app\common\model\questionnaire\CoupleQuestionnaireTask;
@@ -39,6 +40,7 @@ use app\common\service\OrderNotificationService;
 use app\common\service\PackageRegionPriceService;
 use app\common\service\MonthlyReportService;
 use app\common\service\ScheduleOccupancyService;
+use app\common\service\ScheduleStatsService;
 use app\common\service\StaffContentGuardService;
 use app\common\service\StaffCoupleWorkbenchService;
 use app\common\service\StaffPriceService;
@@ -109,7 +111,11 @@ class StaffCenterLogic extends BaseLogic
             ->whereNull('delete_time')
             ->count();
 
-        $data['scheduleCount'] = Schedule::where('staff_id', $staff->id)->count();
+        // 本月剩余可预约档期天数，与「我的档期」month_summary.available_days 同口径
+        $monthToday = date('Y-m-d');
+        $monthEnd = date('Y-m-t');
+        $monthAvailability = ScheduleStatsService::getStaffWindowAvailabilityBatch([(int) $staff->id], $monthToday, $monthEnd, null, false);
+        $data['scheduleCount'] = (int) ($monthAvailability[(int) $staff->id]['available_days'] ?? 0);
         $data['todoCount'] = self::getTodoCount((int) $staff->id);
         $data = array_merge($data, StaffTagReviewService::getProfileTagState((int) $staff->id));
 
@@ -1586,7 +1592,7 @@ class StaffCenterLogic extends BaseLogic
             'year' => $year,
             'month' => $month,
             'schedules' => $schedules,
-            'month_summary' => self::buildScheduleMonthSummary($year, $month, $schedules, $pendingServiceOrders),
+            'month_summary' => self::buildScheduleMonthSummary($year, $month, $schedules, $pendingServiceOrders, $staffId, $manualSchedules),
             'pending_service_orders' => $pendingServiceOrders,
             'manual_schedules' => $manualSchedules,
             'pending_waitlist_count' => self::getPendingWaitlistCount($staffId),
@@ -1902,43 +1908,75 @@ class StaffCenterLogic extends BaseLogic
      * @param int $month
      * @param array $schedules
      * @param array $pendingServiceOrders
+     * @param int $staffId
+     * @param array $manualSchedules
      * @return array
      */
     private static function buildScheduleMonthSummary(
         int $year,
         int $month,
         array $schedules,
-        array $pendingServiceOrders
+        array $pendingServiceOrders,
+        int $staffId = 0,
+        array $manualSchedules = []
     ): array {
         $today = date('Y-m-d');
         $startDate = sprintf('%04d-%02d-01', $year, $month);
         $endDate = date('Y-m-t', strtotime($startDate));
         $pendingServiceDates = array_flip(array_column($pendingServiceOrders, 'service_date'));
 
+        // 未取消的线下档期同样占用该日（可能尚未同步到 la_schedule）
+        $manualDates = [];
+        foreach ($manualSchedules as $manual) {
+            if (!is_array($manual)) {
+                continue;
+            }
+            if ((int) ($manual['status'] ?? 0) === ManualSchedule::STATUS_CANCELLED) {
+                continue;
+            }
+            $manualDate = (string) ($manual['schedule_date'] ?? '');
+            if ($manualDate !== '') {
+                $manualDates[$manualDate] = true;
+            }
+        }
+
+        $futureDates = [];
+        $cursor = $startDate;
+        while ($cursor <= $endDate) {
+            if ($cursor >= $today) {
+                $futureDates[] = $cursor;
+            }
+            $cursor = date('Y-m-d', strtotime($cursor . ' +1 day'));
+        }
+
+        $paidOrderDates = [];
+        if ($staffId > 0 && !empty($futureDates)) {
+            $paidOccupancy = ScheduleOccupancyService::countOccupiedBatch([$staffId], $futureDates);
+            $paidOrderDates = array_fill_keys(array_keys($paidOccupancy[$staffId] ?? []), true);
+        }
+
         $availableDays = 0;
         $occupiedDays = 0;
         $unavailableDays = 0;
+        $now = time();
 
-        $currentDate = $startDate;
-        while ($currentDate <= $endDate) {
-            if ($currentDate < $today) {
-                $currentDate = date('Y-m-d', strtotime($currentDate . ' +1 day'));
-                continue;
-            }
+        foreach ($futureDates as $currentDate) {
+            $record = $schedules[$currentDate][Schedule::TIME_SLOT_ALL] ?? null;
+            $state = ScheduleStatsService::classifySlot(
+                is_array($record) ? $record : null,
+                isset($paidOrderDates[$currentDate]),
+                isset($manualDates[$currentDate]),
+                $now,
+                false
+            );
 
-            $status = (int)($schedules[$currentDate][Schedule::TIME_SLOT_ALL]['status'] ?? Schedule::STATUS_AVAILABLE);
-            if (isset($pendingServiceDates[$currentDate])) {
+            if (isset($pendingServiceDates[$currentDate]) || in_array($state, ['booked', 'reserved'], true)) {
                 $occupiedDays++;
-            } elseif ($status === Schedule::STATUS_UNAVAILABLE) {
+            } elseif ($state === 'unavailable') {
                 $unavailableDays++;
-            } elseif (in_array($status, [Schedule::STATUS_BOOKED, Schedule::STATUS_RESERVED], true)) {
-                // LOCKED 为下单中的临时锁，未付款不占用档期，不计入已预约
-                $occupiedDays++;
             } else {
                 $availableDays++;
             }
-
-            $currentDate = date('Y-m-d', strtotime($currentDate . ' +1 day'));
         }
 
         return [
@@ -3523,10 +3561,17 @@ class StaffCenterLogic extends BaseLogic
 
         $pageNo = max(1, (int)($params['page_no'] ?? 1));
         $pageSize = max(1, min((int)($params['page_size'] ?? 15), 50));
+        $onlyDue = (int)($params['only_due'] ?? 0) === 1;
+
         $query = StaffSettlement::with(['order', 'orderItem', 'transfers'])
             ->where('staff_id', $staffId);
         if (isset($params['status']) && $params['status'] !== '') {
             $query->where('status', (int)$params['status']);
+        }
+        if ($onlyDue) {
+            // 只看待补交平台抽成：非取消且应补金额仍大于已补金额
+            $query->where('status', '<>', StaffSettlement::STATUS_CANCELLED)
+                ->whereRaw('staff_due_platform_amount > staff_due_collected_amount');
         }
 
         $count = (clone $query)->count();
@@ -3535,16 +3580,90 @@ class StaffCenterLogic extends BaseLogic
             ->select()
             ->toArray();
 
+        // 当前页订单退款阻断状态，口径与 StaffSettlementService::isOrderRefundBlocked 一致
+        $refundBlockMap = self::buildSettlementRefundBlockMap(array_column($list, 'order_id'));
+
         foreach ($list as &$item) {
-            $item = self::formatSettlementItem($item);
+            $item = self::formatSettlementItem($item, !empty($refundBlockMap[(int)($item['order_id'] ?? 0)]));
         }
+        unset($item);
 
         return [
             'lists' => $list,
             'count' => $count,
             'page_no' => $pageNo,
             'page_size' => $pageSize,
+            'summary' => self::buildSettlementSummary($staffId),
         ];
+    }
+
+    /**
+     * @notes 人员结算全局汇总（1 条 SQL 聚合全部非取消记录）
+     */
+    protected static function buildSettlementSummary(int $staffId): array
+    {
+        $stats = StaffSettlement::where('staff_id', $staffId)
+            ->where('status', '<>', StaffSettlement::STATUS_CANCELLED)
+            ->field([
+                'COUNT(*) as total_count',
+                'SUM(actual_amount) as total_actual_amount',
+                'SUM(CASE WHEN status = ' . StaffSettlement::STATUS_SETTLED . ' THEN 1 ELSE 0 END) as settled_count',
+                'SUM(CASE WHEN status = ' . StaffSettlement::STATUS_SETTLED . ' THEN actual_amount ELSE 0 END) as settled_amount',
+                'SUM(CASE WHEN status = ' . StaffSettlement::STATUS_PENDING . ' THEN 1 ELSE 0 END) as pending_count',
+                'SUM(CASE WHEN status = ' . StaffSettlement::STATUS_PENDING . ' THEN actual_amount ELSE 0 END) as pending_amount',
+                'SUM(CASE WHEN status = ' . StaffSettlement::STATUS_TRANSFER_PROCESSING . ' THEN 1 ELSE 0 END) as wait_confirm_count',
+                'SUM(CASE WHEN status = ' . StaffSettlement::STATUS_FAILED . ' THEN 1 ELSE 0 END) as failed_count',
+                'SUM(CASE WHEN staff_due_platform_amount > staff_due_collected_amount THEN 1 ELSE 0 END) as repay_count',
+                'SUM(staff_due_platform_amount) as due_platform_amount',
+                'SUM(staff_due_collected_amount) as due_collected_amount',
+            ])
+            ->find();
+        // 模型查询返回 Model 实例，必须兼容 toArray()，否则命中数据时会被清空
+        $stats = $stats ? (is_array($stats) ? $stats : $stats->toArray()) : [];
+
+        return [
+            'total_count' => (int)($stats['total_count'] ?? 0),
+            'total_actual_amount' => round((float)($stats['total_actual_amount'] ?? 0), 2),
+            'settled_count' => (int)($stats['settled_count'] ?? 0),
+            'settled_amount' => round((float)($stats['settled_amount'] ?? 0), 2),
+            'pending_count' => (int)($stats['pending_count'] ?? 0),
+            'pending_amount' => round((float)($stats['pending_amount'] ?? 0), 2),
+            'wait_confirm_count' => (int)($stats['wait_confirm_count'] ?? 0),
+            'failed_count' => (int)($stats['failed_count'] ?? 0),
+            'repay_count' => (int)($stats['repay_count'] ?? 0),
+            'due_left_amount' => round(max(
+                (float)($stats['due_platform_amount'] ?? 0) - (float)($stats['due_collected_amount'] ?? 0),
+                0
+            ), 2),
+        ];
+    }
+
+    /**
+     * @notes 批量构建订单退款阻断映射
+     */
+    protected static function buildSettlementRefundBlockMap(array $orderIds): array
+    {
+        $orderIds = array_values(array_filter(array_unique(array_map('intval', $orderIds))));
+        if (empty($orderIds)) {
+            return [];
+        }
+
+        $map = [];
+        $blockedOrderIds = Refund::whereIn('order_id', $orderIds)
+            ->whereIn('refund_status', Refund::getPendingStatuses())
+            ->column('order_id');
+        foreach ($blockedOrderIds as $blockedOrderId) {
+            $map[(int)$blockedOrderId] = true;
+        }
+
+        $refundingOrderIds = Order::whereIn('id', $orderIds)
+            ->whereIn('order_status', [Order::STATUS_REFUNDING, Order::STATUS_REFUNDED])
+            ->column('id');
+        foreach ($refundingOrderIds as $refundingOrderId) {
+            $map[(int)$refundingOrderId] = true;
+        }
+
+        return $map;
     }
 
     /**
@@ -3595,7 +3714,7 @@ class StaffCenterLogic extends BaseLogic
     /**
      * @notes 格式化结算项
      */
-    protected static function formatSettlementItem(array $item): array
+    protected static function formatSettlementItem(array $item, bool $isRefundBlocked = false): array
     {
         $transfers = $item['transfers'] ?? [];
         $summary = StaffSettlementService::buildTransferSummary($transfers);
@@ -3609,9 +3728,11 @@ class StaffCenterLogic extends BaseLogic
         $item['staff_due_left_amount'] = round(max($item['staff_due_platform_amount'] - $item['staff_due_collected_amount'], 0), 2);
         $item['staff_due_collect_status_text'] = StaffSettlement::getDueCollectStatusDesc((int)($item['staff_due_collect_status'] ?? 0));
         $item['transfer_summary'] = $summary;
+        $item['is_refund_blocked'] = $isRefundBlocked ? 1 : 0;
         $item['can_receive'] = $summary['package_info'] !== ''
             && (int)$item['status'] === StaffSettlement::STATUS_TRANSFER_PROCESSING;
-        $item['can_repay_platform'] = $item['staff_due_left_amount'] > 0
+        $item['can_repay_platform'] = !$isRefundBlocked
+            && $item['staff_due_left_amount'] > 0
             && (int)$item['status'] !== StaffSettlement::STATUS_CANCELLED;
         return $item;
     }
@@ -4135,24 +4256,16 @@ class StaffCenterLogic extends BaseLogic
 
         $today = date('Y-m-d');
         $end = date('Y-m-d', strtotime($today . ' +13 days'));
-        $scheduleRows = Schedule::where('staff_id', $staffId)
-            ->where('time_slot', Schedule::TIME_SLOT_ALL)
-            ->whereBetween('schedule_date', [$today, $end])
-            ->column('status', 'schedule_date');
+        $availabilityStats = ScheduleStatsService::getStaffWindowAvailabilityBatch([$staffId], $today, $end, null, false);
+        $dayStates = $availabilityStats[$staffId]['days'] ?? [];
 
         $weekNames = ['日', '一', '二', '三', '四', '五', '六'];
-        $occupiedStatuses = [
-            Schedule::STATUS_BOOKED,
-            Schedule::STATUS_RESERVED,
-            Schedule::STATUS_UNAVAILABLE,
-        ];
         $availability = [];
         $availableDays14d = 0;
         for ($i = 0; $i < 14; $i++) {
             $ts = strtotime($today . ' +' . $i . ' days');
             $d = date('Y-m-d', $ts);
-            $status = isset($scheduleRows[$d]) ? (int)$scheduleRows[$d] : Schedule::STATUS_AVAILABLE;
-            $available = !in_array($status, $occupiedStatuses, true);
+            $available = (bool)($dayStates[$d]['available'] ?? true);
             if ($available) {
                 $availableDays14d++;
             }

@@ -118,10 +118,21 @@ class StaffSettlementTransfer extends BaseModel
     }
 
     /**
+     * @notes 是否已到账终态（资金已出账，任何后续结果都不得覆盖）
+     */
+    public function isFinalSuccess(): bool
+    {
+        return (int)$this->status === self::STATUS_SUCCESS;
+    }
+
+    /**
      * @notes 标记转账中
      */
     public function markProcessing(array $requestData = []): bool
     {
+        if ($this->isFinalSuccess()) {
+            return true;
+        }
         $this->status = self::STATUS_PROCESSING;
         if ($requestData) {
             $this->request_data = self::encodePayload($requestData);
@@ -141,6 +152,28 @@ class StaffSettlementTransfer extends BaseModel
         $state = self::normalizeWechatState($responseData);
         if ($state === '') {
             $state = 'PROCESSING';
+        }
+
+        // 已到账终态保护：非 SUCCESS 结果一律不得回退本地已到账状态
+        if ($this->isFinalSuccess() && $state !== 'SUCCESS') {
+            if ($fromQuery) {
+                $this->query_response = self::encodePayload($responseData);
+                $this->last_query_time = time();
+                $this->update_time = time();
+                return $this->save();
+            }
+            return true;
+        }
+
+        // 已关闭终态保护：不得回退为转账中/待确认
+        if ((int)$this->status === self::STATUS_CLOSED && $state !== 'SUCCESS') {
+            if ($fromQuery) {
+                $this->query_response = self::encodePayload($responseData);
+                $this->last_query_time = time();
+                $this->update_time = time();
+                return $this->save();
+            }
+            return true;
         }
 
         $transferBillNo = (string)($responseData['transfer_bill_no'] ?? $responseData['transferBillNo'] ?? '');
@@ -165,6 +198,7 @@ class StaffSettlementTransfer extends BaseModel
             'WAIT_USER_CONFIRM' => $this->markWaitUserConfirm($responseData),
             'FAIL', 'FAILED' => $this->markFailed(self::resolveFailReason($responseData), $responseData),
             'CANCELLED', 'CLOSED' => $this->markClosed(self::resolveFailReason($responseData) ?: '转账单已关闭', $responseData),
+            'CANCELING', 'TRANSFERING', 'ACCEPTED' => $this->markAccepted($responseData, $state),
             default => $this->markAccepted($responseData, $state),
         };
     }
@@ -228,6 +262,9 @@ class StaffSettlementTransfer extends BaseModel
      */
     public function markFailed(string $reason, array $responseData = []): bool
     {
+        if ($this->isFinalSuccess()) {
+            return true;
+        }
         $this->status = self::STATUS_FAILED;
         $state = self::normalizeWechatState($responseData);
         if ($state !== '') {
@@ -238,6 +275,30 @@ class StaffSettlementTransfer extends BaseModel
         }
         $this->fail_reason = mb_substr($reason ?: '微信商家转账失败', 0, 255);
         $this->retry_count = (int)$this->retry_count + 1;
+        $this->update_time = time();
+        return $this->save();
+    }
+
+    /**
+     * @notes 标记转账结果待确认
+     *
+     * 网络超时/系统异常等不确定结果绝不能置为失败，否则调度会换新商户单号重发，
+     * 原单实际已出账时会形成双倍出款。保持 PROCESSING 并把 last_query_time 置 0，
+     * 让定时同步立即用原 out_bill_no 查单核实。
+     */
+    public function markUncertain(string $reason, array $responseData = []): bool
+    {
+        if ($this->isFinalSuccess()) {
+            return true;
+        }
+        $this->status = self::STATUS_PROCESSING;
+        $this->wx_state = $this->wx_state ?: 'PROCESSING';
+        $this->fail_reason = mb_substr($reason ?: '转账请求结果待确认', 0, 255);
+        if ($responseData) {
+            $this->response_data = self::encodePayload($responseData);
+        }
+        $this->send_time = (int)$this->send_time > 0 ? (int)$this->send_time : time();
+        $this->last_query_time = 0;
         $this->update_time = time();
         return $this->save();
     }

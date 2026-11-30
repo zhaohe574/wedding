@@ -29,6 +29,10 @@ class FinancialReportLogic extends BaseLogic
         $endDate = trim((string)($params['end_date'] ?? '')) ?: date('Y-m-d');
         $startTime = strtotime($startDate);
         $endTime = strtotime($endDate . ' 23:59:59');
+        // 畸形日期（strtotime 返回 false）会在下方退化成 1970 并静默算出错误统计，必须显式拒绝
+        if ($startTime === false || $endTime === false) {
+            throw new \RuntimeException('日期格式无效');
+        }
         if ($endTime < $startTime) {
             throw new \RuntimeException('结束日期不能早于开始日期');
         }

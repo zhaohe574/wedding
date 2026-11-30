@@ -11,9 +11,10 @@ use app\adminapi\logic\financial\FinancialReportLogic;
 use app\adminapi\logic\order\OrderLogic as AdminOrderLogic;
 use app\common\logic\BaseLogic;
 use app\common\model\order\Order;
-use app\common\model\schedule\Schedule;
 use app\common\model\schedule\Waitlist;
+use app\common\model\service\ServiceCategory;
 use app\common\model\staff\Staff;
+use app\common\service\ScheduleStatsService;
 use think\facade\Db;
 
 /**
@@ -83,29 +84,29 @@ class DashboardLogic extends BaseLogic
      */
     private static function getCapacityStats(array $params): array
     {
-        $anchorDate = trim((string) ($params['end_date'] ?? date('Y-m-d')));
-        $monthStart = date('Y-m-01', strtotime($anchorDate));
-        $monthEnd = date('Y-m-t', strtotime($monthStart));
+        // end_date 为空串或非法字符串时 strtotime 返回 false，直接传给 date() 会让统计退化到 1970-01
+        $rawAnchor = trim((string) ($params['end_date'] ?? ''));
+        $anchorTs = $rawAnchor !== '' ? strtotime($rawAnchor) : false;
+        if ($anchorTs === false) {
+            $anchorTs = time();
+        }
+        $monthStart = date('Y-m-01', $anchorTs);
+        $monthEnd = date('Y-m-t', $anchorTs);
 
-        $query = Schedule::whereBetween('schedule_date', [$monthStart, $monthEnd])
-            ->where('time_slot', Schedule::TIME_SLOT_ALL);
-
-        $totalSlots = (int) (clone $query)->count();
-        $bookedSlots = (int) (clone $query)->where('status', Schedule::STATUS_BOOKED)->count();
-        $occupiedSlots = (int) (clone $query)
-            ->whereIn('status', [
-                Schedule::STATUS_BOOKED,
-                Schedule::STATUS_LOCKED,
-                Schedule::STATUS_RESERVED,
-            ])
-            ->count();
+        $activeStaffIds = ScheduleStatsService::getActiveStaffIds();
+        $stats = ScheduleStatsService::getRangeCapacityStats($activeStaffIds, $monthStart, $monthEnd);
 
         return [
-            'month_label' => date('Y-m', strtotime($anchorDate)),
-            'month_total_slots' => $totalSlots,
-            'month_booked_slots' => $bookedSlots,
-            'month_occupied_slots' => $occupiedSlots,
-            'booking_rate' => $totalSlots > 0 ? round($occupiedSlots / $totalSlots * 100, 1) : 0,
+            'month_label' => date('Y-m', $anchorTs),
+            'month_total_slots' => $stats['total'],
+            'month_available_slots' => $stats['available'],
+            'month_booked_slots' => $stats['booked'],
+            'month_occupied_slots' => $stats['occupied'],
+            'month_unavailable_slots' => $stats['unavailable'],
+            'month_reserved_slots' => $stats['reserved'],
+            'month_locked_slots' => $stats['locked'],
+            'month_calendar_slots' => $stats['calendar_total'],
+            'booking_rate' => $stats['booking_rate'],
         ];
     }
 
@@ -142,18 +143,37 @@ class DashboardLogic extends BaseLogic
      */
     private static function getMemberLoadList(): array
     {
+        // Staff::$append 里的 category_name / tag_names 是逐行子查询（3×N N+1 风暴）。
+        // 查询级 ->append([]) 会被 think-orm 的 !empty() 判断跳过，这里再对模型集合显式清空，
+        // 既保留 getAvatarAttr 头像 URL 补全，也不再触发 category_name / tag_names 逐行子查询；
+        // category_name 改为下方一次 whereIn 批量回填。
         $staffList = Staff::whereNull('delete_time')
             ->where('status', Staff::STATUS_ENABLE)
             ->where('audit_status', Staff::AUDIT_PASS)
             ->field('id,name,avatar,category_id,is_recommend')
+            ->append([])
             ->select();
 
         if ($staffList->isEmpty()) {
             return [];
         }
 
+        $staffList->append([], false);
         $staffRows = $staffList->toArray();
         $staffIds = array_values(array_unique(array_map('intval', array_column($staffRows, 'id'))));
+
+        // 分类名批量回填：单次查询替代每行的 ServiceCategory::find()
+        $categoryIds = [];
+        foreach ($staffRows as $staffRow) {
+            $categoryId = (int) ($staffRow['category_id'] ?? 0);
+            if ($categoryId > 0) {
+                $categoryIds[$categoryId] = $categoryId;
+            }
+        }
+        $categoryMap = [];
+        if (!empty($categoryIds)) {
+            $categoryMap = ServiceCategory::whereIn('id', array_values($categoryIds))->column('name', 'id');
+        }
 
         $recentStartTime = strtotime(date('Y-m-d 00:00:00', strtotime('-29 days')));
         $recentEndTime = time();
@@ -181,16 +201,11 @@ class DashboardLogic extends BaseLogic
             ->group('oi.staff_id')
             ->column('COUNT(DISTINCT oi.order_id) as count', 'oi.staff_id');
 
-        $upcomingBookedMap = Schedule::whereIn('staff_id', $staffIds)
-            ->whereBetween('schedule_date', [$upcomingStartDate, $upcomingEndDate])
-            ->where('time_slot', Schedule::TIME_SLOT_ALL)
-            ->whereIn('status', [
-                Schedule::STATUS_BOOKED,
-                Schedule::STATUS_LOCKED,
-                Schedule::STATUS_RESERVED,
-            ])
-            ->group('staff_id')
-            ->column('COUNT(*) as count', 'staff_id');
+        $upcomingBookedMap = ScheduleStatsService::getStaffOccupiedCountBatch(
+            $staffIds,
+            $upcomingStartDate,
+            $upcomingEndDate
+        );
 
         $waitlistMap = Waitlist::whereIn('staff_id', $staffIds)
             ->whereIn('notify_status', [
@@ -211,7 +226,7 @@ class DashboardLogic extends BaseLogic
                 'id' => $staffId,
                 'name' => (string) ($staff['name'] ?? ''),
                 'avatar' => (string) ($staff['avatar'] ?? ''),
-                'category_name' => (string) ($staff['category_name'] ?? ''),
+                'category_name' => (string) ($categoryMap[(int) ($staff['category_id'] ?? 0)] ?? ''),
                 'is_recommend' => (int) ($staff['is_recommend'] ?? 0),
                 'recent_order_count' => $recentOrderCount,
                 'upcoming_booked_slots' => $upcomingBookedSlots,

@@ -114,7 +114,11 @@ class AdminAuthCache extends BaseCache
      */
     public function clearAuthCache()
     {
-        $this->tag($this->cacheUrlKey)->clear();
+        if ($this->adminId === '' || $this->adminId === null || (int)$this->adminId <= 0) {
+            return $this->deleteTag();
+        }
+
+        $this->delete($this->cacheUrlKey);
         return true;
     }
 

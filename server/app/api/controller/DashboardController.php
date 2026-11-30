@@ -23,11 +23,11 @@ class DashboardController extends BaseApiController
 {
     /**
      * @notes 当前用户是否可访问经营看板（供移动端控制入口显隐）
+     * 兼容原 can_view，并下发 feature_enabled 与逐节点 permissions，前端按已授权节点分块请求
      */
     public function access()
     {
-        $canView = DashboardAccessService::canAccess($this->userId, DashboardAccessService::NODE_OVERVIEW);
-        return $this->data(['can_view' => $canView]);
+        return $this->data(DashboardAccessService::getAccessSnapshot($this->userId));
     }
 
     /**
@@ -39,7 +39,12 @@ class DashboardController extends BaseApiController
             return $this->denied();
         }
 
-        return $this->data(DashboardLogic::overview($this->request->get()));
+        try {
+            return $this->data(DashboardLogic::overview($this->request->get()));
+        } catch (\RuntimeException $e) {
+            // 非法日期参数等业务异常按失败返回，避免未捕获异常变成 500
+            return $this->fail($e->getMessage());
+        }
     }
 
     /**
@@ -51,7 +56,11 @@ class DashboardController extends BaseApiController
             return $this->denied();
         }
 
-        return $this->data(DashboardLogic::incomeTrend($this->request->get()));
+        try {
+            return $this->data(DashboardLogic::incomeTrend($this->request->get()));
+        } catch (\RuntimeException $e) {
+            return $this->fail($e->getMessage());
+        }
     }
 
     /**

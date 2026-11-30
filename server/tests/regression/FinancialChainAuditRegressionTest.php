@@ -33,6 +33,7 @@ final class FinancialChainAuditRegressionTest
         $this->testFinancialReconciliationBatchCreate();
         $this->testFinancialReportLogicFallbacksAndClosedLoop();
         $this->testCrossModuleAuditChain();
+        $this->testSettlementChainHardeningAndOptimization();
 
         echo 'OK - ' . $this->assertions . " assertions\n";
     }
@@ -416,6 +417,335 @@ final class FinancialChainAuditRegressionTest
             $this->readSource('app/adminapi/logic/financial/SettlementLogic.php'), 'buildTransferSummary');
         $this->assertContains('StaffSettlementService::buildTransferSummary($transfers)', $logicSummaryBody,
             '后台结算详情摘要必须委托统一服务');
+    }
+
+    // 11) 结算链路后端加固与优化
+    private function testSettlementChainHardeningAndOptimization(): void
+    {
+        $this->assertTransferFinalStateHardening();
+        $this->assertSettlementMinAmountCap();
+        $this->assertTransferServiceResultClassification();
+        $this->assertSettlementServiceLockOrderAndRefundBase();
+        $this->assertRefundGuardRefactor();
+        $this->assertSettlementBatchAtomic();
+        $this->assertRepayRefundBlocked();
+        $this->assertStatisticsAggregationAndStaffSummary();
+    }
+
+    // 11.1) 转账明细终态：已到账不回退，结果不确定保持转账中
+    private function assertTransferFinalStateHardening(): void
+    {
+        $success = $this->inMemoryTransfer([
+            'status' => StaffSettlementTransfer::STATUS_SUCCESS,
+            'amount_fen' => 100,
+            'last_query_time' => 111,
+        ]);
+        $success->applyWechatResult(['state' => 'FAIL', 'fail_reason' => '余额不足']);
+        $this->assertSame(StaffSettlementTransfer::STATUS_SUCCESS, (int)$success->status,
+            '已到账转账单收到 FAIL 不得回退为失败');
+        $success->applyWechatResult(['state' => 'PROCESSING']);
+        $this->assertSame(StaffSettlementTransfer::STATUS_SUCCESS, (int)$success->status,
+            '已到账转账单收到 PROCESSING 不得回退为转账中');
+        $success->applyWechatResult(['state' => 'PROCESSING'], true);
+        $this->assertSame(StaffSettlementTransfer::STATUS_SUCCESS, (int)$success->status,
+            '已到账转账单的查单结果同样不得回退本地状态');
+        $success->markUncertain('网络超时');
+        $this->assertSame(StaffSettlementTransfer::STATUS_SUCCESS, (int)$success->status,
+            '已到账转账单不得被 markUncertain 覆盖');
+
+        $uncertain = $this->inMemoryTransfer([
+            'status' => StaffSettlementTransfer::STATUS_PROCESSING,
+            'send_time' => 12345,
+        ]);
+        $uncertain->markUncertain('转账请求结果待确认', ['code' => 'SYSTEM_ERROR']);
+        $this->assertSame(StaffSettlementTransfer::STATUS_PROCESSING, (int)$uncertain->status,
+            'markUncertain 必须保持 STATUS_PROCESSING，绝不能置为失败');
+        $this->assertSame(0, (int)$uncertain->last_query_time,
+            'markUncertain 必须把 last_query_time 置 0，让定时同步立即查单核实');
+        $this->assertSame(12345, (int)$uncertain->send_time, 'markUncertain 不得改写已有发起时间');
+        $this->assertSame('PROCESSING', (string)$uncertain->wx_state, 'markUncertain 必须保留/补全转账中状态');
+
+        // 状态映射补全：CANCELING 等中间态统一落到转账中
+        $cancelIng = $this->inMemoryTransfer(['status' => StaffSettlementTransfer::STATUS_PENDING]);
+        $cancelIng->applyWechatResult(['state' => 'CANCELING']);
+        $this->assertSame(StaffSettlementTransfer::STATUS_PROCESSING, (int)$cancelIng->status,
+            'CANCELING 必须映射为转账中');
+        $this->assertSame('CANCELING', (string)$cancelIng->wx_state, 'CANCELING 必须回写微信状态');
+    }
+
+    // 11.2) 保底金额高于订单金额时按可用池上限封顶
+    private function assertSettlementMinAmountCap(): void
+    {
+        $source = $this->readSource('app/common/model/financial/StaffSettlementConfig.php');
+        $body = $this->extractFunctionBody($source, 'calculateSettlement');
+        $this->assertContains(
+            '$effectiveMinAmount = round(min((float)$rule[\'min_amount\'], max($orderAmount - $leaderAmount, 0)), 2);',
+            $body,
+            'min_amount 必须按订单可用池上限封顶'
+        );
+        $this->assertContains('$settlementAmount = max($settlementAmount, $effectiveMinAmount);', $body,
+            '保底金额只能抬高应得，不得压低');
+        $this->assertContains('if ($consumeMonthlyFee) {', $body, '包月扣费必须支持只读预览分支');
+        $this->assertContains('previewMonthlyFeeDeduction', $body, '只读预览必须走不写库的估算方法');
+
+        $method = new ReflectionMethod(\app\common\model\financial\StaffSettlementConfig::class, 'calculateSettlement');
+        $params = $method->getParameters();
+        $this->assertSame(5, count($params), 'calculateSettlement 必须保留 5 个参数以兼容旧调用');
+        $this->assertSame('consumeMonthlyFee', $params[4]->getName(), '第 5 个参数必须为 consumeMonthlyFee');
+        $this->assertTrue($params[4]->isOptional() && $params[4]->getDefaultValue() === true,
+            'consumeMonthlyFee 必须可选且默认 true，保持既有调用行为');
+
+        // 行为校验：保底 500 高于订单 100 时，应得不得超过可用池 100，公司抽成不得为负
+        $orderAmount = 100.0;
+        $leaderAmount = 0.0;
+        $minAmount = 500.0;
+        $capped = round(min($minAmount, max($orderAmount - $leaderAmount, 0)), 2);
+        $settlementAmount = max(round($orderAmount, 2), $capped);
+        $companyAmount = round(max($orderAmount - $settlementAmount - $leaderAmount, 0), 2);
+        $this->assertSame(100.0, $capped, '保底金额必须被订单可用池封顶');
+        $this->assertSame(100.0, $settlementAmount, '应得金额不得高于订单金额');
+        $this->assertSame(0.0, $companyAmount, '封顶后公司抽成不得为负');
+    }
+
+    // 11.3) 微信转账结果分类：uncertain / definite_fail / not_found
+    private function assertTransferServiceResultClassification(): void
+    {
+        $source = $this->readSource('app/common/service/WeChatMerchantTransferService.php');
+
+        $createBody = $this->extractFunctionBody($source, 'createTransferBill');
+        $this->assertContains("'uncertain' => true", $createBody, '系统异常/网络异常必须标记 uncertain');
+        $this->assertContains("'definite_fail' => true", $createBody, '本地前置校验与确定性失败必须标记 definite_fail');
+        $this->assertContains('$statusCode = method_exists($response, \'getStatusCode\')', $createBody,
+            '必须读取 HTTP 状态码参与结果分类');
+        foreach (['SYSTEM_ERROR', 'SYSTEMERROR', 'FREQUENCY_LIMITED', 'BANK_ERROR', 'RATELIMIT_EXCEEDED'] as $code) {
+            $this->assertContains("'" . $code . "'", $createBody, '必须把 ' . $code . ' 视为结果不确定');
+        }
+        $this->assertContains("'response' => ['exception' => \$e->getMessage()]", $createBody,
+            'catch 分支必须携带异常响应');
+
+        $queryBody = $this->extractFunctionBody($source, 'queryTransferBill');
+        $this->assertContains("=== 'NOT_FOUND'", $queryBody, '查单必须识别 NOT_FOUND');
+        $this->assertContains("'not_found' => true", $queryBody, 'NOT_FOUND 必须回传 not_found 标记');
+    }
+
+    // 11.4) 结算服务：统一锁序、随机单号、退款净额基数、只读阻断
+    private function assertSettlementServiceLockOrderAndRefundBase(): void
+    {
+        $source = $this->readSource('app/common/service/StaffSettlementService.php');
+
+        $sendBody = $this->extractFunctionBody($source, 'sendSettlementTransfer');
+        $this->assertLockOrder(
+            $sendBody,
+            "StaffSettlement::where('id', (int)\$prep['settlement_id'])->lock(true)->find()",
+            "StaffSettlementTransfer::where('id', (int)\$prep['transfer_id'])->lock(true)->find()",
+            'sendSettlementTransfer 回写事务'
+        );
+
+        $notifyBody = $this->extractFunctionBody($source, 'handleTransferNotify');
+        $this->assertLockOrder(
+            $notifyBody,
+            "StaffSettlement::where('id', \$settlementId)->lock(true)->find()",
+            "StaffSettlementTransfer::where('out_bill_no', \$outBillNo)->lock(true)->find()",
+            'handleTransferNotify'
+        );
+        $preQueryPos = strpos($notifyBody, 'StaffSettlementTransfer::where(\'out_bill_no\', $outBillNo)->find()');
+        $transStartPos = strpos($notifyBody, 'Db::startTrans()');
+        $this->assertTrue($preQueryPos !== false && $transStartPos !== false && $preQueryPos < $transStartPos,
+            'handleTransferNotify 必须在事务前先无锁定位结算单ID');
+
+        $syncBody = $this->extractFunctionBody($source, 'syncTransferStatus');
+        $this->assertLockOrder(
+            $syncBody,
+            "StaffSettlement::where('id', (int)\$transfer->settlement_id)->lock(true)->find()",
+            "StaffSettlementTransfer::where('id', (int)\$transfer->id)->lock(true)->find()",
+            'syncTransferStatus'
+        );
+        $this->assertContains('$now - 30', $syncBody, '转账中批量同步必须 30 秒冷却');
+        $this->assertContains('$now - 180', $syncBody, '待确认批量同步必须 180 秒冷却');
+        $this->assertContains('!empty($queryResult[\'not_found\'])', $syncBody, '查单必须处理 not_found');
+        $this->assertContains('$lockedTransfer->wx_state = \'\';', $syncBody, '确认未受理时必须清空微信状态以便复用原单');
+
+        $buildBody = $this->extractFunctionBody($source, 'buildOutBillNo');
+        $this->assertContains("bin2hex(random_bytes(3))", $buildBody, '商户单号必须使用 random_bytes 消除同秒碰撞');
+        $this->assertNotContains('mt_rand', $buildBody, '商户单号不得再使用 mt_rand');
+
+        $this->assertTrue(method_exists(StaffSettlementService::class, 'getOrderRefundedNetAmount'),
+            '必须提供 getOrderRefundedNetAmount 计算部分退款净额');
+        $this->assertTrue(method_exists(StaffSettlementService::class, 'checkRefundBlockedForOrder'),
+            '必须提供 checkRefundBlockedForOrder 只读阻断校验');
+
+        $generateBody = $this->extractFunctionBody($source, 'generateFromCompletedOrder');
+        $this->assertContains('$effectiveOrderAmount = round(max((float)$order->pay_amount - $orderRefundedNet, 0), 2);',
+            $generateBody, '结算基数必须扣除已退款净额');
+        $this->assertContains("whereNotExists", $this->extractFunctionBody($source, 'generateFromCompletedOrders'),
+            '扫描必须用 whereNotExists 排除挂起退款订单，避免饿死');
+
+        $guardBody = $this->extractFunctionBody($source, 'guardRefundForOrder');
+        $this->assertContains(
+            'function guardRefundForOrder(int $orderId, bool $cancelEligible = true, bool $lock = true): array',
+            $source,
+            'guardRefundForOrder 必须支持只读校验与是否加锁，且默认值兼容旧调用'
+        );
+        $this->assertContains('if ($lock) {', $guardBody, '仅 lock=true 时才加行锁');
+        $this->assertContains('if (!$cancelEligible) {', $guardBody, '只读校验分支必须直接返回，不写库');
+        $checkBody = $this->extractFunctionBody($source, 'checkRefundBlockedForOrder');
+        $this->assertContains('return self::guardRefundForOrder($orderId, false, $lock);', $checkBody,
+            'checkRefundBlockedForOrder 必须零重复逻辑委托 guardRefundForOrder');
+    }
+
+    // 11.5) 退款入口改用只读阻断，避免待审提交提前取消待结算
+    private function assertRefundGuardRefactor(): void
+    {
+        $refundBody = $this->extractFunctionBody(
+            $this->readSource('app/common/model/order/Refund.php'), 'validateRefundRequest');
+        $this->assertContains('checkRefundBlockedForOrder((int)$order->id, true)', $refundBody,
+            '待审退款提交必须只做只读校验');
+        $this->assertNotContains('guardRefundForOrder', $refundBody,
+            '待审退款提交不得调用会取消待结算的 guardRefundForOrder');
+
+        $adminBody = $this->extractFunctionBody(
+            $this->readSource('app/common/service/OrderRefundService.php'), 'canAdminApplyRefund');
+        $this->assertContains('checkRefundBlockedForOrder((int)$order->id)', $adminBody,
+            '后台可退判断必须复用统一阻断口径');
+        $this->assertNotContains('StaffSettlement::where', $adminBody,
+            '后台可退判断不得再只查 StaffSettlement 表');
+    }
+
+    // 11.6) 批次原子抢占与统计联动
+    private function assertSettlementBatchAtomic(): void
+    {
+        $source = $this->readSource('app/common/model/financial/SettlementBatch.php');
+
+        $startBody = $this->extractFunctionBody($source, 'startExecute');
+        $this->assertContains("->where('status', self::STATUS_APPROVED)", $startBody,
+            '批次执行必须带状态条件原子更新');
+        $this->assertContains('if ($affected <= 0) {', $startBody, '原子更新未命中必须直接返回失败');
+        $this->assertContains("'status' => self::STATUS_PROCESSING", $startBody, '原子更新必须同步写入处理中');
+
+        $cancelBody = $this->extractFunctionBody($source, 'cancel');
+        $this->assertContains('Db::transaction', $cancelBody, '取消批次必须包事务');
+        $this->assertContains("self::where('id', (int)\$this->id)->lock(true)->find()", $cancelBody,
+            '取消批次必须行锁重读');
+
+        $executeBody = $this->extractFunctionBody($source, 'execute');
+        $this->assertContains("self::where('id', (int)\$this->id)->lock(true)->find()", $executeBody,
+            '批次执行结束必须重锁批次行再写统计');
+        foreach (['sent_count', 'settled_count', 'wait_confirm_count', 'processing_count',
+                     'fail_count', 'success_count', 'success_amount', 'sent_amount',
+                     'settled_amount', 'fail_amount'] as $key) {
+            $this->assertContains("'" . $key . "'", $executeBody, '批次执行必须保留返回键 ' . $key);
+        }
+
+        $this->assertTrue(method_exists(\app\common\model\financial\SettlementBatch::class, 'refreshStatsById'),
+            '批次必须提供 refreshStatsById 供结算状态变更联动刷新');
+        $this->assertContains('refreshStatsById', $this->extractFunctionBody(
+            $this->readSource('app/common/service/StaffSettlementService.php'), 'refreshSettlementFromTransfers'),
+            '结算刷新必须联动刷新所属批次统计');
+    }
+
+    // 11.7) 补交平台抽成必须阻断退款中订单
+    private function assertRepayRefundBlocked(): void
+    {
+        $body = $this->extractFunctionBody(
+            $this->readSource('app/common/service/StaffSettlementRepayService.php'), 'validatePayableSettlement');
+        $this->assertContains('isOrderRefundBlocked((int)$settlement->order_id)', $body,
+            '补交校验必须阻断退款中/已退款订单');
+        $this->assertContains('关联订单存在待处理退款申请，暂不可补交平台抽成', $body,
+            '补交阻断必须返回稳定提示');
+
+        $payBody = $this->extractFunctionBody(
+            $this->readSource('app/common/service/StaffSettlementRepayService.php'), 'pay');
+        $this->assertContains("WeChatPayService::reconcilePayment(\$repay, 'pay_sn')", $payBody,
+            '金额不一致的待确认流水必须先对账再决定流转');
+        $this->assertContains('已有待确认的补交流水，请查询并关闭后重试', $payBody,
+            '对账后仍冲突必须返回稳定提示');
+    }
+
+    // 11.8) 统计单次聚合与人员端 only_due/summary
+    private function assertStatisticsAggregationAndStaffSummary(): void
+    {
+        $logicSource = $this->readSource('app/adminapi/logic/financial/SettlementLogic.php');
+        $statisticsBody = $this->extractFunctionBody($logicSource, 'statistics');
+        $this->assertNotContains('clone $query', $statisticsBody, 'statistics 不得再用 clone 多查');
+        $this->assertTrue(substr_count($statisticsBody, 'SUM(CASE WHEN') >= 9,
+            'statistics 必须用单条 SQL 聚合全部状态指标');
+        $this->assertNotContains('is_array($stats) ? $stats : []', $statisticsBody,
+            'statistics 不得用 is_array 直接丢弃 Model 结果，否则命中数据时统计会被清零');
+        $this->assertContains('$stats ? (is_array($stats) ? $stats : $stats->toArray()) : []', $statisticsBody,
+            'statistics 必须兼容 ThinkPHP Model 的 toArray()');
+
+        $batchSettleBody = $this->extractFunctionBody($logicSource, 'batchSettle');
+        $this->assertContains("'skip_count' =>", $batchSettleBody, '批量结算必须返回 skip_count');
+        $this->assertContains("'errors' =>", $batchSettleBody, '批量结算必须返回失败摘要 errors');
+        $this->assertContains('count($errors) < 5', $batchSettleBody, '批量结算失败摘要最多收集 5 条');
+
+        $createBatchBody = $this->extractFunctionBody($logicSource, 'createBatch');
+        $this->assertContains('isOrderRefundBlocked((int)$settlement->order_id)', $createBatchBody,
+            '建批次必须过滤退款阻断记录');
+        $this->assertTrue(substr_count($createBatchBody, 'Db::rollback();') >= 2,
+            '过滤后为空也必须先回滚再报错');
+
+        $staffSource = $this->readSource('app/api/logic/StaffCenterLogic.php');
+        $listsBody = $this->extractFunctionBody($staffSource, 'settlementLists');
+        $this->assertContains("(int)(\$params['only_due'] ?? 0) === 1", $listsBody,
+            '人员端结算列表必须支持 only_due 筛选');
+        $this->assertContains("'summary' => self::buildSettlementSummary(\$staffId)", $listsBody,
+            '人员端结算列表必须返回全局 summary');
+        $this->assertContains('buildSettlementRefundBlockMap', $listsBody,
+            '人员端结算列表必须批量查询退款阻断');
+
+        $summaryBody = $this->extractFunctionBody($staffSource, 'buildSettlementSummary');
+        foreach (['total_count', 'total_actual_amount', 'settled_count', 'settled_amount',
+                     'pending_count', 'pending_amount', 'wait_confirm_count', 'failed_count',
+                     'repay_count', 'due_left_amount'] as $key) {
+            $this->assertContains("'" . $key . "'", $summaryBody, 'summary 必须返回 ' . $key);
+        }
+        $this->assertNotContains('is_array($stats) ? $stats : []', $summaryBody,
+            'summary 不得用 is_array 直接丢弃 Model 结果，否则命中数据时统计会被清零');
+        $this->assertContains('$stats ? (is_array($stats) ? $stats : $stats->toArray()) : []', $summaryBody,
+            'summary 必须兼容 ThinkPHP Model 的 toArray()');
+        $this->assertContains(
+            'SUM(CASE WHEN staff_due_platform_amount > staff_due_collected_amount THEN 1 ELSE 0 END) as repay_count',
+            $summaryBody,
+            'repay_count 必须是待补平台笔数，与 only_due 页签口径一致'
+        );
+        $this->assertNotContains('SUM(CASE WHEN staff_due_collected_amount > 0 THEN 1 ELSE 0 END)',
+            $summaryBody,
+            'repay_count 不得统计为已补交笔数');
+
+        $formatBody = $this->extractFunctionBody($staffSource, 'formatSettlementItem');
+        $this->assertContains("\$item['is_refund_blocked'] = \$isRefundBlocked ? 1 : 0;", $formatBody,
+            '退款阻断必须下发 is_refund_blocked');
+        $this->assertContains('!$isRefundBlocked', $formatBody, '退款阻断时必须关闭补交入口');
+
+        $validateSource = $this->readSource('app/api/validate/StaffCenterValidate.php');
+        $this->assertContains("'only_due' => 'in:0,1'", $validateSource, 'only_due 必须限定 0/1');
+        $this->assertContains("only(['status', 'only_due', 'page_no', 'page_size'])", $validateSource,
+            'sceneSettlementLists 必须放行 only_due');
+    }
+
+    private function assertLockOrder(string $body, string $settlementNeedle, string $transferNeedle, string $scene): void
+    {
+        $settlementPos = strpos($body, $settlementNeedle);
+        $transferPos = strpos($body, $transferNeedle);
+        $this->assertTrue(
+            $settlementPos !== false && $transferPos !== false && $settlementPos < $transferPos,
+            $scene . ' 必须严格先锁 StaffSettlement 再锁 StaffSettlementTransfer'
+        );
+    }
+
+    private function inMemoryTransfer(array $attributes): StaffSettlementTransfer
+    {
+        $transfer = new class extends StaffSettlementTransfer {
+            public function save(array|object $data = [], string $sequence = null): bool
+            {
+                return true;
+            }
+        };
+        foreach ($attributes as $field => $value) {
+            $transfer->setAttr($field, $value);
+        }
+        return $transfer;
     }
 
     private function transfer(int $id, int $status, array $extra): array

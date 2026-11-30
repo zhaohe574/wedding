@@ -9,7 +9,6 @@ namespace app\common\service;
 
 use app\common\enum\user\UserTerminalEnum;
 use app\common\model\financial\FinancialFlow;
-use app\common\model\financial\StaffSettlement;
 use app\common\model\order\Order;
 use app\common\model\order\OrderItem;
 use app\common\model\order\Payment;
@@ -213,14 +212,9 @@ class OrderRefundService
             return false;
         }
 
-        if (
-            StaffSettlement::where('order_id', (int)$order->id)
-                ->whereIn('status', [
-                    StaffSettlement::STATUS_SETTLED,
-                    StaffSettlement::STATUS_TRANSFER_PROCESSING,
-                ])
-                ->find()
-        ) {
+        // 与退款提交、结算打款共用同一套阻断口径（含已补交平台抽成与补交流水）
+        [$allowed] = StaffSettlementService::checkRefundBlockedForOrder((int)$order->id);
+        if (!$allowed) {
             return false;
         }
 

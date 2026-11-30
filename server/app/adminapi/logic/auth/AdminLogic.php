@@ -109,10 +109,11 @@ class AdminLogic extends BaseLogic
 
             // 禁用或更换角色后.设置token过期
             $roleId = AdminRole::where('admin_id', $params['id'])->column('role_id');
-            $editRole = false;
-            if (!empty(array_diff_assoc($roleId, $params['role_id']))) {
-                $editRole = true;
-            }
+            $oldRoleIds = array_values(array_unique(array_map('intval', $roleId)));
+            $newRoleIds = array_values(array_unique(array_map('intval', is_array($params['role_id'] ?? null) ? $params['role_id'] : [])));
+            sort($oldRoleIds);
+            sort($newRoleIds);
+            $editRole = ($oldRoleIds !== $newRoleIds);
 
             if ($params['disable'] == 1 || $editRole || !empty($params['password'])) {
                 $tokenArr = AdminSession::where('admin_id', $params['id'])->select()->toArray();
@@ -123,7 +124,6 @@ class AdminLogic extends BaseLogic
 
             Admin::update($data);
             if ((int)$params['disable'] === 1) \app\common\service\AccountBindingService::stopPendingWork((int)$params['id']);
-            (new AdminAuthCache($params['id']))->clearAuthCache();
 
             // 删除旧的关联信息
             AdminRole::delByUserId($params['id']);
@@ -137,6 +137,8 @@ class AdminLogic extends BaseLogic
             self::insertJobs($params['id'], $params['jobs_id'] ?? []);
 
             Db::commit();
+            // 提交后再清理权限缓存，避免并发请求在事务未提交时把旧权限重新写回缓存
+            (new AdminAuthCache($params['id']))->clearAuthCache();
             return true;
         } catch (\Exception $e) {
             Db::rollback();
@@ -168,7 +170,6 @@ class AdminLogic extends BaseLogic
             foreach ($tokenArr as $token) {
                 self::expireToken($token['token']);
             }
-            (new AdminAuthCache($params['id']))->clearAuthCache();
 
             // 删除旧的关联信息
             AdminRole::delByUserId($params['id']);
@@ -176,6 +177,8 @@ class AdminLogic extends BaseLogic
             AdminJobs::delByUserId($params['id']);
 
             Db::commit();
+            // 提交后再清理权限缓存，避免并发请求在事务未提交时把旧权限重新写回缓存
+            (new AdminAuthCache($params['id']))->clearAuthCache();
             return true;
         } catch (\Exception $e) {
             Db::rollback();
