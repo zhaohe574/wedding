@@ -14,9 +14,9 @@ export function wxLogin(): Promise<WxLoginResult> {
             provider: 'weixin',
             success: (res) => {
                 if (res.code) resolve({ code: res.code })
-                else reject(new Error('微信登录失败：未返回 code'))
+                else reject(new Error('登录失败，请稍后重试'))
             },
-            fail: (err) => reject(new Error(err?.errMsg || '微信登录失败'))
+            fail: (err) => reject(new Error(err?.errMsg || '登录失败，请稍后重试'))
         })
     })
 }

@@ -1,10 +1,12 @@
 <template>
     <!--
-        21 登录（设计稿 4062–4115）
-        设计意图：品牌在上、动作在下；两个入口（微信为主 / 手机号为备）；协议单独占一行；
-        底部留一条人工通道。手机号入口的显隐由后台开关 login.login_way 决定，
-        开关没开就不渲染——否则就是一个点了会报「不支持的登录方式」的死按钮。
-        ⚠ 有意偏离设计稿：协议勾选默认未勾（设计稿画的是已勾），默认同意在微信审核口径下会被打回。
+        21 登录
+        设计意图：品牌在上、动作在下；单一入口「一键快捷登录」，不再使用短信验证码；
+        协议单独占一行，底部留一条人工通道。
+        ⚠ 合规底线：
+          1. 协议勾选默认未勾（默认同意在审核口径下会被打回）；
+          2. 未勾选协议时点按先拦截并提示勾选；
+          3. 页面与弹窗中不出现「微信」字样及第三方官方 Logo。
     -->
     <page-shell
         nav
@@ -31,28 +33,14 @@
                 <text class="lg__sub">登录后可查档期、收藏人员与订单进度</text>
 
                 <button
-                    class="lg__btn lg__btn--wechat press-spring"
+                    class="lg__btn lg__btn--primary press-spring"
                     hover-class="is-pressing"
                     :hover-stay-time="90"
                     :disabled="loading"
-                    @tap="onWechat"
+                    @tap="onQuickLogin"
                 >
-                    <tn-icon name="wechat" :size="34" />
-                    <text class="lg__btn-text">{{ loading ? '登录中…' : '微信一键登录' }}</text>
+                    <text class="lg__btn-text">{{ loading ? '登录中…' : '一键快捷登录' }}</text>
                 </button>
-
-                <template v-if="phoneEntryVisible">
-                    <view class="lg__or"><text class="lg__or-text">或</text></view>
-                    <button
-                        class="lg__btn lg__btn--phone press-spring"
-                        hover-class="is-pressing"
-                        :hover-stay-time="90"
-                        @tap="openPhone"
-                    >
-                        <tn-icon name="iphone" :size="28" />
-                        <text class="lg__btn-text lg__btn-text--ink">手机号快捷登录</text>
-                    </button>
-                </template>
 
                 <view class="agree">
                     <view
@@ -86,7 +74,6 @@
                             <text class="agree__link" @tap.stop="openAgreement('privacy')"
                                 >《隐私政策》</text
                             >
-                            <text>。手机号登录仅限已注册账号。</text>
                         </view>
                     </view>
                     <!-- 未勾选时按钮不置灰，点按在这里出红字（与设计稿的校验口径一致） -->
@@ -101,52 +88,6 @@
         </view>
 
         <template #bottom>
-            <!-- 手机验证码登录：设计稿没有这一步，按磁吸抽屉承接，不新开页面。
-                 标题 / 关闭 / 吸底按钮由 snap-sheet 统一承担（必须显式 has-foot）。 -->
-            <snap-sheet v-model="phonePopup" title="手机号登录" :has-foot="true">
-                <view class="pp__field" :class="{ 'is-err': mobileError }">
-                    <text class="pp__label">手机号</text>
-                    <input
-                        v-model="mobile"
-                        class="pp__input"
-                        type="number"
-                        maxlength="11"
-                        placeholder="请输入 11 位手机号"
-                        placeholder-class="pp__ph"
-                        @input="mobileError = ''"
-                    />
-                </view>
-                <text v-if="mobileError" class="pp__err">{{ mobileError }}</text>
-
-                <view class="pp__field" :class="{ 'is-err': codeError }">
-                    <text class="pp__label">验证码</text>
-                    <input
-                        v-model="code"
-                        class="pp__input"
-                        type="number"
-                        maxlength="6"
-                        placeholder="6 位数字验证码"
-                        placeholder-class="pp__ph"
-                        @input="codeError = ''"
-                    />
-                    <text class="pp__send" :class="{ 'is-off': counting || sending }" @tap="sendCode">
-                        {{ counting ? `${countdown}s 后重发` : sending ? '发送中…' : '获取验证码' }}
-                    </text>
-                </view>
-                <text v-if="codeError" class="pp__err">{{ codeError }}</text>
-
-                <template #foot>
-                    <base-button
-                        text="登录"
-                        variant="ink"
-                        size="lg"
-                        haptic-level="medium"
-                        :loading="phoneLoading"
-                        @click="submitPhone"
-                    />
-                </template>
-            </snap-sheet>
-
             <profile-guide-popup
                 v-model="guidePopup"
                 :step="guideStep"
@@ -171,20 +112,12 @@
 /**
  * 登录。
  *
- * 两个入口：
- *  - 微信一键登录：wx.login 拿 code → /login/mnpLogin → token
- *  - 手机号验证码：/sms/sendCode(scene=YZMDL) → /login/account{terminal:1,scene:2}
- *
- * 三个容易踩的点（都已处理）：
- *  1. 手机号入口必须按 config.login.login_way 显隐，否则是死按钮
- *  2. 验证码登录查不到用户时后端直接返回「用户不存在」，不会自动注册
- *     —— 设计稿那句「未注册手机号将自动创建账号」是错的，已改写文案
- *  3. 倒计时 60s 与后端「同号 1 分钟 1 条」对齐
+ * 单一入口：一键快捷登录（不再使用短信验证码）
+ *  wx.login 拿 code → /login/mnpLogin → token（若开启强制绑手机且未绑定，再走引导弹窗）
  */
 import { computed, ref } from 'vue'
 import { onLoad, onPageScroll, onShow, onUnload } from '@dcloudio/uni-app'
-import { mnpLogin, accountLogin } from '@/api/auth'
-import { smsSend } from '@/api/app'
+import { mnpLogin } from '@/api/auth'
 import { wxLogin } from '@/platform/login'
 import { getNavBarHeight } from '@/platform/device'
 import { useUserStore } from '@/stores/user'
@@ -237,40 +170,13 @@ const loading = ref(false)
 const agreed = ref(false)
 const agreeError = ref(false)
 const redirect = ref('')
-/**
- * 登录页只执行一次「登录后去哪」。
- * 微信按钮虽然 disabled，但手机号弹层的登录按钮是异步置 loading，
- * 连点两下会各走一次 finish()，第二次的 navigateBack 会把原页面也弹掉。
- */
+/** 登录页只执行一次「登录后去哪」，防止重复跳转把原页面弹掉 */
 let finished = false
-
-const phonePopup = ref(false)
-const mobile = ref('')
-const code = ref('')
-const mobileError = ref('')
-const codeError = ref('')
-const sending = ref(false)
-const phoneLoading = ref(false)
-const counting = ref(false)
-const countdown = ref(60)
-let timer: ReturnType<typeof setInterval> | null = null
 
 const userStore = useUserStore()
 const appStore = useAppStore()
 /** 品牌名称 / Slogan 取自后台配置（useBrand），登录页不再写死品牌字样 */
 const { brand } = useBrand()
-
-/**
- * 手机号入口是否显示。
- * login_way 后端是数组（1 账号密码 / 2 手机验证码），也可能是逗号串，两种都兜。
- * 拿不到配置时按「不显示」处理 —— 宁可少一个入口，也不要给一个点了报错的按钮。
- */
-const phoneEntryVisible = computed(() => {
-    const raw = (appStore.getLoginConfig as any)?.login_way
-    if (raw === undefined || raw === null || raw === '') return false
-    const list = Array.isArray(raw) ? raw : String(raw).split(',')
-    return list.map((v: any) => String(v).trim()).includes('2')
-})
 
 /** 后台登录配置是否开启「强制绑定手机号」 */
 const coerceMobile = computed(() => Number((appStore.getLoginConfig as any)?.coerce_mobile) === 1)
@@ -356,14 +262,16 @@ function openAgreement(type: string) {
 /** 协议勾选：默认未勾（合规底线），整行可点 */
 function toggleAgree() {
     agreed.value = !agreed.value
+    if (agreed.value) agreeError.value = false
 }
 
 function goConcierge() {
     navigate({ path: '/pages/customer-service/customer-service' })
 }
 
-/** 微信登录 */
-async function onWechat() {
+/** 一键快捷登录 */
+async function onQuickLogin() {
+    if (loading.value) return
     haptic('medium', 'login-btn')
     if (!agreed.value) {
         agreeError.value = true
@@ -504,88 +412,6 @@ function onMobileCancel() {
     toast.info('需绑定手机号后才可完成登录')
 }
 
-function openPhone() {
-    phonePopup.value = true
-}
-
-function startCountdown() {
-    counting.value = true
-    countdown.value = 60
-    if (timer) clearInterval(timer)
-    timer = setInterval(() => {
-        countdown.value -= 1
-        if (countdown.value <= 0) {
-            counting.value = false
-            if (timer) clearInterval(timer)
-            timer = null
-        }
-    }, 1000)
-}
-
-async function sendCode() {
-    if (counting.value || sending.value) return
-    mobileError.value = ''
-    if (!/^1\d{10}$/.test(mobile.value)) {
-        mobileError.value = '请输入正确的 11 位手机号'
-        return
-    }
-    sending.value = true
-    try {
-        await smsSend({ mobile: mobile.value, scene: 'YZMDL' })
-        startCountdown()
-        toast.success('验证码已发送')
-    } catch (e: any) {
-        mobileError.value = e?.message || '验证码发送失败，请稍后重试'
-    } finally {
-        sending.value = false
-    }
-}
-
-async function submitPhone() {
-    mobileError.value = ''
-    codeError.value = ''
-    if (!/^1\d{10}$/.test(mobile.value)) {
-        mobileError.value = '请输入正确的 11 位手机号'
-        return
-    }
-    if (!/^\d{6}$/.test(code.value)) {
-        codeError.value = '请输入 6 位数字验证码'
-        return
-    }
-    if (!agreed.value) {
-        agreeError.value = true
-        phonePopup.value = false
-        return
-    }
-    phoneLoading.value = true
-    try {
-        const res: any = await accountLogin({ account: mobile.value, code: code.value })
-        if (!res || !res.token) throw new Error('登录失败')
-        userStore.login(res.token)
-        // 手机号登录若带回 id / mobile 就落库：remindBeforeOaAction 用 id 兜底本地跳过键
-        const uid = res.id ?? res.user_id
-        if (uid) {
-            userStore.setUserInfo({
-                ...userStore.userInfo,
-                id: uid,
-                mobile: res.mobile ?? mobile.value
-            })
-        }
-        phonePopup.value = false
-        void finish()
-    } catch (e: any) {
-        const msg = String(e?.message || '')
-        if (msg.indexOf('不存在') > -1 || msg.indexOf('未注册') > -1) {
-            codeError.value = '该手机号未注册，请改用微信一键登录'
-        } else {
-            codeError.value = msg || '登录失败，请重试'
-        }
-        report('api_error', { endpoint: 'login.account', message: '验证码登录失败' })
-    } finally {
-        phoneLoading.value = false
-    }
-}
-
 /**
  * 登录成功后的去向。
  *
@@ -603,16 +429,12 @@ async function finish() {
     if (finished) return
     finished = true
 
-    if (timer) clearInterval(timer)
-    timer = null
-
     if (shouldRemindAfterLogin()) {
         const proceed = await remindBeforeOaAction()
         if (!proceed) {
             // 用户选择去看绑定方法（或被离页/换号打断）：暂停本次跳转，
-            // 放开 finished 让返回后能重新完成登录，同时复位验证码倒计时避免卡死
+            // 放开 finished 让返回后能重新完成登录
             finished = false
-            counting.value = false
             return
         }
     }
@@ -783,25 +605,12 @@ async function finish() {
             border: 0;
         }
 
-        &--wechat {
+        &--primary {
             margin-top: 40rpx;
             height: 88rpx; /* 44px：与全站触控下限对齐 */
             border-radius: var(--r-24);
             background: var(--c-action-bg);
-            /* ⚠️ 必须在这里给 color：tn-icon 的 useComponentColor 只认 tn-* 类名和
-               #hex / rgb() / rgba() / transparent，**var() 会被静默丢弃**（正则不匹配），
-               图标于是继承父级颜色 = 原生 button 的默认黑 → 黑底黑图标看不见。
-               颜色写在按钮上，图标靠继承拿到；文字由 .lg__btn-text 自己覆盖成反相色。 */
             color: var(--c-action-fg);
-        }
-
-        &--phone {
-            height: 88rpx; /* 44px：与全站触控下限对齐 */
-            border-radius: var(--r-24);
-            background: transparent;
-            border: 1rpx solid var(--c-control-border);
-            /* 同上：图标颜色靠继承，不能靠 color prop 传 var() */
-            color: var(--c-ink-2);
         }
     }
 
@@ -810,26 +619,6 @@ async function finish() {
         font-weight: var(--fw-medium);
         letter-spacing: 0.04em;
         color: var(--c-action-fg);
-
-        &--ink {
-            color: var(--c-ink);
-        }
-    }
-
-    &__or {
-        display: flex;
-        align-items: center;
-        /* 只有一个「或」文本节点，flex 默认 flex-start 会把它顶到左边；
-           这一行是分隔符，必须居中 */
-        justify-content: center;
-        gap: 21rpx;
-        margin: 29rpx 0;
-    }
-
-    &__or-text {
-        font-size: var(--fs-17);
-        letter-spacing: 0.12em;
-        color: var(--c-ink-3);
     }
 
     &__foot {
@@ -867,6 +656,7 @@ async function finish() {
     &__box {
         width: 32rpx;
         height: 32rpx;
+        box-sizing: border-box;
         border-radius: var(--r-pill);
         border: 1rpx solid var(--c-control-border);
         display: flex;
@@ -903,29 +693,31 @@ async function finish() {
         stroke-dashoffset: 0;
     }
 
-    /* 小程序：rotate(-45deg) 把「竖臂 + 横臂」的 L 转成对勾，
-       短臂 90ms 先长出、长臂 150ms 延迟 90ms 补上，总长 240ms，视觉等同一笔描出。 */
+    /* 小程序：用 16×9 紧包矩形替代正方形，rotate(-45deg) 把「竖臂 + 横臂」的 L 转成对勾；
+       旋转后水平严格居中，仅垂直重心偏下约 2.1rpx，用 translateY(-2rpx) 拉回几何中心。
+       短臂从 top:0 向下长出（90ms），长臂从拐点 bottom:0 向右补齐（延迟 90ms，150ms），视觉等同一笔描出。 */
     &__check-arms {
         position: relative;
-        width: 22rpx;
-        height: 22rpx;
-        transform: rotate(-45deg);
+        width: 16rpx;
+        height: 9rpx;
+        transform: translateY(-2rpx) rotate(-45deg);
     }
 
     &__arm {
         position: absolute;
         left: 0;
-        bottom: 0;
         background: var(--c-active-fg);
         border-radius: var(--r-pill);
 
         &--short {
+            top: 0;
             width: 3rpx;
             height: 0;
             transition: height 90ms var(--ease-out);
         }
 
         &--long {
+            bottom: 0;
             width: 0;
             height: 3rpx;
             transition: width 150ms var(--ease-out) 90ms;
@@ -933,7 +725,7 @@ async function finish() {
     }
 
     &__box.is-checked .agree__arm--short {
-        height: 45%;
+        height: 100%;
     }
 
     &__box.is-checked .agree__arm--long {
@@ -958,65 +750,6 @@ async function finish() {
         font-size: var(--fs-20);
         color: var(--c-danger);
     }
-}
-
-/* 手机号登录抽屉：模板里已没有 .pp 包裹节点，类直接挂在 snap-sheet 的 body/foot 插槽内 */
-.pp__field {
-    display: flex;
-    align-items: center;
-    gap: 16rpx;
-    height: 96rpx;
-    padding: 0 24rpx;
-    border-radius: var(--r-md);
-    background: var(--c-surface-2);
-    border: 1rpx solid transparent;
-
-    & + .pp__field {
-        margin-top: 20rpx;
-    }
-
-    &.is-err {
-        border-color: var(--c-danger-border);
-    }
-}
-
-.pp__label {
-    width: 104rpx;
-    flex: none;
-    font-size: var(--fs-25);
-    color: var(--c-ink-2);
-}
-
-.pp__input {
-    flex: 1;
-    height: 96rpx;
-    font-size: var(--fs-md);
-    color: var(--c-ink);
-}
-
-.pp__ph {
-    color: var(--c-ink-3);
-}
-
-.pp__send {
-    flex: none;
-    display: flex;
-    align-items: center;
-    align-self: stretch;
-    padding: 0 var(--sp-1);
-    font-size: var(--fs-23);
-    color: var(--c-brand-text);
-
-    &.is-off {
-        color: var(--c-ink-3);
-    }
-}
-
-.pp__err {
-    display: block;
-    margin: 10rpx 0 0 24rpx;
-    font-size: var(--fs-21);
-    color: var(--c-danger);
 }
 
 /* v10 §3.13：减弱动效下按钮不缩放、勾选直接呈现终态 */

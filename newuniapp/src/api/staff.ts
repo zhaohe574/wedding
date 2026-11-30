@@ -142,6 +142,7 @@ export function getStaffSettlementList(params?: {
     status?: number
     page_no?: number
     page_size?: number
+    only_due?: 0 | 1
 }) {
     const query: Record<string, any> = {
         page_no: params?.page_no ?? 1,
@@ -149,6 +150,9 @@ export function getStaffSettlementList(params?: {
     }
     if (params?.status !== undefined) {
         query.status = params.status
+    }
+    if (params?.only_due !== undefined) {
+        query.only_due = params.only_due
     }
     return request.get<any>('/staff_center/settlementLists', query, { auth: true, silent: true })
 }

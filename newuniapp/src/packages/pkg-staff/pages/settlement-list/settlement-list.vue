@@ -17,17 +17,17 @@
         />
 
         <view v-else class="page-wrap settle-page">
-            <!-- 顶部深色汇总卡（统计口径明确为当前列表已加载记录） -->
+            <!-- 顶部深色汇总卡（服务端全局口径） -->
             <view class="hero">
                 <view class="hero__top">
                     <text class="hero__eyebrow">SETTLEMENT LEDGER</text>
                     <status-tag :label="activeTabLabel" tone="primary" size="sm" :dot="false" />
                 </view>
                 <view class="hero__main">
-                    <text class="hero__label t-num">已加载实结金额（{{ list.length }} 笔）</text>
+                    <text class="hero__label t-num">累计实结金额（共 {{ summaryTotalCount }} 笔）</text>
                     <view class="hero__amount">
                         <rolling-number
-                            :value="totalActualAmount"
+                            :value="summaryTotalAmount"
                             prefix="¥"
                             :decimals="2"
                             :thousands="true"
@@ -36,7 +36,7 @@
                     </view>
                 </view>
                 <view class="hero__stats">
-                    <view class="hero-stat">
+                    <view class="hero-stat hero-stat--link" @click="switchTab('confirm')">
                         <text class="hero-stat__label">待确认收款</text>
                         <text class="hero-stat__value t-num">{{ waitConfirmCount }} 笔</text>
                     </view>
@@ -44,9 +44,10 @@
                         <text class="hero-stat__label">已结算金额</text>
                         <text class="hero-stat__value t-num">{{ money(settledAmount) }}</text>
                     </view>
-                    <view class="hero-stat">
+                    <view class="hero-stat hero-stat--link" @click="switchTab('due')">
                         <text class="hero-stat__label">待补平台</text>
                         <text class="hero-stat__value t-num">{{ repayCount }} 笔</text>
+                        <text class="hero-stat__sub t-num">{{ money(dueLeftAmount) }}</text>
                     </view>
                 </view>
             </view>
@@ -158,6 +159,11 @@
                         </text>
                     </view>
 
+                    <view v-if="item.isRefundBlocked" class="notice-bar notice-bar--danger">
+                        <text class="notice-bar__label">退款阻断</text>
+                        <text class="notice-bar__text">关联订单退款处理中，暂不可操作</text>
+                    </view>
+
                     <view
                         class="notice-bar"
                         :class="`notice-bar--${item.transferTone}`"
@@ -265,18 +271,30 @@ interface DisplaySettlement {
     canReceive: boolean
     canRepay: boolean
     canSync: boolean
+    isRefundBlocked: boolean
     actionCount: number
+}
+
+interface SettlementSummary {
+    total_count?: number
+    total_actual_amount?: number
+    settled_amount?: number
+    wait_confirm_count?: number
+    repay_count?: number
+    due_count?: number
+    due_left_amount?: number
 }
 
 const REPAY_POLL_INTERVALS = [1, 2, 3, 5]
 
 const TABS = [
-    { key: 'all', label: '全部', status: undefined as number | undefined },
-    { key: 'confirm', label: '待确认', status: StaffSettlementStatus.TRANSFER_PROCESSING },
-    { key: 'pending', label: '待结算', status: StaffSettlementStatus.PENDING },
-    { key: 'settled', label: '已结算', status: StaffSettlementStatus.SETTLED },
-    { key: 'failed', label: '失败', status: StaffSettlementStatus.FAILED },
-    { key: 'no_payout', label: '无需打款', status: StaffSettlementStatus.NO_PAYOUT }
+    { key: 'all', label: '全部', status: undefined as number | undefined, onlyDue: undefined as 0 | 1 | undefined },
+    { key: 'confirm', label: '待确认', status: StaffSettlementStatus.TRANSFER_PROCESSING, onlyDue: undefined as 0 | 1 | undefined },
+    { key: 'due', label: '待补平台', status: undefined as number | undefined, onlyDue: 1 as 0 | 1 | undefined },
+    { key: 'pending', label: '待结算', status: StaffSettlementStatus.PENDING, onlyDue: undefined as 0 | 1 | undefined },
+    { key: 'settled', label: '已结算', status: StaffSettlementStatus.SETTLED, onlyDue: undefined as 0 | 1 | undefined },
+    { key: 'failed', label: '失败', status: StaffSettlementStatus.FAILED, onlyDue: undefined as 0 | 1 | undefined },
+    { key: 'no_payout', label: '无需打款', status: StaffSettlementStatus.NO_PAYOUT, onlyDue: undefined as 0 | 1 | undefined }
 ]
 
 const {
@@ -291,6 +309,7 @@ const {
 
 const active = ref('all')
 const rawList = ref<any[]>([])
+const serverSummary = ref<SettlementSummary | null>(null)
 const page = ref(1)
 const pageSize = 15
 const hasMore = ref(true)
@@ -367,14 +386,13 @@ const list = computed<DisplaySettlement[]>(() =>
         const duePlatform = toNum(raw.staff_due_platform_amount)
         const dueCollected = toNum(raw.staff_due_collected_amount)
         const dueLeft = toNum(raw.staff_due_left_amount)
-        const canReceive = Boolean(raw.can_receive)
+        const isRefundBlocked = Boolean(raw.is_refund_blocked)
+        const canReceive = Boolean(raw.can_receive) && !isRefundBlocked
         const canRepay =
             raw.can_repay_platform !== undefined
-                ? Boolean(raw.can_repay_platform)
-                : dueLeft > 0 && status !== StaffSettlementStatus.CANCELLED
-        const canSync =
-            status === StaffSettlementStatus.TRANSFER_PROCESSING ||
-            status === StaffSettlementStatus.FAILED
+                ? Boolean(raw.can_repay_platform) && !isRefundBlocked
+                : dueLeft > 0 && status !== StaffSettlementStatus.CANCELLED && !isRefundBlocked
+        const canSync = status === StaffSettlementStatus.TRANSFER_PROCESSING
 
         return {
             id: toNum(raw.id),
@@ -408,6 +426,7 @@ const list = computed<DisplaySettlement[]>(() =>
             canReceive,
             canRepay,
             canSync,
+            isRefundBlocked,
             actionCount: Number(canRepay) + Number(canReceive) + Number(canSync)
         }
     })
@@ -416,18 +435,51 @@ const list = computed<DisplaySettlement[]>(() =>
 const totalActualAmount = computed(() =>
     list.value.reduce((sum, item) => sum + item.actualAmount, 0)
 )
-const settledAmount = computed(() =>
+const localSettledAmount = computed(() =>
     list.value
         .filter((item) => item.status === StaffSettlementStatus.SETTLED)
         .reduce((sum, item) => sum + item.actualAmount, 0)
 )
-const waitConfirmCount = computed(() =>
-    list.value.filter((item) => item.status === StaffSettlementStatus.TRANSFER_PROCESSING).length
+const localWaitConfirmCount = computed(
+    () => list.value.filter((item) => item.status === StaffSettlementStatus.TRANSFER_PROCESSING).length
 )
-const repayCount = computed(() => list.value.filter((item) => item.canRepay).length)
+const localRepayCount = computed(() => list.value.filter((item) => item.canRepay).length)
+const localDueLeftAmount = computed(() =>
+    list.value.reduce((sum, item) => sum + (item.dueLeft > 0 ? item.dueLeft : 0), 0)
+)
+
+const summaryTotalCount = computed(() =>
+    serverSummary.value?.total_count !== undefined ? toNum(serverSummary.value.total_count) : list.value.length
+)
+const summaryTotalAmount = computed(() =>
+    serverSummary.value?.total_actual_amount !== undefined
+        ? toNum(serverSummary.value.total_actual_amount)
+        : totalActualAmount.value
+)
+const settledAmount = computed(() =>
+    serverSummary.value?.settled_amount !== undefined
+        ? toNum(serverSummary.value.settled_amount)
+        : localSettledAmount.value
+)
+const waitConfirmCount = computed(() =>
+    serverSummary.value?.wait_confirm_count !== undefined
+        ? toNum(serverSummary.value.wait_confirm_count)
+        : localWaitConfirmCount.value
+)
+const repayCount = computed(() =>
+    serverSummary.value?.repay_count !== undefined
+        ? toNum(serverSummary.value.repay_count)
+        : localRepayCount.value
+)
+const dueLeftAmount = computed(() =>
+    serverSummary.value?.due_left_amount !== undefined
+        ? toNum(serverSummary.value.due_left_amount)
+        : localDueLeftAmount.value
+)
 
 const emptyTitle = computed(() => {
     if (active.value === 'confirm') return '暂无待确认转账'
+    if (active.value === 'due') return '暂无待补平台记录'
     if (active.value === 'pending') return '暂无待结算记录'
     if (active.value === 'settled') return '暂无已结算记录'
     if (active.value === 'failed') return '暂无失败记录'
@@ -472,8 +524,12 @@ async function fetchPage(reset = false) {
         const res = await getStaffSettlementList({
             page_no: page.value,
             page_size: pageSize,
-            status: activeTab.value.status
+            status: activeTab.value.status,
+            only_due: activeTab.value.onlyDue
         })
+        if (reset || (res as any)?.summary) {
+            serverSummary.value = (res as any)?.summary || null
+        }
         const paged = normalizePage<any>(res, page.value, pageSize)
         rawList.value = reset ? paged.list : [...rawList.value, ...paged.list]
         hasMore.value = paged.hasMore
@@ -592,8 +648,16 @@ async function onSyncTransfer(item: DisplaySettlement) {
     busyId.value = item.id
     busyAction.value = 'sync'
     try {
-        await staffSettlementSync({ id: item.id })
-        toast.success('状态已同步')
+        const res: any = await staffSettlementSync({ id: item.id })
+        if (Number(res?.query_count ?? 0) === 0) {
+            toast.info('当前暂无处理中转账单')
+        } else if (Number(res?.success_count ?? 0) > 0) {
+            toast.success('状态已更新，转账已到账')
+        } else if (Number(res?.wait_confirm_count ?? 0) > 0) {
+            toast.info('转账待确认收款，请点击确认收款')
+        } else {
+            toast.success('状态已同步')
+        }
         await fetchPage(true)
     } catch (e: any) {
         toast.error(String(e?.message || '同步状态失败，请稍后重试'))
@@ -822,6 +886,20 @@ onUnload(() => {
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+    }
+
+    &__sub {
+        font-size: var(--fs-xs);
+        line-height: var(--lh-tight);
+        color: var(--c-on-dark-2);
+        font-variant-numeric: tabular-nums;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    &--link:active {
+        opacity: 0.72;
     }
 }
 

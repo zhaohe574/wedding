@@ -84,12 +84,27 @@ export function getStaffDynamicList(params: {
     return request.get<any>('/staff_center/dynamicLists', params, { auth: true, silent: true })
 }
 
+/** 经营驾驶舱逐节点权限（服务端按「绑定管理员 + RBAC 节点」判定） */
+export interface DashboardAccessPermissions {
+    overview?: boolean
+    team_overview?: boolean
+    income_trend?: boolean
+    order_stats?: boolean
+}
+
+/** /dashboard/access 返回：can_view 向后兼容，permissions 供前端分块请求 */
+export interface DashboardAccessResult {
+    can_view: boolean
+    feature_enabled?: boolean
+    permissions?: DashboardAccessPermissions
+}
+
 /**
  * @endpoint dashboard.access
  * 看板入口显隐：小程序用户没有后台 token，由服务端按「绑定管理员 + RBAC 节点」判定
  */
 export function getDashboardAccess() {
-    return request.get<any>('/dashboard/access', {}, { auth: true, silent: true })
+    return request.get<DashboardAccessResult>('/dashboard/access', {}, { auth: true, silent: true })
 }
 
 /** @endpoint dashboard.overview */
@@ -98,8 +113,18 @@ export function getDashboardOverview(params?: { start_date?: string; end_date?: 
 }
 
 /** @endpoint dashboard.teamOverview */
-export function getDashboardTeamOverview() {
-    return request.get<any>('/dashboard/teamOverview', {}, { auth: true, silent: true })
+export function getDashboardTeamOverview(params?: { end_date?: string }) {
+    return request.get<any>('/dashboard/teamOverview', params || {}, { auth: true, silent: true })
+}
+
+/** @endpoint dashboard.incomeTrend */
+export function getDashboardIncomeTrend(params?: {
+    type?: 'daily' | 'monthly'
+    start_date?: string
+    end_date?: string
+    year?: number
+}) {
+    return request.get<any>('/dashboard/incomeTrend', params || {}, { auth: true, silent: true })
 }
 
 /* ==================== 写能力（P0 开放） ====================

@@ -92,7 +92,7 @@
                                 :class="{ 'is-active': sort !== 'default' }"
                                 @tap="openSort"
                             >
-                                <text class="filters__text">{{ sortLabel }}</text>
+                                <text class="filters__text ellipsis">{{ sortLabel }}</text>
                                 <!-- v1 u-icon → v2 tn-icon：arrow-down → down-arrow -->
                                 <tn-icon name="down-arrow" :size="24" class="ic-ink-3" />
                             </view>
@@ -378,13 +378,14 @@ import { resolveErrorView } from '@/utils/resolveErrorView'
 import { buildShare, buildTimelineShare, enableShareMenu } from '@/utils/share'
 import { FB } from '@/constants/feedback'
 
-// 排序值必须与后端 StaffLists::getOrderRaw 的 switch 分支一致，
+// 排序值必须与后端 StaffLists（price_asc / price_desc 走价格内存排序，其余走 getOrderRaw）一致，
 // 传错会静默落到 default（综合），用户会以为排序坏了。
 const SORTS = [
     { key: 'default', label: '综合' },
     { key: 'rating', label: '好评' },
     { key: 'order_count', label: '热门' },
-    { key: 'price_asc', label: '价格' }
+    { key: 'price_asc', label: '价格从低到高' },
+    { key: 'price_desc', label: '价格从高到低' }
 ]
 
 const appStore = useAppStore()
@@ -829,6 +830,10 @@ onLoad((options: any) => {
     categoryId.value = Number(options?.category_id || 0)
     keyword.value = options?.keyword ? safeDecode(String(options.keyword)) : ''
     categoryNameRaw.value = options?.category_name ? safeDecode(String(options.category_name)) : ''
+    const incomingSort = options?.sort ? String(options.sort) : ''
+    if (SORTS.some((s) => s.key === incomingSort)) {
+        sort.value = incomingSort
+    }
 
     // 地区三级六字段：省市区同进同退，缺任一项就不该带出去（否则后端会静默按全国查）
     provinceCode.value = options?.province_code ? String(options.province_code) : ''
@@ -896,6 +901,7 @@ function staffListShareOptions() {
         ...(catText ? { category_name: catText } : {}),
         ...(keyword.value.trim() ? { keyword: keyword.value.trim() } : {}),
         ...(tagIds.value.length ? { tag_ids: tagIds.value.join(',') } : {}),
+        ...(sort.value !== 'default' ? { sort: sort.value } : {}),
         ...regionParams(region)
     }
     const fallbackTitle = [
@@ -958,7 +964,7 @@ onShareTimeline(() => buildTimelineShare(staffListShareOptions()))
         display: flex;
         align-items: center;
         gap: 4rpx;
-        max-width: 220rpx;
+        max-width: 260rpx;
         /* P0 §2-2：对齐 chip 视觉规格（高 56rpx / --r-pill / --c-control-border 边 / 选中 --c-ink 底）。
            仍是 picker 触发器 —— chip-group 是纯受控单选，唤不起日期/分类选择器，换过去会坏功能。
            热区由 .hit-88 扩到 88rpx（上下各溢出 16rpx，横向不越过 16rpx 间距）。 */
@@ -984,7 +990,7 @@ onShareTimeline(() => buildTimelineShare(staffListShareOptions()))
     &__text {
         font-size: var(--fs-xs);
         color: var(--c-ink-2);
-        max-width: 160rpx;
+        max-width: 200rpx;
     }
 
     &__chip.is-active &__text {

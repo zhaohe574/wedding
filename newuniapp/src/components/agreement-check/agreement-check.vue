@@ -107,29 +107,31 @@ function toggle() {
         stroke-dashoffset: 0;
     }
 
-    /* 小程序：rotate(-45deg) 把「竖臂 + 横臂」的 L 转成对勾，
-       短臂 90ms 先长出、长臂 150ms 延迟 90ms 补上，总长 240ms，视觉等同一笔描出。 */
+    /* 小程序：用 16×9 紧包矩形替代正方形，rotate(-45deg) 把「竖臂 + 横臂」的 L 转成对勾；
+       旋转后水平严格居中，仅垂直重心偏下约 2.1rpx，用 translateY(-2rpx) 拉回几何中心。
+       短臂从 top:0 向下长出（90ms），长臂从拐点 bottom:0 向右补齐（延迟 90ms，150ms），视觉等同一笔描出。 */
     &__check-arms {
         position: relative;
-        width: 22rpx;
-        height: 22rpx;
-        transform: rotate(-45deg);
+        width: 16rpx;
+        height: 9rpx;
+        transform: translateY(-2rpx) rotate(-45deg);
     }
 
     &__arm {
         position: absolute;
         left: 0;
-        bottom: 0;
         background: var(--c-active-fg);
         border-radius: var(--r-pill);
 
         &--short {
+            top: 0;
             width: 3rpx;
             height: 0;
             transition: height 90ms var(--ease-out);
         }
 
         &--long {
+            bottom: 0;
             width: 0;
             height: 3rpx;
             transition: width 150ms var(--ease-out) 90ms;
@@ -137,7 +139,7 @@ function toggle() {
     }
 
     &__box.is-on .agree__arm--short {
-        height: 45%;
+        height: 100%;
     }
 
     &__box.is-on .agree__arm--long {

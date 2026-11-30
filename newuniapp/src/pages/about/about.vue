@@ -9,7 +9,7 @@
                 </view>
                 <text class="brand__name">{{ brand.name }}</text>
                 <text v-if="brand.slogan" class="brand__slogan">{{ brand.slogan }}</text>
-                <text class="brand__version">版本 {{ version }}</text>
+                <text v-if="versionLabel" class="brand__version">版本 {{ versionLabel }}</text>
             </view>
 
             <view class="about__card-wrap">
@@ -56,10 +56,11 @@
 
 <script setup lang="ts">
 /** 关于我们：品牌信息 + 协议入口 + 备案信息 */
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { onLoad, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import { useAppStore } from '@/stores/app'
 import { useBrand } from '@/composables/useBrand'
+import { useAppVersion } from '@/composables/useAppVersion'
 import { navigate } from '@/utils/link'
 import { isAllowedWebviewUrl } from '@/constants/domains'
 import { buildShare, buildTimelineShare, enableShareMenu } from '@/utils/share'
@@ -69,7 +70,7 @@ const appStore = useAppStore()
 /** 品牌（名称 / 图标 / Slogan）唯一来源；图标失败回退由 brand-mark 内部处理 */
 const { brand, refresh: refreshBrand } = useBrand()
 
-const version = ref('1.0.0')
+const { versionLabel } = useAppVersion()
 const copyrights = computed<any[]>(() => {
     const raw = (appStore.config as any)?.copyright
     return Array.isArray(raw) ? raw : []
@@ -100,13 +101,7 @@ function openCopyright(item: any) {
 
 onLoad(() => {
     enableShareMenu()
-    try {
-        const info = uni.getAccountInfoSync()
-        version.value = (info as any)?.miniProgram?.version || '1.0.0'
-    } catch {
-        version.value = '1.0.0'
-    }
-    // 关于页是「验品牌配置」最直观的一屏：进来补拉一次，后台改完名称/图标能立刻看到
+    // 关于页是「验品牌配置」最直观的一屏：进来补拉一次，后台改完名称/图标/版本能立刻看到
     refreshBrand().catch(() => undefined)
 })
 

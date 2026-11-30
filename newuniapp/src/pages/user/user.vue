@@ -20,7 +20,7 @@
             <text class="guest__title">登录后看你的备婚进度</text>
             <text class="guest__desc">查档期、收藏、订单都在这里</text>
             <view class="guest__actions">
-                <base-button text="微信一键登录" size="lg" @click="goLogin" />
+                <base-button text="立即登录" size="lg" @click="goLogin" />
                 <text hover-class="is-pressed" class="guest__link" @tap="goQuery">先随便看看</text>
             </view>
         </view>
@@ -287,7 +287,7 @@
                         <view class="lrow__ic"><tn-icon :name="row.icon" :size="34" /></view>
                         <view class="lrow__txt">
                             <text class="lrow__label">{{ row.label }}</text>
-                            <!-- 金标只是身份提示，不等于可进：普通用户点击走弹窗说明 -->
+                            <!-- 金标身份提示：对应入口仅对已授权角色渲染 -->
                             <text v-if="row.tag" class="lrow__tag">{{ row.tag }}</text>
                         </view>
                         <view class="lrow__val">
@@ -340,8 +340,9 @@ import { getMyActivityRegistrations } from '@/api/activity'
 import { useUserStore } from '@/stores/user'
 import { useBadgeStore } from '@/stores/badge'
 import { useAppStore } from '@/stores/app'
-import { isDecorateLinkConfigured, isWechatContactLink, navigate } from '@/utils/link'
+import { isDecorateLinkConfigured, isWechatContactLink, navigate, resolveLink } from '@/utils/link'
 import { useBrand } from '@/composables/useBrand'
+import { useAppVersion } from '@/composables/useAppVersion'
 
 interface MenuRow {
     key: string
@@ -355,7 +356,7 @@ interface MenuRow {
     badge?: number
     /** quick-entry 的完整链接配置（可带 query） */
     link?: DecorateLink
-    action?: 'staff-workbench'
+    action?: 'staff-workbench' | 'admin-dashboard'
 }
 
 const userStore = useUserStore()
@@ -569,10 +570,105 @@ const SERVICE_ICONS: Record<string, string> = {
     favorite: 'my-love',
     activity: 'ticket',
     consult: 'chat',
-    waitlist: 'my-love',
-    aftersale: 'headset',
+    waitlist: 'clock',
+    review: 'star',
+    reviews: 'star',
+    comment: 'star',
+    aftersale: 'safe',
+    after_sale: 'safe',
+    service: 'headset',
     settings: 'set',
-    wallet: 'funds'
+    setting: 'set',
+    order: 'order',
+    orders: 'order',
+    wallet: 'funds',
+    notice: 'notice',
+    message: 'notice',
+    profile: 'my',
+    questionnaire: 'write',
+    change: 'edit',
+    about: 'shop',
+    agreement: 'book',
+    search: 'search',
+    feed: 'discover',
+    dynamic: 'discover',
+    case: 'image',
+    workbench: 'server',
+    dashboard: 'charts-column',
+    admin_dashboard: 'charts-column'
+}
+
+/** 经营驾驶舱分包路径（装修快捷入口与「更多」菜单共用同一判定） */
+const DASHBOARD_PATH = '/packages/pkg-staff/pages/dashboard/dashboard'
+
+/** 按路由前缀推导快捷入口图标：后台不填 key 也能命中语义图标，不再全部退成铃铛 */
+const SERVICE_PATH_ICON_RULES: Array<[string, string]> = [
+    [DASHBOARD_PATH, 'charts-column'],
+    ['/packages/pkg-staff/', 'server'],
+    ['/packages/pkg-order/pages/review/', 'star'],
+    ['/packages/pkg-order/pages/waitlist/', 'clock'],
+    ['/packages/pkg-order/', 'order'],
+    ['/pages/order/', 'order'],
+    ['/packages/pkg-service/pages/aftersale/', 'safe'],
+    ['/packages/pkg-service/pages/change/', 'edit'],
+    ['/packages/pkg-service/pages/questionnaire/', 'write'],
+    ['/packages/pkg-user/pages/settings/', 'set'],
+    ['/packages/pkg-user/pages/profile/', 'my'],
+    ['/packages/pkg-user/pages/favorite/', 'my-love'],
+    ['/packages/pkg-user/pages/activity/', 'ticket'],
+    ['/packages/pkg-user/pages/wallet/', 'funds'],
+    ['/packages/pkg-catalog/pages/case-list/', 'image'],
+    ['/packages/pkg-catalog/pages/article-detail/', 'book'],
+    ['/packages/pkg-catalog/pages/feed-detail/', 'discover'],
+    ['/packages/pkg-catalog/', 'calendar'],
+    ['/pages/query/', 'calendar'],
+    ['/pages/feed/', 'discover'],
+    ['/pages/message/', 'notice'],
+    ['/pages/customer-service/', 'headset'],
+    ['/pages/about/', 'shop'],
+    ['/pages/agreement/', 'book'],
+    ['/pages/search/', 'search']
+]
+
+/** 按标题关键词兜底：自定义外链/小程序等无法按路由判断时使用 */
+const SERVICE_TITLE_ICON_RULES: Array<[RegExp, string]> = [
+    [/评价|点评|晒单/, 'star'],
+    [/售后|维权|投诉|工单|退款|保障/, 'safe'],
+    [/设置|偏好|账号/, 'set'],
+    [/订单/, 'order'],
+    [/收藏|喜欢/, 'my-love'],
+    [/活动|报名|门票/, 'ticket'],
+    [/候补|排队/, 'clock'],
+    [/档期|预约|日程/, 'calendar'],
+    [/钱包|余额|资金|账单/, 'funds'],
+    [/客服|咨询|联系|帮助/, 'headset'],
+    [/消息|通知|提醒/, 'notice'],
+    [/问卷|表单|资料/, 'write'],
+    [/变更|改期|暂停/, 'edit'],
+    [/驾驶舱|数据|统计|报表/, 'charts-column'],
+    [/工作台|员工/, 'server'],
+    [/电话|热线/, 'tel'],
+    [/协议|隐私/, 'book'],
+    [/关于/, 'shop']
+]
+
+function resolveServiceIcon(key: string, path: string, title: string, link?: DecorateLink): string {
+    const normalizedKey = key.trim().toLowerCase()
+    if (normalizedKey && SERVICE_ICONS[normalizedKey]) {
+        return SERVICE_ICONS[normalizedKey]
+    }
+    const rawPath = String(link?.path || '').trim()
+    if (rawPath === 'action://make_phone_call') return 'tel'
+    if (rawPath === 'action://wechat_contact') return 'headset'
+    if (rawPath === 'action://copy_text') return 'copy'
+
+    for (const [prefix, icon] of SERVICE_PATH_ICON_RULES) {
+        if (path === prefix || path.startsWith(prefix)) return icon
+    }
+    for (const [pattern, icon] of SERVICE_TITLE_ICON_RULES) {
+        if (pattern.test(title)) return icon
+    }
+    return 'menu'
 }
 
 function serviceValue(key: string): string {
@@ -588,29 +684,74 @@ function serviceValue(key: string): string {
     return ''
 }
 
+/**
+ * 入口权限判定与 /v2/me、降级 /user/center 双口径对齐：
+ * 未登录 / 加载中严格为 false，绝不向无权限用户闪现入口。
+ */
+const canEnterStaffWorkbench = computed(
+    () =>
+        Number(me.value.roles?.is_staff ?? fallbackUser.value?.is_staff ?? 0) === 1 &&
+        Number(
+            me.value.feature_switch?.staff_center ??
+                (appStore.config as any)?.feature_switch?.staff_center ??
+                1
+        ) === 1
+)
+
+const canEnterAdminDashboard = computed(
+    () =>
+        Number(
+            me.value.roles?.admin_dashboard_access ??
+                fallbackUser.value?.admin_dashboard_access ??
+                0
+        ) === 1 &&
+        Number(
+            me.value.feature_switch?.admin_dashboard ??
+                (appStore.config as any)?.feature_switch?.admin_dashboard ??
+                1
+        ) === 1
+)
+
+/** 装修链接解析后的纯路径（去 query），用于按分包路径做权限过滤 */
+function resolvedPathOf(link?: DecorateLink, fallbackPath?: string): string {
+    const resolved = resolveLink(link) || fallbackPath || ''
+    return resolved.split('?')[0]
+}
+
 const serviceRows = computed<MenuRow[]>(() => {
     if (quickEntry.value.enabled !== 1) return []
 
     return quickEntry.value.data
-        .filter(
-            (item) =>
-                item.is_show === '1' && item.title.trim() && isDecorateLinkConfigured(item.link)
-        )
-        .map((item) => ({
-            key: item.key || item.title,
-            label: item.title,
-            icon: SERVICE_ICONS[item.key] || 'notice',
-            sub: item.subtitle,
-            value: serviceValue(item.key),
-            path: item.link?.path || '',
-            link: item.link
-        }))
+        .filter((item) => {
+            if (
+                item.is_show !== '1' ||
+                !item.title.trim() ||
+                !isDecorateLinkConfigured(item.link)
+            ) {
+                return false
+            }
+            const path = resolvedPathOf(item.link, item.link?.path)
+            if (path === DASHBOARD_PATH) return canEnterAdminDashboard.value
+            if (path.startsWith('/packages/pkg-staff/')) return canEnterStaffWorkbench.value
+            return true
+        })
+        .map((item) => {
+            const path = resolvedPathOf(item.link, item.link?.path)
+            return {
+                key: item.key || item.title,
+                label: item.title,
+                icon: resolveServiceIcon(item.key, path, item.title, item.link),
+                sub: item.subtitle,
+                value: serviceValue(item.key),
+                path: item.link?.path || '',
+                link: item.link
+            }
+        })
 })
 
-const canEnterStaffWorkbench = computed(
-    () =>
-        Number(me.value.roles?.is_staff ?? 0) === 1 &&
-        Number(me.value.feature_switch?.staff_center ?? 1) === 1
+/** 装修里已配了经营驾驶舱快捷入口时，「更多」不再重复塞一条 */
+const hasDashboardInQuickEntry = computed(() =>
+    serviceRows.value.some((r) => resolvedPathOf(r.link, r.path) === DASHBOARD_PATH)
 )
 
 /** 装修里已配了「我的钱包」快捷入口时，不再重复塞一条同样的行 */
@@ -643,6 +784,17 @@ const moreRows = computed<MenuRow[]>(() => {
         })
     }
 
+    // 经营驾驶舱只对已授权管理员展示；无权限连入口都不渲染
+    if (canEnterAdminDashboard.value && !hasDashboardInQuickEntry.value) {
+        rows.push({
+            key: 'dashboard',
+            label: '经营驾驶舱',
+            icon: 'charts-column',
+            tag: '管理员',
+            action: 'admin-dashboard'
+        })
+    }
+
     if (!hasWalletInQuickEntry.value) {
         rows.push({
             key: 'wallet',
@@ -672,11 +824,11 @@ const moreRows = computed<MenuRow[]>(() => {
     return rows
 })
 
-/** 版本号取后台配置（app_update.version）；后台没配就只显示品牌名，不写死版本 */
-const versionText = computed(() => {
-    const v = (appStore.config as any)?.app_update?.version
-    return v ? `${brand.value.name} · V${v}` : brand.value.name
-})
+/** 版本号唯一来源（useAppVersion）：与关于页、设置页保持同一口径 */
+const { versionLabel } = useAppVersion()
+const versionText = computed(() =>
+    versionLabel.value ? `${brand.value.name} · ${versionLabel.value}` : brand.value.name
+)
 
 async function load() {
     if (!isLogin.value) {
@@ -780,6 +932,10 @@ function onRow(row: MenuRow) {
         onWorkbench()
         return
     }
+    if (row.action === 'admin-dashboard') {
+        onDashboard()
+        return
+    }
     if (row.link) {
         navigate(row.link)
         return
@@ -792,6 +948,12 @@ function onWorkbench() {
     // 入口本身只对 staff 渲染；这里再兜一层，避免角色变化后残留点击
     if (!canEnterStaffWorkbench.value) return
     navigate({ path: '/packages/pkg-staff/pages/center/center' })
+}
+
+/** 经营驾驶舱：入口只对已授权管理员渲染，这里再兜一层防角色变化残留 */
+function onDashboard() {
+    if (!canEnterAdminDashboard.value) return
+    navigate({ path: DASHBOARD_PATH })
 }
 
 onShow(() => load())

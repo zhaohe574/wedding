@@ -2,8 +2,8 @@
     "name" : "格林社",
     "appid" : "",
     "description" : "格林社 · 婚礼主持与全流程统筹",
-    "versionName" : "1.0.0",
-    "versionCode" : "100",
+    "versionName" : "1.9.4",
+    "versionCode" : "194",
     "transformPx" : false,
     /* 暗黑模式：支持。默认跟随系统 —— 小程序由 theme.json + @media (prefers-color-scheme: dark)
        零 JS 首帧生效；用户手动三态覆盖由 src/stores/colorScheme.ts 落成

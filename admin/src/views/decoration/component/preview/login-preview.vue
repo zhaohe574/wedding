@@ -20,14 +20,12 @@
                 登录后可查档期、收藏主持人，随时看订单进度与尾款。
             </div>
 
-            <div class="pv-login__btn pv-login__btn--wechat">微信一键登录</div>
-            <div class="pv-login__or">或</div>
-            <div class="pv-login__btn pv-login__btn--phone">手机号快捷登录</div>
+            <div class="pv-login__btn pv-login__btn--wechat">一键快捷登录</div>
 
             <div class="pv-login__agree">
                 <span class="pv-login__checkbox" />
                 <span class="pv-login__agree-text">
-                    我已阅读并同意《用户协议》与《隐私政策》。手机号登录仅限已注册账号。
+                    我已阅读并同意《用户协议》与《隐私政策》
                 </span>
             </div>
 
@@ -187,20 +185,6 @@ const heroImageSrc = computed(() => toUrl(normalized.value.background_image))
             background: #181614;
             color: #ffffff;
         }
-
-        &--phone {
-            margin-top: 0;
-            background: #fffdf8;
-            color: #181614;
-            border: 1px solid #8a8175;
-        }
-    }
-
-    &__or {
-        margin: 12px 0;
-        text-align: center;
-        font-size: 12px;
-        color: #6b655c;
     }
 
     &__agree {

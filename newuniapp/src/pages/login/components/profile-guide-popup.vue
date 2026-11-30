@@ -16,7 +16,7 @@
                 <view class="pg__head-text">
                     <text v-if="showStepBadge" class="pg__badge">{{ stepText }}</text>
                     <text class="pg__title">{{ step === 'profile' ? '完善个人资料' : '绑定手机号' }}</text>
-                    <text class="pg__sub">{{ step === 'profile' ? '头像与昵称会展示给你的婚礼服务团队' : forceMobile ? '根据平台要求，需绑定手机号后才可完成登录' : '用于订单进度通知与售后联系' }}</text>
+                    <text class="pg__sub">{{ step === 'profile' ? '头像与昵称会展示给你的婚礼服务团队' : forceMobile ? '绑定手机号后即可完成登录' : '用于订单进度通知与售后联系' }}</text>
                 </view>
                 <!-- 显式关闭入口：profile 跳过当前步骤；强制绑定步骤 2 取消本次登录 -->
                 <view
@@ -53,7 +53,7 @@
                         type="nickname"
                         v-model="nickname"
                         maxlength="20"
-                        placeholder="点击使用微信昵称或输入"
+                        placeholder="请输入或选择昵称"
                         placeholder-class="pg__ph"
                         @input="onNicknameChange"
                         @blur="onNicknameChange"
@@ -85,8 +85,7 @@
                     :disabled="bindingPhone"
                     @getphonenumber="onGetPhoneNumber"
                 >
-                    <tn-icon name="iphone" :size="28" />
-                    <text class="pg__submit-text">{{ bindingPhone ? '绑定中…' : '微信手机号一键绑定' }}</text>
+                    <text class="pg__submit-text">{{ bindingPhone ? '验证中…' : '授权手机验证' }}</text>
                 </button>
                 <text v-if="mobileError" class="pg__err pg__err--center">{{ mobileError }}</text>
                 <text v-if="forceMobile" class="pg__skip" @tap="onMobileCancel">暂不绑定，取消登录</text>
@@ -283,7 +282,7 @@ async function onGetPhoneNumber(e: any) {
     haptic('medium', 'pg-submit')
     mobileError.value = ''
     if (isPhoneAuthDenied(e)) {
-        mobileError.value = '已取消授权，可重试或稍后在个人资料页绑定'
+        mobileError.value = props.forceMobile ? '已取消授权，请重新点击绑定手机号' : '已取消授权，可重试或稍后在个人资料页绑定'
         return
     }
     const code = extractPhoneCode(e)

@@ -3,11 +3,6 @@
     <page-shell title="设置" bg="page" :show-back="true">
         <view class="page-wrap settings">
             <base-card :flush="true">
-                <view hover-class="is-pressed" class="menu" @tap="openPassword">
-                    <text class="menu__label">修改密码</text>
-                    <!-- v1 u-icon → v2 tn-icon：arrow-right → right（本文件 4 处同改） -->
-                    <tn-icon name="right" :size="24" />
-                </view>
                 <view hover-class="is-pressed" class="menu" @tap="openOa">
                     <text class="menu__label">服务号通知</text>
                     <!-- P0 §2-7④：服务号状态异步取，首屏先骨架，避免闪「未绑定」 -->
@@ -55,7 +50,7 @@
                     <view v-if="metaLoading" class="kv__skeleton">
                         <base-skeleton :rows="1" variant="text" />
                     </view>
-                    <text v-else class="kv__v t-num">{{ version }}</text>
+                    <text v-else class="kv__v t-num">{{ versionLabel }}</text>
                 </view>
                 <!-- P0 §2-7⑥：退出登录降级为菜单末行（原实心 danger 按钮 + 提示语一并删除）。
                      与其余行同构：label + right 图标；点击走 uni.showModal 二次确认。 -->
@@ -64,67 +59,6 @@
                     <tn-icon name="right" :size="24" />
                 </view>
             </base-card>
-
-            <!-- 修改密码弹层 -->
-            <view v-if="pwdVisible" class="mask" @tap="pwdVisible = false">
-                <view class="sheet" @tap.stop>
-                    <text class="sheet__title">修改密码</text>
-                    <!-- P0 §2-7⑤：三字段失焦校验 + 错误落在字段正下方（01 §6.0：错误反馈不经 toast）
-                         文案用肯定句：请输入当前密码 / 请输入 6-20 位新密码 / 两次输入的密码不一致 -->
-                    <view class="sheet__field">
-                        <input
-                            v-model="pwd.old_password"
-                            class="sheet__input"
-                            password
-                            placeholder="当前密码"
-                            @blur="validatePwd('old_password')"
-                        />
-                        <text v-if="pwdError.old_password" class="sheet__err">{{
-                            pwdError.old_password
-                        }}</text>
-                    </view>
-                    <view class="sheet__field">
-                        <input
-                            v-model="pwd.password"
-                            class="sheet__input"
-                            password
-                            placeholder="新密码（6-20 位）"
-                            @blur="validatePwd('password')"
-                        />
-                        <text v-if="pwdError.password" class="sheet__err">{{
-                            pwdError.password
-                        }}</text>
-                    </view>
-                    <view class="sheet__field">
-                        <input
-                            v-model="pwd.password_confirm"
-                            class="sheet__input"
-                            password
-                            placeholder="确认新密码"
-                            @blur="validatePwd('password_confirm')"
-                        />
-                        <text v-if="pwdError.password_confirm" class="sheet__err">{{
-                            pwdError.password_confirm
-                        }}</text>
-                    </view>
-                    <view class="sheet__actions">
-                        <base-button
-                            text="取消"
-                            variant="ghost"
-                            size="md"
-                            @click="pwdVisible = false"
-                        />
-                        <base-button
-                            text="确认修改"
-                            variant="ink"
-                            size="md"
-                            haptic-level="medium"
-                            :loading="pwdSaving"
-                            @click="submitPassword"
-                        />
-                    </view>
-                </view>
-            </view>
 
             <!-- 已隐藏的动态：沿用本页 mask/sheet 模式，不新建页面、不引 tn-popup -->
             <view v-if="hiddenVisible" class="mask" @tap="hiddenVisible = false">
@@ -230,14 +164,14 @@
 
 <script setup lang="ts">
 import { toast } from '@/composables/useToast'
-/** 设置：改密 / 服务号 / 协议 / 版本 / 退出 */
-import { reactive, ref } from 'vue'
+/** 设置：服务号 / 协议 / 版本 / 退出 */
+import { ref } from 'vue'
 import { onLoad, onShow, onUnload } from '@dcloudio/uni-app'
-import { changePassword } from '@/api/auth'
 import { getOaSubscribeStatus } from '@/api/user'
 import { logout as logoutApi } from '@/api/auth'
 import { useUserStore } from '@/stores/user'
 import { useColorSchemeStore } from '@/stores/colorScheme'
+import { useAppVersion } from '@/composables/useAppVersion'
 import type { ColorSchemePreference } from '@/stores/colorScheme'
 import { navigate } from '@/utils/link'
 import { haptic, hapticsEnabled, setHapticsEnabled } from '@/utils/haptics'
@@ -255,15 +189,10 @@ import type { HiddenRecord } from '@/utils/hiddenFeed'
 
 const userStore = useUserStore()
 const colorScheme = useColorSchemeStore()
-const version = ref('1.0.0')
+const { versionLabel } = useAppVersion()
 const oaText = ref('')
 /** 版本号与服务号状态是异步/首帧后才有值，先给骨架避免闪默认值 */
 const metaLoading = ref(true)
-const pwdVisible = ref(false)
-const pwdSaving = ref(false)
-const pwd = reactive({ old_password: '', password: '', password_confirm: '' })
-/** 字段级错误：落在各字段正下方，不走 toast */
-const pwdError = reactive({ old_password: '', password: '', password_confirm: '' })
 
 /** 「已隐藏的动态」管理：本地缓存，恢复后广播给 feed 页刷新列表 */
 const hiddenVisible = ref(false)
@@ -338,31 +267,6 @@ function restoreAll() {
     toast.success('已全部恢复，回到动态页可见')
 }
 
-/** 单字段校验（失焦触发）；返回是否通过 */
-function validatePwd(key: keyof typeof pwdError) {
-    if (key === 'old_password') {
-        pwdError.old_password = pwd.old_password ? '' : '请输入当前密码'
-    } else if (key === 'password') {
-        const len = pwd.password.length
-        pwdError.password = len >= 6 && len <= 20 ? '' : '请输入 6-20 位新密码'
-    } else {
-        pwdError.password_confirm =
-            pwd.password_confirm && pwd.password_confirm === pwd.password
-                ? ''
-                : '两次输入的密码不一致'
-    }
-    return !pwdError[key]
-}
-
-/** 提交前整体校验：失焦只在 blur 触发，用户直接点「确认修改」时可能还没校验过 */
-function validateAllPwd() {
-    // 三个都要跑，不要用 && 短路 —— 否则只有第一个错误会显示
-    const a = validatePwd('old_password')
-    const b = validatePwd('password')
-    const c = validatePwd('password_confirm')
-    return a && b && c
-}
-
 /** 防止 onShow 重入把同一份状态查两遍 */
 let oaLoading = false
 
@@ -386,10 +290,6 @@ async function loadOa() {
         oaLoading = false
         metaLoading.value = false
     }
-}
-
-function openPassword() {
-    pwdVisible.value = true
 }
 
 /** 外观模式三态：system 的副文案由 store 的 systemLabel 给出当前系统明暗 */
@@ -422,24 +322,6 @@ function openAgreement(type: string) {
     navigate({ path: '/pages/agreement/agreement', query: { type } })
 }
 
-async function submitPassword() {
-    if (pwdSaving.value) return
-    // 校验从 toast 改为字段下方红字（01 §6.0）；三个字段一起校验，不短路
-    if (!validateAllPwd()) return
-    pwdSaving.value = true
-    try {
-        await changePassword({ ...pwd })
-        toast.success('已修改')
-        pwdVisible.value = false
-        pwd.old_password = pwd.password = pwd.password_confirm = ''
-        pwdError.old_password = pwdError.password = pwdError.password_confirm = ''
-    } catch {
-        // 请求层已提示
-    } finally {
-        pwdSaving.value = false
-    }
-}
-
 async function handleLogout() {
     const confirmed = await new Promise<boolean>((resolve) => {
         // uni.showModal 是系统居中确认弹窗：退出登录需要打断当前动作，
@@ -467,12 +349,6 @@ async function handleLogout() {
 }
 
 onLoad(() => {
-    try {
-        const info = uni.getAccountInfoSync()
-        version.value = (info as any)?.miniProgram?.version || '1.0.0'
-    } catch {
-        version.value = '1.0.0'
-    }
     refreshHidden()
 })
 
@@ -608,32 +484,6 @@ onShow(() => {
         font-size: var(--fs-lg);
         font-weight: var(--fw-medium);
         color: var(--c-ink);
-    }
-
-    &__input {
-        width: 100%;
-        height: 88rpx;
-        background: var(--c-surface-2);
-        border: 1rpx solid var(--c-control-border);
-        border-radius: var(--r-md);
-        padding: 0 var(--sp-3);
-        font-size: var(--fs-md);
-        color: var(--c-ink);
-        box-sizing: border-box;
-    }
-
-    /* 字段容器：错误红字紧贴输入框下方 */
-    &__field {
-        display: flex;
-        flex-direction: column;
-        gap: var(--sp-1);
-    }
-
-    &__err {
-        display: block;
-        font-size: var(--fs-md);
-        color: var(--c-danger);
-        line-height: var(--lh-body);
     }
 
     &__actions {
