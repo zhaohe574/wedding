@@ -39,6 +39,11 @@ $targets = [
     'channel/h5' => '前端 channel/h5.vue 已不存在，H5 渠道已下线',
     'channel/open_setting' => '前端 channel/open_setting.vue 已不存在，微信开放平台入口已废弃',
     'setting/wecom/index' => '前端 setting/wecom/index.vue 已不存在，企微通知入口已废弃',
+    'subscribe/template/index' => '前端 subscribe/template/index.vue 已不存在，订阅消息旧入口已退役',
+    'app/recharge/index' => '前端 app/recharge/index.vue 已不存在，用户充值旧入口已退役',
+    'finance/recharge_record' => '前端 finance/recharge_record.vue 已不存在，充值记录旧入口已退役',
+    'finance/balance_details' => '前端 finance/balance_details.vue 已不存在，余额明细旧入口已退役',
+    'finance/refund_record' => '前端 finance/refund_record.vue 已不存在，退款记录旧入口已退役',
 ];
 
 $rows = $db->table($table)

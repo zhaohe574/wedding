@@ -260,6 +260,7 @@ import { applyRefund, buildRefundReason } from '@/api/aftersale'
 import { navigate } from '@/utils/link'
 import { toast } from '@/composables/useToast'
 import { resolveErrorView } from '@/utils/resolveErrorView'
+import { preloadSubscribeTemplates, requestSubscribe } from '@/platform/subscribe'
 import { remindBeforeOaAction } from '@/utils/oa-reminder'
 import { useAppStore } from '@/stores/app'
 import { report } from '@/platform/report'
@@ -456,6 +457,9 @@ async function onSubmit() {
     submitting.value = true
     haptic('medium', 'tc-submit')
     try {
+        // 同步手势栈内请求订阅授权：改期走订单进度，退款走退款通知
+        await requestSubscribe([mode.value === 'change' ? 'order_update' : 'refund_update'])
+
         // 服务号提醒：表单校验已通过，退款与改期共用同一个写请求前的检查；
         // 暂停时直接退出，submitting 由 finally 释放
         if (!(await remindBeforeOaAction())) return
@@ -498,6 +502,7 @@ function goOrders() {
 }
 
 onLoad((options: any) => {
+    preloadSubscribeTemplates(['order_update', 'refund_update']).catch(() => undefined)
     orderId.value = Number(options?.orderId || options?.id || 0)
     const t = String(options?.type || '')
     if (t === 'refund') mode.value = 'refund'

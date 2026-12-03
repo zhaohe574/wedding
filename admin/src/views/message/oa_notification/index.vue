@@ -404,6 +404,44 @@ const testVisible = ref(false)
 
 const SCENE_PRESETS = [
     {
+        scene: 'order_confirm',
+        name: '接单成功通知 (顾客)',
+        audience: 'user',
+        data: {
+            order_sn: 'WED20261203001',
+            confirm_time: '2026-12-03 12:00',
+            staff_name: '专属主持人',
+            package_name: '浪漫法式婚礼套系',
+            service_date: '2026-12-20 09:00',
+            hotel_name: '喜来登大酒店',
+            total_amount: '5888.00'
+        }
+    },
+    {
+        scene: 'order_pay',
+        name: '收款成功通知 (顾客支付)',
+        audience: 'user',
+        data: {
+            title: '定金支付成功',
+            pay_amount: '1500.00',
+            pay_time: '2026-12-03 12:00',
+            store_name: '格林社婚礼',
+            service_date: '2026-12-20 09:00'
+        }
+    },
+    {
+        scene: 'order_cancel',
+        name: '订单取消通知 (顾客)',
+        audience: 'user',
+        data: {
+            order_sn: 'WED20261203001',
+            user_name: '新人客户',
+            service_date: '2026-12-20 09:00',
+            hotel_name: '喜来登大酒店',
+            cancel_time: '2026-12-03 12:05'
+        }
+    },
+    {
         scene: 'order_update',
         name: '订单生成成功通知',
         audience: 'user',
@@ -425,6 +463,18 @@ const SCENE_PRESETS = [
             order_time: '2026-09-22 14:00',
             package_name: '婚礼主持服务',
             service_date: '2026-10-01 09:00'
+        }
+    },
+    {
+        scene: 'staff_cancel',
+        name: '订单取消通知 (服务人员)',
+        audience: 'staff',
+        data: {
+            order_sn: 'WED20261203001',
+            user_name: '新人客户',
+            service_date: '2026-12-20 09:00',
+            hotel_name: '喜来登大酒店',
+            cancel_time: '2026-12-03 12:05'
         }
     },
     {
@@ -573,10 +623,13 @@ const SCENE_PRESETS = [
     },
     {
         scene: 'staff_internal',
-        name: '订阅模板/内部通知',
+        name: '内部业务协同通知 (复用工单提醒)',
         audience: 'staff',
         data: {
-            content: '您有一条新的婚礼执行协同事项，请及时前往后台查看。'
+            ticket_sn: 'INT20261203001',
+            title: '新客户咨询待跟进',
+            service_date: '2026-12-03 12:00',
+            content: '客户已提交婚礼咨询，请前往后台跟进'
         }
     }
 ]
@@ -647,43 +700,63 @@ const mnpTestForm = reactive({ user_id: 1, scene: 'questionnaire_update', busine
 
 const MNP_SCENE_PRESETS = [
     {
-        scene: 'questionnaire_update',
-        name: '新人问卷填写通知',
+        scene: 'order_update',
+        name: '订单进度通知',
         data: {
-            title: '婚礼仪式资料问卷',
-            staff_name: '专属策划师',
-            service_date: '2026-10-01 09:00',
-            remark_text: '请新人补充仪式策划信息'
+            order_sn: 'ORD20261203001',
+            status_text: '服务人员已确认',
+            package_name: '浪漫法式婚礼套系',
+            service_date: '2026-12-20 09:00',
+            remark_text: '请及时支付定金以锁定档期'
         }
     },
     {
-        scene: 'activity_update',
-        name: '活动报名成功通知',
+        scene: 'schedule_remind',
+        name: '档期提醒通知',
         data: {
-            title: '婚礼品鉴沙龙活动',
-            ticket_name: 'VIP免费入场券',
-            service_date: '2026-10-05 14:00',
-            remark_text: '凭核销码到店入场'
+            title: '婚礼服务档期临近提醒',
+            hotel_name: '喜来登大酒店宴会厅',
+            service_date: '2026-12-20 09:00',
+            remark_text: '您预约的档期即将开始，请提前做好准备'
+        }
+    },
+    {
+        scene: 'refund_update',
+        name: '退款通知',
+        data: {
+            order_sn: 'ORD20261203001',
+            refund_amount: '1500.00',
+            refund_time: '2026-12-03 12:30',
+            refund_reason: '退款已原路退回，请查收',
+            user_name: '贵宾客户'
         }
     },
     {
         scene: 'ticket_update',
-        name: '工单处理进度通知',
+        name: '售后状态通知',
         data: {
-            ticket_sn: 'TK20260922001',
-            title: '售后工单进度流转',
-            service_date: '2026-09-22 15:00',
-            remark_text: '客服人员已处理完毕'
+            ticket_type: '售后工单',
+            ticket_status: '已受理',
+            ticket_sn: 'TK20261203001',
+            remark_text: '专属客服已受理您的售后工单'
         }
     },
     {
-        scene: 'order_update',
-        name: '订单状态更新通知',
+        scene: 'activity_update',
+        name: '活动通知',
         data: {
-            order_sn: 'ORD20260922001',
-            package_name: '浪漫法式婚礼套系',
-            service_date: '2026-10-01 09:00',
-            total_amount: '5888.00'
+            activity_title: '婚礼品鉴沙龙活动',
+            activity_time: '2026-12-15 14:00',
+            activity_location: '格林社旗舰体验中心',
+            remark_text: '报名已确认，请按时到场签到'
+        }
+    },
+    {
+        scene: 'questionnaire_update',
+        name: '备婚计划安排通知',
+        data: {
+            remark_text: '您的婚礼仪式资料问卷已准备好，请补充填写',
+            service_date: '2026-12-20 09:00'
         }
     }
 ]

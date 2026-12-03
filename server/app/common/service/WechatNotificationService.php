@@ -466,7 +466,7 @@ class WechatNotificationService
      *
      * 查库失败或数据表不可用时安全降级为原始 $data，保证无 DB 环境下也能构建 payload。
      */
-    protected static function resolveBusinessData(string $businessType, string $scene, int $businessId, array $data): array
+    public static function resolveBusinessData(string $businessType, string $scene, int $businessId, array $data): array
     {
         // 管理端测试或无业务主键时绝不查库，避免误将日志ID当作订单号串单泄露。
         if ($businessType === 'admin_test' || $businessId <= 0) {
@@ -501,15 +501,42 @@ class WechatNotificationService
                 $refund = \app\common\model\order\Refund::find($businessId);
                 if ($refund && (int) $refund->order_id > 0) {
                     $resolved = OrderNotificationService::resolveOrderNotificationData((int) $refund->order_id, $statusText);
-                    $resolved['refund_amount'] = number_format((float) $refund->refund_amount, 2, '.', '');
+                    $resolved['refund_amount'] = number_format((float) ($refund->actual_refund_amount ?: $refund->refund_amount), 2, '.', '');
+                    $resolved['refund_time'] = date('Y-m-d H:i', (int) ($refund->refund_time ?: $refund->update_time ?: time()));
+                    $resolved['refund_reason'] = trim((string) ($refund->refund_reason ?? '')) ?: '订单退款处理';
                     $resolved['apply_time'] = $refund->create_time;
                 }
             } elseif (in_array($type, ['ticket', 'aftersale'], true)) {
                 $ticket = \app\common\model\aftersale\AfterSaleTicket::find($businessId);
                 if ($ticket) {
                     $resolved['ticket_sn'] = (string) $ticket->ticket_sn;
+                    $resolved['ticket_type'] = '售后工单';
                     if ((int) $ticket->order_id > 0) {
                         $resolved += OrderNotificationService::resolveOrderNotificationData((int) $ticket->order_id, $statusText);
+                    }
+                }
+            } elseif ($type === 'activity') {
+                $reg = \app\common\model\dynamic\ActivityRegistration::find($businessId);
+                if ($reg) {
+                    $dynamic = (int) ($reg->dynamic_id ?? 0) > 0
+                        ? \app\common\model\dynamic\Dynamic::find((int) $reg->dynamic_id)
+                        : null;
+                    $resolved['activity_title'] = trim((string) ($dynamic->title ?? $reg->ticket_name ?? '婚庆活动'));
+                    $resolved['ticket_name'] = trim((string) ($reg->ticket_name ?? '活动名额'));
+                    $resolved['activity_time'] = !empty($dynamic->activity_start_time)
+                        ? date('Y-m-d H:i', (int) $dynamic->activity_start_time)
+                        : date('Y-m-d H:i', (int) ($reg->create_time ?: time()));
+                    $resolved['activity_location'] = trim((string) ($dynamic->activity_location ?? $dynamic->location ?? '详见活动详情'));
+                    $resolved['service_date'] = $resolved['activity_time'];
+                }
+            } elseif ($type === 'questionnaire') {
+                $task = \think\facade\Db::name('couple_questionnaire_task')->where('id', $businessId)->find();
+                if ($task) {
+                    if ((int) ($task['order_id'] ?? 0) > 0) {
+                        $resolved = OrderNotificationService::resolveOrderNotificationData((int) $task['order_id'], $statusText);
+                    }
+                    if (empty($resolved['service_date'])) {
+                        $resolved['service_date'] = date('Y-m-d H:i', (int) ($task['update_time'] ?? time()));
                     }
                 }
             } elseif ($type === 'settlement') {
@@ -738,6 +765,7 @@ class WechatNotificationService
             'category_name' => ['package_name', 'title'],
             'status_text' => ['remark_text', 'status_desc', 'result_text', 'change_result'],
             'apply_time' => ['create_time', 'update_time', 'order_time', 'pause_date'],
+            'confirm_time' => ['update_time', 'order_time', 'create_time', 'service_date'],
             'cancel_time' => ['update_time', 'create_time', 'service_date'],
             'pay_time' => ['order_time', 'create_time', 'service_date'],
             'store_name' => ['hotel_name', 'shop_name'],

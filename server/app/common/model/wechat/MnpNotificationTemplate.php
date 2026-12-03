@@ -17,6 +17,9 @@ class MnpNotificationTemplate extends BaseModel
     public const SCENE_ACTIVITY_UPDATE = 'activity_update';
     public const SCENE_TICKET_UPDATE = 'ticket_update';
     public const SCENE_ORDER_UPDATE = 'order_update';
+    public const SCENE_ORDER_CONFIRM = 'order_confirm';
+    public const SCENE_SCHEDULE_REMIND = 'schedule_remind';
+    public const SCENE_REFUND_UPDATE = 'refund_update';
 
     public const STATUS_DISABLED = 0;
     public const STATUS_ENABLED = 1;
@@ -39,9 +42,27 @@ class MnpNotificationTemplate extends BaseModel
     public static function findEnabled(string $scene): ?self
     {
         $scene = trim($scene);
-        return self::where('scene', $scene)
+        $template = self::where('scene', $scene)
             ->where('status', self::STATUS_ENABLED)
             ->where('template_id', '<>', '')
             ->find();
+
+        if (!$template && in_array($scene, [
+            'order_create', 'order_created', 'order_confirm', 'order_confirmed',
+            'order_pay', 'order_cancel', 'change_result',
+        ], true)) {
+            $template = self::where('scene', self::SCENE_ORDER_UPDATE)
+                ->where('status', self::STATUS_ENABLED)
+                ->where('template_id', '<>', '')
+                ->find();
+        }
+        if (!$template && in_array($scene, ['waitlist_release', 'waitlist_expired'], true)) {
+            $template = self::where('scene', self::SCENE_SCHEDULE_REMIND)
+                ->where('status', self::STATUS_ENABLED)
+                ->where('template_id', '<>', '')
+                ->find();
+        }
+
+        return $template;
     }
 }

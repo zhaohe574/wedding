@@ -137,6 +137,7 @@ import {
     ComplaintLevel
 } from '@shared/contracts'
 import { submitComplaint } from '@/api/aftersale'
+import { preloadSubscribeTemplates, requestSubscribe } from '@/platform/subscribe'
 import { haptic } from '@/utils/haptics'
 
 const TYPES = Object.entries(COMPLAINT_TYPE_NAME_MAP).map(([k, label]) => ({
@@ -184,6 +185,7 @@ async function handleSubmit() {
     submitting.value = true
     haptic('medium', 'cc-submit')
     try {
+        await requestSubscribe(['ticket_update'])
         await submitComplaint({
             order_id: orderId.value || undefined,
             type: form.type,
@@ -203,6 +205,7 @@ async function handleSubmit() {
 }
 
 onLoad((options: any) => {
+    preloadSubscribeTemplates(['ticket_update']).catch(() => undefined)
     orderId.value = Number(options?.order_id || 0)
 })
 </script>

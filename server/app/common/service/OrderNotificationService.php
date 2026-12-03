@@ -347,7 +347,7 @@ class OrderNotificationService
                     [(string) $pause->pause_start_date, (string) $pause->pause_end_date]
                 ),
             $summary,
-            ['event' => 'notifyStaffOnPauseApplied', 'instance' => json_encode([$pauseId]), 'scene' => 'staff_order']);
+            ['event' => 'notifyStaffOnPauseApplied', 'instance' => json_encode([$pauseId]), 'scene' => 'staff_pause']);
         } catch (\Throwable $e) {
             Log::error('暂停申请通知服务人员失败：' . $e->getMessage());
             throw $e;
@@ -375,7 +375,7 @@ class OrderNotificationService
                         [(string) $pause->pause_start_date, (string) $pause->pause_end_date]
                     ),
             $summary,
-            ['event' => 'notifyStaffOnPauseAudited', 'instance' => json_encode([$pauseId]), 'scene' => 'staff_order']);
+            ['event' => 'notifyStaffOnPauseAudited', 'instance' => json_encode([$pauseId]), 'scene' => 'staff_pause']);
             }
 
             if ((int) $pause->pause_status === OrderPause::STATUS_REJECTED) {
@@ -383,7 +383,7 @@ class OrderNotificationService
             '订单暂停申请已拒绝',
             self::formatOrderContent((int) $pause->order_id, '的暂停申请已被拒绝。'),
             '暂停申请已被拒绝。',
-            ['event' => 'notifyStaffOnPauseAudited', 'instance' => json_encode([$pauseId]), 'scene' => 'staff_order']);
+            ['event' => 'notifyStaffOnPauseAudited', 'instance' => json_encode([$pauseId]), 'scene' => 'staff_pause']);
             }
         } catch (\Throwable $e) {
             Log::error('暂停审核通知服务人员失败：' . $e->getMessage());
@@ -408,7 +408,7 @@ class OrderNotificationService
             '订单已恢复',
             self::formatOrderContent((int) $pause->order_id, '已恢复，新的服务日期为%s。', [$newServiceDate]),
             sprintf('订单已恢复，新的服务日期为%s。', $newServiceDate),
-            ['event' => 'notifyStaffOnPauseResumed', 'instance' => json_encode([$pauseId]), 'scene' => 'staff_order']);
+            ['event' => 'notifyStaffOnPauseResumed', 'instance' => json_encode([$pauseId]), 'scene' => 'staff_pause']);
                 return;
             }
 
@@ -416,7 +416,7 @@ class OrderNotificationService
             '订单已恢复',
             self::formatOrderContent((int) $pause->order_id, '已恢复，请关注后续服务安排。'),
             '订单已恢复，请关注后续服务安排。',
-            ['event' => 'notifyStaffOnPauseResumed', 'instance' => json_encode([$pauseId]), 'scene' => 'staff_order']);
+            ['event' => 'notifyStaffOnPauseResumed', 'instance' => json_encode([$pauseId]), 'scene' => 'staff_pause']);
         } catch (\Throwable $e) {
             Log::error('订单恢复通知服务人员失败：' . $e->getMessage());
             throw $e;
@@ -460,7 +460,7 @@ class OrderNotificationService
             '订单暂停申请已取消',
             self::formatOrderContent((int) $pause->order_id, '的暂停申请已取消。'),
             '暂停申请已取消。',
-            ['event' => 'notifyStaffOnPauseCancelled', 'instance' => json_encode([$pauseId]), 'scene' => 'staff_order', 'allow_cancelled' => true]);
+            ['event' => 'notifyStaffOnPauseCancelled', 'instance' => json_encode([$pauseId]), 'scene' => 'staff_pause', 'allow_cancelled' => true]);
         } catch (\Throwable $e) {
             Log::error('暂停取消通知服务人员失败：' . $e->getMessage());
             throw $e;
@@ -485,18 +485,35 @@ class OrderNotificationService
 
         try {
             $orderData = self::resolveOrderNotificationData($order, $statusText);
-            StationNotificationService::send((int) $order->user_id,
+            $orderData['confirm_time'] = date('Y-m-d H:i');
+            $options = [
+                'event' => $eventName,
+                'instance' => json_encode([$orderId]),
+                'data' => $orderData,
+            ];
+            // 服务人员接单确认优先走独立的 order_confirm 服务号模板（如「接单成功通知」），
+            // 未单独配置时 OaNotificationTemplate / MnpNotificationTemplate 均自动降级回 order_update。
+            if ($eventName === 'order_confirmed') {
+                $options['scene'] = 'order_confirm';
+            }
+            $recorded = StationNotificationService::sendWithStatus((int) $order->user_id,
                 Notification::TYPE_ORDER,
                 $title,
                 sprintf($contentTemplate, (string) $order->order_sn),
                 StationNotificationService::TARGET_ORDER_DETAIL,
                 $orderId,
                 0,
-                [
-                    'event' => $eventName,
-                    'instance' => json_encode([$orderId]),
-                    'data' => $orderData,
-                ]);
+                $options);
+
+            // 接单确认均在事务提交后调用：立即同步触发站内信 + 服务号 + 小程序订阅消息，消除 0~60s 队列延迟；
+            // 任何异常不阻断接单主流程，仍由 send_oa_notifications 定时任务兜底重试。
+            if ($eventName === 'order_confirmed' && !empty($recorded['event_key'])) {
+                try {
+                    BusinessNotificationService::dispatchByEventKey((string) $recorded['event_key'], true);
+                } catch (\Throwable $dispatchEx) {
+                    Log::warning('订单确认即时派发失败（将由定时任务重试）：' . $dispatchEx->getMessage());
+                }
+            }
         } catch (\Throwable $e) {
             Log::error('订单确认站内通知失败：' . $e->getMessage());
             throw $e;
@@ -526,6 +543,8 @@ class OrderNotificationService
                     'event' => 'notifyUserOnOrderCreated',
                     'instance' => json_encode([$orderId]),
                     'data' => $orderData,
+                    // 下单瞬间顾客已知晓，不消耗一次性小程序订阅消息额度，将额度留给「服务人员接单确认」
+                    'skip_mnp' => true,
                 ]);
     }
 
@@ -548,6 +567,8 @@ class OrderNotificationService
         $serviceDate = self::resolveServiceDate($order);
         $serviceName = self::resolveServiceName($order);
         $orderData = self::resolveOrderNotificationData($order, $stageText['user_title']);
+        $orderData['pay_time'] = date('Y-m-d H:i');
+        $orderData['store_name'] = '格林社婚礼';
 
         if ((int)$order->user_id > 0) {
             StationNotificationService::send((int)$order->user_id,
@@ -560,6 +581,8 @@ class OrderNotificationService
                 [
                     'event' => 'notifyUserAndStaffOnPaymentSuccess',
                     'instance' => json_encode([$orderId, $payType]),
+                    'scene' => 'order_pay',
+                    'skip_mnp' => true,
                     'data' => $orderData,
                 ]);
         }
@@ -615,6 +638,9 @@ class OrderNotificationService
 
         $reasonText = self::resolveCancelReasonText($operatorType, $reason);
         $content = sprintf('订单%s已取消，原因：%s。', (string)$order->order_sn, $reasonText);
+        $cancelData = self::resolveOrderNotificationData($order, '订单已取消');
+        $cancelData['cancel_time'] = date('Y-m-d H:i');
+        $cancelData['remark_text'] = $reasonText;
 
         if ((int)$order->user_id > 0) {
             StationNotificationService::send((int)$order->user_id,
@@ -624,14 +650,19 @@ class OrderNotificationService
                 StationNotificationService::TARGET_ORDER_DETAIL,
                 $orderId,
                 0,
-                ['event' => 'notifyUserAndStaffOnOrderCancelled', 'instance' => json_encode([$orderId, $operatorType])]);
+                [
+                    'event' => 'notifyUserAndStaffOnOrderCancelled',
+                    'instance' => json_encode([$orderId, $operatorType]),
+                    'scene' => 'order_cancel',
+                    'data' => $cancelData,
+                ]);
         }
 
         self::sendStaffOrderNotice($orderId,
             '订单已取消',
             $content,
             $reasonText,
-            ['event' => 'notifyUserAndStaffOnOrderCancelled', 'instance' => json_encode([$orderId, $operatorType]), 'scene' => 'staff_order', 'allow_cancelled' => true] + ([
+            ['event' => 'notifyUserAndStaffOnOrderCancelled', 'instance' => json_encode([$orderId, $operatorType]), 'scene' => 'staff_cancel', 'allow_cancelled' => true, 'data' => $cancelData] + ([
             'card_order' => $order,
             'card_action' => '订单已取消',
             'card_notice' => '请关注客户沟通与后续档期安排。',
@@ -743,7 +774,7 @@ class OrderNotificationService
                 StationNotificationService::TARGET_STAFF_ORDER,
                 $orderId,
                 0,
-                ['event' => 'notifyUserOnCollaboratorCancelled', 'instance' => $eventInstance, 'audience' => 'staff', 'scene' => 'staff_order']);
+                ['event' => 'notifyUserOnCollaboratorCancelled', 'instance' => $eventInstance, 'audience' => 'staff', 'scene' => 'staff_cancel']);
         }
     }
 
@@ -971,7 +1002,7 @@ class OrderNotificationService
                 StationNotificationService::TARGET_CHANGE,
                 $changeId,
                 0,
-                ['event' => 'notifyUserOnDateChangeApplied', 'instance' => json_encode([$changeId])]);
+                ['event' => 'notifyUserOnDateChangeApplied', 'instance' => json_encode([$changeId]), 'skip_mnp' => true]);
     }
 
     /**
@@ -1070,7 +1101,7 @@ class OrderNotificationService
                 StationNotificationService::TARGET_CHANGE,
                 $changeId,
                 0,
-                ['event' => 'notifyUserOnAddonChangeApplied', 'instance' => json_encode([$changeId])]);
+                ['event' => 'notifyUserOnAddonChangeApplied', 'instance' => json_encode([$changeId]), 'skip_mnp' => true]);
     }
 
     /**
@@ -1169,7 +1200,7 @@ class OrderNotificationService
                 StationNotificationService::TARGET_PAUSE,
                 $pauseId,
                 0,
-                ['event' => 'notifyUserOnPauseApplied', 'instance' => json_encode([$pauseId])]);
+                ['event' => 'notifyUserOnPauseApplied', 'instance' => json_encode([$pauseId]), 'skip_mnp' => true]);
     }
 
     /**
@@ -1295,6 +1326,11 @@ class OrderNotificationService
             (float)$refund->refund_amount
         );
 
+        $refundData = self::resolveOrderNotificationData((int)$refund->order_id, $refundTypeText);
+        $refundData['refund_amount'] = number_format((float)$refund->refund_amount, 2, '.', '');
+        $refundData['refund_time'] = date('Y-m-d H:i');
+        $refundData['refund_reason'] = trim((string)($refund->refund_reason ?? '')) ?: '订单退款申请';
+
         if ((int)$refund->user_id > 0) {
             StationNotificationService::send((int)$refund->user_id,
                 Notification::TYPE_ORDER,
@@ -1303,14 +1339,20 @@ class OrderNotificationService
                 StationNotificationService::TARGET_ORDER_DETAIL,
                 (int)$refund->order_id,
                 0,
-                ['event' => 'notifyUserAndStaffOnRefundApplied', 'instance' => json_encode([(int)$refund->order_id, $refundId])]);
+                [
+                    'event' => 'notifyUserAndStaffOnRefundApplied',
+                    'instance' => json_encode([(int)$refund->order_id, $refundId]),
+                    'scene' => 'refund_update',
+                    'skip_mnp' => true,
+                    'data' => $refundData,
+                ]);
         }
 
         self::sendStaffOrderNotice((int)$refund->order_id,
             '订单退款申请待处理',
             $content,
             (string)$refund->refund_sn,
-            ['event' => 'notifyUserAndStaffOnRefundApplied', 'instance' => json_encode([$refundId]), 'scene' => 'staff_refund']);
+            ['event' => 'notifyUserAndStaffOnRefundApplied', 'instance' => json_encode([$refundId]), 'scene' => 'staff_refund', 'allow_cancelled' => true]);
     }
 
     /**
@@ -1323,6 +1365,11 @@ class OrderNotificationService
             return;
         }
 
+        $refundData = self::resolveOrderNotificationData((int)$refund->order_id, '退款审核已通过');
+        $refundData['refund_amount'] = number_format((float)$refund->refund_amount, 2, '.', '');
+        $refundData['refund_time'] = date('Y-m-d H:i');
+        $refundData['refund_reason'] = '退款审核已通过，正在安排打款';
+
         StationNotificationService::send((int)$refund->user_id,
                 Notification::TYPE_ORDER,
                 '退款审核已通过',
@@ -1330,7 +1377,12 @@ class OrderNotificationService
                 StationNotificationService::TARGET_ORDER_DETAIL,
                 (int)$refund->order_id,
                 0,
-                ['event' => 'notifyUserOnRefundApproved', 'instance' => json_encode([(int)$refund->order_id, $refundId])]);
+                [
+                    'event' => 'notifyUserOnRefundApproved',
+                    'instance' => json_encode([(int)$refund->order_id, $refundId]),
+                    'scene' => 'refund_update',
+                    'data' => $refundData,
+                ]);
     }
 
     /**
@@ -1350,7 +1402,12 @@ class OrderNotificationService
                 StationNotificationService::TARGET_ORDER_DETAIL,
                 (int)$refund->order_id,
                 0,
-                ['event' => 'notifyUserOnRefundProcessing', 'instance' => json_encode([(int)$refund->order_id, $refundId])]);
+                [
+                    'event' => 'notifyUserOnRefundProcessing',
+                    'instance' => json_encode([(int)$refund->order_id, $refundId]),
+                    'scene' => 'refund_update',
+                    'skip_mnp' => true,
+                ]);
     }
 
     /**
@@ -1364,6 +1421,11 @@ class OrderNotificationService
         }
 
         $remark = trim((string)($refund->audit_remark ?? ''));
+        $refundData = self::resolveOrderNotificationData((int)$refund->order_id, '退款申请未通过');
+        $refundData['refund_amount'] = number_format((float)$refund->refund_amount, 2, '.', '');
+        $refundData['refund_time'] = date('Y-m-d H:i');
+        $refundData['refund_reason'] = $remark !== '' ? $remark : '退款申请未通过审核';
+
         StationNotificationService::send((int)$refund->user_id,
                 Notification::TYPE_ORDER,
                 '退款申请未通过',
@@ -1375,7 +1437,12 @@ class OrderNotificationService
                 StationNotificationService::TARGET_ORDER_DETAIL,
                 (int)$refund->order_id,
                 0,
-                ['event' => 'notifyUserOnRefundRejected', 'instance' => json_encode([(int)$refund->order_id, $refundId])]);
+                [
+                    'event' => 'notifyUserOnRefundRejected',
+                    'instance' => json_encode([(int)$refund->order_id, $refundId]),
+                    'scene' => 'refund_update',
+                    'data' => $refundData,
+                ]);
 
     }
 
@@ -1396,6 +1463,10 @@ class OrderNotificationService
                 ->column('refund_msg');
         }
         $message = trim((string)implode('；', array_filter($failedMessages)));
+        $refundData = self::resolveOrderNotificationData((int)$refund->order_id, '退款处理失败');
+        $refundData['refund_amount'] = number_format((float)$refund->refund_amount, 2, '.', '');
+        $refundData['refund_time'] = date('Y-m-d H:i');
+        $refundData['refund_reason'] = $message !== '' ? $message : '退款打款失败，请联系客服';
 
         StationNotificationService::send((int)$refund->user_id,
                 Notification::TYPE_ORDER,
@@ -1408,7 +1479,12 @@ class OrderNotificationService
                 StationNotificationService::TARGET_ORDER_DETAIL,
                 (int)$refund->order_id,
                 0,
-                ['event' => 'notifyUserOnRefundFailed', 'instance' => json_encode([(int)$refund->order_id, $refundId])]);
+                [
+                    'event' => 'notifyUserOnRefundFailed',
+                    'instance' => json_encode([(int)$refund->order_id, $refundId]),
+                    'scene' => 'refund_update',
+                    'data' => $refundData,
+                ]);
 
     }
 
@@ -1422,11 +1498,17 @@ class OrderNotificationService
             return;
         }
 
+        $actualAmount = (float)($refund->actual_refund_amount ?: $refund->refund_amount);
         $content = sprintf(
             '退款单%s已完成，退款金额%.2f元。',
             (string)$refund->refund_sn,
-            (float)($refund->actual_refund_amount ?: $refund->refund_amount)
+            $actualAmount
         );
+        $refundData = self::resolveOrderNotificationData((int)$refund->order_id, '退款已完成');
+        $refundData['refund_amount'] = number_format($actualAmount, 2, '.', '');
+        $refundData['refund_time'] = date('Y-m-d H:i');
+        $refundData['refund_reason'] = '退款已原路退回，请查收';
+
         if ((int)$refund->user_id > 0) {
             StationNotificationService::send((int)$refund->user_id,
                 Notification::TYPE_ORDER,
@@ -1435,7 +1517,12 @@ class OrderNotificationService
                 StationNotificationService::TARGET_ORDER_DETAIL,
                 (int)$refund->order_id,
                 0,
-                ['event' => 'notifyUserAndStaffOnRefundCompleted', 'instance' => json_encode([(int)$refund->order_id, $refundId])]);
+                [
+                    'event' => 'notifyUserAndStaffOnRefundCompleted',
+                    'instance' => json_encode([(int)$refund->order_id, $refundId]),
+                    'scene' => 'refund_update',
+                    'data' => $refundData,
+                ]);
         }
 
 
@@ -1443,7 +1530,7 @@ class OrderNotificationService
             '订单退款已完成',
             $content,
             (string)$refund->refund_sn,
-            ['event' => 'notifyUserAndStaffOnRefundCompleted', 'instance' => json_encode([$refundId]), 'scene' => 'staff_refund']);
+            ['event' => 'notifyUserAndStaffOnRefundCompleted', 'instance' => json_encode([$refundId]), 'scene' => 'staff_refund', 'allow_cancelled' => true]);
     }
 
     /**
@@ -1463,7 +1550,7 @@ class OrderNotificationService
                 StationNotificationService::TARGET_TICKET_DETAIL,
                 $ticketId,
                 0,
-                ['event' => 'notifyUserOnTicketCreated', 'instance' => self::ticketInstance($ticketId, ['create'])]);
+                ['event' => 'notifyUserOnTicketCreated', 'instance' => self::ticketInstance($ticketId, ['create']), 'skip_mnp' => true]);
 
     }
 
@@ -1502,7 +1589,11 @@ class OrderNotificationService
                 StationNotificationService::TARGET_TICKET_DETAIL,
                 $ticketId,
                 0,
-                ['event' => 'notifyUserOnTicketAccepted', 'instance' => self::ticketInstance($ticketId, ['assign', 'auto_assign'])]);
+                [
+                    'event' => 'notifyUserOnTicketAccepted',
+                    'instance' => self::ticketInstance($ticketId, ['assign', 'auto_assign']),
+                    'data' => ['ticket_type' => '售后工单', 'ticket_status' => '已受理'],
+                ]);
 
     }
 
@@ -1538,7 +1629,11 @@ class OrderNotificationService
                 StationNotificationService::TARGET_TICKET_DETAIL,
                 $ticketId,
                 0,
-                ['event' => 'notifyUserOnTicketPendingConfirm', 'instance' => self::ticketInstance($ticketId, ['handle'])]);
+                [
+                    'event' => 'notifyUserOnTicketPendingConfirm',
+                    'instance' => self::ticketInstance($ticketId, ['handle']),
+                    'data' => ['ticket_type' => '售后工单', 'ticket_status' => '待您确认'],
+                ]);
 
     }
 
@@ -1564,7 +1659,11 @@ class OrderNotificationService
                 StationNotificationService::TARGET_TICKET_DETAIL,
                 $ticketId,
                 0,
-                ['event' => 'notifyUserOnTicketClosed', 'instance' => self::ticketInstance($ticketId, ['close'])]);
+                [
+                    'event' => 'notifyUserOnTicketClosed',
+                    'instance' => self::ticketInstance($ticketId, ['close']),
+                    'data' => ['ticket_type' => '售后工单', 'ticket_status' => '已关闭'],
+                ]);
 
     }
 
@@ -1585,7 +1684,11 @@ class OrderNotificationService
                 StationNotificationService::TARGET_TICKET_DETAIL,
                 $ticketId,
                 0,
-                ['event' => 'notifyUserOnTicketCompleted', 'instance' => self::ticketInstance($ticketId, ['confirm'])]);
+                [
+                    'event' => 'notifyUserOnTicketCompleted',
+                    'instance' => self::ticketInstance($ticketId, ['confirm']),
+                    'data' => ['ticket_type' => '售后工单', 'ticket_status' => '已完成'],
+                ]);
 
     }
 

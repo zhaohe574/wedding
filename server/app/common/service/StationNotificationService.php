@@ -34,10 +34,18 @@ class StationNotificationService
     public static function send(int $userId, int $notifyType, string $title, string $content,
         string $targetType = '', int $targetId = 0, int $senderId = 0, array $options = []): bool
     {
+        $res = self::sendWithStatus($userId, $notifyType, $title, $content, $targetType, $targetId, $senderId, $options);
+        return !empty($res['recorded']) || !empty($res['duplicate']);
+    }
+
+    /** 记录站内与业务通知事件，并返回 event_key 供调用方按需即时派发。 */
+    public static function sendWithStatus(int $userId, int $notifyType, string $title, string $content,
+        string $targetType = '', int $targetId = 0, int $senderId = 0, array $options = []): array
+    {
         $target = self::target($targetType);
         $event = $options['event'] ?? 'station_message';
         $instance = $options['instance'] ?? bin2hex(random_bytes(16));
-        return BusinessNotificationService::record([
+        return BusinessNotificationService::recordWithStatus([
             'event' => $event, 'instance' => (string)$instance, 'user_id' => $userId,
             'audience' => $options['audience'] ?? $target['audience'],
             'notify_type' => $notifyType, 'title' => $title, 'content' => $content,

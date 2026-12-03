@@ -168,6 +168,7 @@
             <!-- ============ 紧凑自助双联卡 ============ -->
             <view v-if="decorate.show_quick_bar === 1" class="quick-bar">
                 <view
+                    v-if="!isShareLocked"
                     hover-class="is-pressed"
                     class="quick-bar__cell quick-bar__cell--left"
                     aria-role="button"
@@ -424,6 +425,7 @@ import { report } from '@/platform/report'
 import { resolveErrorView } from '@/utils/resolveErrorView'
 import { buildShare, buildTimelineShare, enableShareMenu } from '@/utils/share'
 import { toast } from '@/composables/useToast'
+import { isShareLocked } from '@/utils/share-lock'
 
 const appStore = useAppStore()
 const userStore = useUserStore()
@@ -694,6 +696,7 @@ function goLogin() {
 }
 
 function goOrders() {
+    if (isShareLocked.value) return
     navigate({ path: '/pages/order/order' })
 }
 

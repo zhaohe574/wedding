@@ -23,7 +23,7 @@ class BusinessNotificationService
         if (isset($event['options'])) {
             $event['options'] = array_intersect_key(
                 $event['options'],
-                array_flip(['admin_ids', 'allow_cancelled', 'planned_send_time'])
+                array_flip(['admin_ids', 'allow_cancelled', 'planned_send_time', 'skip_mnp'])
             );
         }
         foreach (['event', 'instance', 'audience'] as $field) {
@@ -225,7 +225,10 @@ class BusinessNotificationService
         }
 
         // 与 dispatch() 行为对齐：用户侧事件同步触发小程序订阅消息（如已配置并启用）。
-        if (empty($summary['error']) && !empty($eventSnapshot['scene']) && ($eventSnapshot['audience'] ?? 'user') === 'user') {
+        if (empty($summary['error'])
+            && !empty($eventSnapshot['scene'])
+            && ($eventSnapshot['audience'] ?? 'user') === 'user'
+            && empty($eventSnapshot['options']['skip_mnp'])) {
             try {
                 \app\common\service\WechatMnpNotificationService::sendScene(
                     $userId,
@@ -296,7 +299,7 @@ class BusinessNotificationService
                         if (empty($result['success']) && empty($result['log_id'])) throw new \RuntimeException($error);
 
                         // 同步触发小程序订阅消息（如已配置并启用）
-                        if (($event['audience'] ?? 'user') === 'user') {
+                        if (($event['audience'] ?? 'user') === 'user' && empty($event['options']['skip_mnp'])) {
                             try {
                                 WechatMnpNotificationService::sendScene(
                                     $userId,

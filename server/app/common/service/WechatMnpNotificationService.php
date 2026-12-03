@@ -31,6 +31,9 @@ class WechatMnpNotificationService
         if ($userId <= 0 || empty($scene)) {
             return ['success' => false, 'sent' => false, 'channel' => 'mnp', 'msg' => '参数缺失'];
         }
+        if (!empty($options['skip_mnp'])) {
+            return ['success' => true, 'sent' => false, 'channel' => 'mnp', 'msg' => '当前事件配置跳过小程序订阅消息', 'skipped' => true];
+        }
 
         // 1. 查询该场景的小程序订阅模板配置
         $template = MnpNotificationTemplate::findEnabled($scene);
@@ -57,8 +60,9 @@ class WechatMnpNotificationService
             ];
         }
 
-        // 3. 构建并清洗模板消息内容
-        $content = self::formatMnpContent($template, $data, $scene);
+        // 3. 补全真实业务实体数据并构建模板消息内容
+        $resolvedData = WechatNotificationService::resolveBusinessData($businessType, $scene, $businessId, $data);
+        $content = self::formatMnpContent($template, $resolvedData, $scene);
         if (empty($content)) {
             self::recordLog($userId, $openid, $scene, $businessType, $businessId, $template->template_id, [], 'EMPTY_CONTENT', '模板数据映射后为空', 2);
             return [
@@ -69,16 +73,21 @@ class WechatMnpNotificationService
             ];
         }
 
-        // 4. 幂等控制（同一用户同一业务当天内不重复发送相同订阅通知）
+        // 4. 幂等控制：优先按业务事件 event_key 去重，避免同一订单同日不同节点（如下单/接单/支付）互相误杀
         $forceDispatch = !empty($options['force_dispatch']);
-        $dedupeKey = hash('sha256', implode(':', [
-            'mnp',
-            $userId,
-            $scene,
-            $businessType,
-            $businessId,
-            $forceDispatch ? microtime(true) : date('Ymd'),
-        ]));
+        $eventKey = trim((string)($data['event_key'] ?? ''));
+        if (!$forceDispatch && $eventKey !== '') {
+            $dedupeKey = hash('sha256', $eventKey . ':mnp:' . $userId);
+        } else {
+            $dedupeKey = hash('sha256', implode(':', [
+                'mnp',
+                $userId,
+                $scene,
+                $businessType,
+                $businessId,
+                $forceDispatch ? microtime(true) : date('Ymd'),
+            ]));
+        }
 
         if (!$forceDispatch) {
             $existing = MnpNotificationLog::where('dedupe_key', $dedupeKey)
@@ -265,8 +274,12 @@ class WechatMnpNotificationService
                 return number_format($num, 2, '.', '');
             case 'phrase':
             case 'const':
-                // 短语枚举：限制 5 个汉字以内
-                return mb_substr($text, 0, 5, 'UTF-8');
+                // 短语枚举：微信要求仅允许 5 个以内纯汉字（不得含标点/数字/英文）
+                $hanOnly = preg_replace('/[^\x{4e00}-\x{9fa5}]+/u', '', $text) ?: '';
+                if ($hanOnly === '') {
+                    $hanOnly = '处理中';
+                }
+                return mb_substr($hanOnly, 0, 5, 'UTF-8');
             case 'name':
                 // 姓名：限制 10 个字以内
                 return mb_substr($text, 0, 10, 'UTF-8');
@@ -289,6 +302,15 @@ class WechatMnpNotificationService
             'package_name' => ['title', 'goods_name', 'item_name', 'ticket_name'],
             'ticket_name' => ['package_name', 'title'],
             'total_amount' => ['amount', 'pay_amount', 'price'],
+            'refund_amount' => ['total_amount', 'pay_amount', 'amount'],
+            'refund_time' => ['update_time', 'service_date', 'order_time'],
+            'refund_reason' => ['remark_text', 'content', 'title'],
+            'ticket_type' => ['title', 'package_name'],
+            'ticket_status' => ['status_text', 'title'],
+            'activity_title' => ['title', 'ticket_name', 'package_name'],
+            'activity_time' => ['service_date', 'order_time', 'create_time'],
+            'activity_location' => ['hotel_name', 'service_address', 'address'],
+            'hotel_name' => ['service_address', 'address', 'activity_location'],
             'title' => ['package_name', 'ticket_name', 'name', 'activity_name'],
             'remark_text' => ['remark', 'content', 'status_text', 'note'],
             'status_text' => ['remark_text', 'status_desc', 'result_text'],

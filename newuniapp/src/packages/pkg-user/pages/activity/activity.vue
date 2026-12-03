@@ -315,6 +315,7 @@ import {
 import type { ActivityGroupCountsVO, ActivityRegistrationVO } from '@/api/types/activity'
 import { normalizePage } from '@/request'
 import { requestPayment, sleep } from '@/platform/pay'
+import { preloadSubscribeTemplates, requestSubscribe } from '@/platform/subscribe'
 import { navigate } from '@/utils/link'
 import { toast } from '@/composables/useToast'
 import { resolveErrorView } from '@/utils/resolveErrorView'
@@ -647,6 +648,7 @@ async function onPay(item: ActivityRegistrationVO) {
     if (payingId.value > 0) return
     payingId.value = item.id
     try {
+        await requestSubscribe(['activity_update'])
         await getActivityPayWay({ registration_id: item.id })
         // 服务号提醒：支付方式校验已通过，只在创建预支付单前弹一次；
         // 暂停时直接退出，payingId 由 finally 释放
@@ -703,6 +705,7 @@ function goFeed() {
 }
 
 onLoad((options?: Record<string, any>) => {
+    preloadSubscribeTemplates(['activity_update']).catch(() => undefined)
     const targetId = Number(options?.id || 0)
     if (targetId > 0) {
         pendingTargetDetailId = targetId

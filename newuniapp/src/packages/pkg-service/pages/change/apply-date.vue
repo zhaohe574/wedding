@@ -92,6 +92,7 @@ import { reactive, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { applyDateChange, checkCanChange } from '@/api/change'
 import { getOrderDetail } from '@/api/order'
+import { preloadSubscribeTemplates, requestSubscribe } from '@/platform/subscribe'
 import { remindBeforeOaAction } from '@/utils/oa-reminder'
 import { haptic } from '@/utils/haptics'
 
@@ -167,6 +168,7 @@ async function handleSubmit() {
     submitting.value = true
     haptic('medium', 'apply-date-submit')
     try {
+        await requestSubscribe(['order_update'])
         // 服务号提醒：表单校验已通过，只在提交前弹一次；
         // 暂停时直接退出，submitting 由 finally 释放
         if (!(await remindBeforeOaAction())) return
@@ -186,6 +188,7 @@ async function handleSubmit() {
 }
 
 onLoad((options: any) => {
+    preloadSubscribeTemplates(['order_update']).catch(() => undefined)
     orderId.value = Number(options?.order_id || 0)
     if (!orderId.value) {
         toast.info('参数缺失')

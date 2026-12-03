@@ -11,13 +11,17 @@
 import { getMnpSubscribeTemplates } from '@/api/user'
 
 export type SubscribeScene =
-    | 'questionnaire_update' // 问卷更新提醒
+    | 'order_update' // 订单进度/确认/变更/取消
+    | 'schedule_remind' // 档期临近/候补释放提醒
+    | 'refund_update' // 退款进度/到账通知
+    | 'ticket_update' // 售后工单状态通知
     | 'activity_update' // 活动通知
-    | 'order_confirm' // 订单确认
-    | 'order_pay' // 支付成功
-    | 'service_remind' // 服务提醒
-    | 'aftersale_reply' // 售后回复
-    | 'questionnaire' // 问卷待填
+    | 'questionnaire_update' // 备婚计划/问卷提醒
+    | 'order_confirm' // 订单确认（兼容别名）
+    | 'order_pay' // 支付成功（兼容别名）
+    | 'service_remind' // 服务提醒（兼容别名）
+    | 'aftersale_reply' // 售后回复（兼容别名）
+    | 'questionnaire' // 问卷待填（兼容别名）
 
 let templateCache: Record<string, string> | null = null
 
