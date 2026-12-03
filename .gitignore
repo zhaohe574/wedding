@@ -28,6 +28,7 @@ uniapp/.npm-cache/
 .env
 .env.*
 !.env.example
+!.env.*.example
 !*.example.env
 server/.env
 admin/.env
@@ -44,7 +45,6 @@ pc/.env
 .bytro
 /.omx/
 /.sisyphus/
-.omx/
 
 /release/
 
