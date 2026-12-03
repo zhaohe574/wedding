@@ -1055,6 +1055,76 @@ export const HOME_HERO_HEIGHT_MIN = 600
 export const HOME_HERO_HEIGHT_MAX = 1400
 export const HOME_HERO_HEIGHT_DEFAULT = 1054
 
+/** 首屏主标题字号（rpx，750 设计宽基准），默认 52 与设计稿 --fs-52 一致 */
+export const HOME_HERO_TITLE_FONT_SIZE_MIN = 32
+export const HOME_HERO_TITLE_FONT_SIZE_MAX = 80
+export const HOME_HERO_TITLE_FONT_SIZE_DEFAULT = 52
+
+/** 首屏主按钮尺寸档位：等比缩放高度、内边距、字号、箭头图标与间距 */
+export type HomeHeroPrimarySize = 'sm' | 'md' | 'lg'
+export const HOME_HERO_PRIMARY_SIZE_DEFAULT: HomeHeroPrimarySize = 'md'
+export const HOME_HERO_PRIMARY_SIZES: ReadonlyArray<{
+    value: HomeHeroPrimarySize
+    label: string
+}> = [
+    { value: 'sm', label: '小' },
+    { value: 'md', label: '标准' },
+    { value: 'lg', label: '大' }
+]
+
+export interface HomeHeroPrimarySizeSpec {
+    /** 按钮高度（rpx） */
+    height: number
+    /** 左侧内边距（rpx） */
+    paddingLeft: number
+    /** 右侧内边距（rpx，图标侧略窄保持视觉重心居中） */
+    paddingRight: number
+    /** 文案字号（rpx） */
+    fontSize: number
+    /** 右侧箭头图标尺寸（rpx） */
+    iconSize: number
+    /** 文案与箭头间距（rpx） */
+    gap: number
+}
+
+export const HOME_HERO_PRIMARY_SIZE_SPECS: Record<HomeHeroPrimarySize, HomeHeroPrimarySizeSpec> = {
+    sm: { height: 72, paddingLeft: 34, paddingRight: 24, fontSize: 26, iconSize: 24, gap: 10 },
+    md: { height: 88, paddingLeft: 46, paddingRight: 34, fontSize: 28, iconSize: 28, gap: 12 },
+    lg: { height: 104, paddingLeft: 56, paddingRight: 42, fontSize: 32, iconSize: 32, gap: 14 }
+}
+
+export function normalizeHomeHeroTitleFontSize(value: unknown): number {
+    return clampInt(
+        value,
+        HOME_HERO_TITLE_FONT_SIZE_MIN,
+        HOME_HERO_TITLE_FONT_SIZE_MAX,
+        HOME_HERO_TITLE_FONT_SIZE_DEFAULT
+    )
+}
+
+export function normalizeHomeHeroPrimarySize(value: unknown): HomeHeroPrimarySize {
+    return value === 'sm' || value === 'lg' ? value : HOME_HERO_PRIMARY_SIZE_DEFAULT
+}
+
+export function resolveHomeHeroPrimarySpec(size: unknown): HomeHeroPrimarySizeSpec {
+    return HOME_HERO_PRIMARY_SIZE_SPECS[normalizeHomeHeroPrimarySize(size)]
+}
+
+/** 首屏主按钮宽度模式：auto 按文案自适应 / full 铺满横屏 */
+export type HomeHeroPrimaryWidth = 'auto' | 'full'
+export const HOME_HERO_PRIMARY_WIDTH_DEFAULT: HomeHeroPrimaryWidth = 'auto'
+export const HOME_HERO_PRIMARY_WIDTHS: ReadonlyArray<{
+    value: HomeHeroPrimaryWidth
+    label: string
+}> = [
+    { value: 'auto', label: '自适应' },
+    { value: 'full', label: '铺满横屏' }
+]
+
+export function normalizeHomeHeroPrimaryWidth(value: unknown): HomeHeroPrimaryWidth {
+    return value === 'full' ? 'full' : HOME_HERO_PRIMARY_WIDTH_DEFAULT
+}
+
 /**
  * 首屏主图的数据项。
  *
@@ -1069,10 +1139,13 @@ export interface HomeHeroItem {
     slogan_color: string
     title: string
     title_show: '0' | '1'
+    title_font_size: number
     subtitle: string
     subtitle_show: '0' | '1'
     primary_text: string
     primary_show: '0' | '1'
+    primary_size: HomeHeroPrimarySize
+    primary_width: HomeHeroPrimaryWidth
     primary_link: DecorateLink
     secondary_text: string
     secondary_show: '0' | '1'
@@ -1099,10 +1172,13 @@ export const HOME_HERO_DEFAULTS: HomeHeroContent = {
             slogan_color: '',
             title: '',
             title_show: '1',
+            title_font_size: HOME_HERO_TITLE_FONT_SIZE_DEFAULT,
             subtitle: '',
             subtitle_show: '1',
             primary_text: '',
             primary_show: '1',
+            primary_size: HOME_HERO_PRIMARY_SIZE_DEFAULT,
+            primary_width: HOME_HERO_PRIMARY_WIDTH_DEFAULT,
             primary_link: { path: '' },
             secondary_text: '',
             secondary_show: '1',
@@ -1126,10 +1202,13 @@ function normalizeHomeHeroItem(raw: unknown): HomeHeroItem {
         slogan_color: toText(source.slogan_color),
         title: toText(source.title),
         title_show: heroShowFlag(source.title_show),
+        title_font_size: normalizeHomeHeroTitleFontSize(source.title_font_size),
         subtitle: toText(source.subtitle),
         subtitle_show: heroShowFlag(source.subtitle_show),
         primary_text: toText(source.primary_text),
         primary_show: heroShowFlag(source.primary_show),
+        primary_size: normalizeHomeHeroPrimarySize(source.primary_size),
+        primary_width: normalizeHomeHeroPrimaryWidth(source.primary_width),
         primary_link: normalizeLink(source.primary_link),
         secondary_text: toText(source.secondary_text),
         secondary_show: heroShowFlag(source.secondary_show),
@@ -1326,11 +1405,17 @@ export interface HomeHeroStyle {
     /** 空串 = 用设计稿默认色，不写死具体色值 */
     title_color: string
     subtitle_color: string
+    title_font_size: number
+    primary_size: HomeHeroPrimarySize
+    primary_width: HomeHeroPrimaryWidth
 }
 
 export const HOME_HERO_STYLE_DEFAULTS: HomeHeroStyle = {
     title_color: '',
-    subtitle_color: ''
+    subtitle_color: '',
+    title_font_size: HOME_HERO_TITLE_FONT_SIZE_DEFAULT,
+    primary_size: HOME_HERO_PRIMARY_SIZE_DEFAULT,
+    primary_width: HOME_HERO_PRIMARY_WIDTH_DEFAULT
 }
 
 export interface HomeHeroText {
@@ -1391,7 +1476,10 @@ export function resolveHomeHeroText(
         showSecondary: heroFlag(raw.secondary_show) && !!secondaryText,
         style: {
             title_color: heroText(raw.title_color),
-            subtitle_color: heroText(raw.subtitle_color)
+            subtitle_color: heroText(raw.subtitle_color),
+            title_font_size: normalizeHomeHeroTitleFontSize(raw.title_font_size),
+            primary_size: normalizeHomeHeroPrimarySize(raw.primary_size),
+            primary_width: normalizeHomeHeroPrimaryWidth(raw.primary_width)
         }
     }
 }

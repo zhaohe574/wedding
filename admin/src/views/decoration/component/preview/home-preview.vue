@@ -34,12 +34,22 @@
                     <div
                         v-if="heroText.showPrimary || heroText.showSecondary"
                         class="hero__cta"
+                        :class="{ 'hero__cta--full': heroText.showPrimary && heroPrimaryFull }"
                     >
-                        <div v-if="heroText.showPrimary" class="hero__primary">
+                        <div
+                            v-if="heroText.showPrimary"
+                            class="hero__primary"
+                            :class="{ 'hero__primary--full': heroPrimaryFull }"
+                            :style="heroPrimaryStyle"
+                        >
                             <span>{{ heroText.primaryText }}</span>
-                            <el-icon :size="12"><ArrowRight /></el-icon>
+                            <el-icon :size="heroPrimaryIconSize"><ArrowRight /></el-icon>
                         </div>
-                        <div v-if="heroText.showSecondary" class="hero__ghost">
+                        <div
+                            v-if="heroText.showSecondary"
+                            class="hero__ghost"
+                            :class="{ 'hero__ghost--centered': heroText.showPrimary && heroPrimaryFull }"
+                        >
                             {{ heroText.secondaryText }}
                         </div>
                     </div>
@@ -285,6 +295,7 @@ import {
     normalizeHomeMediaShowcaseContent,
     normalizeHomeServiceCategoryItem,
     resolveHomeHeroHeight,
+    resolveHomeHeroPrimarySpec,
     resolveHomeHeroText
 } from '@shared/contracts/decorate'
 import { computed, ref, watch } from 'vue'
@@ -349,10 +360,14 @@ const heroText = computed(() =>
         brandSlogan: props.brand?.slogan
     })
 )
-/** 样式只开放颜色；字号与版式由设计稿固定 */
-const heroTitleStyle = computed(() =>
-    heroText.value.style.title_color ? { color: heroText.value.style.title_color } : undefined
-)
+/** 主标题：字号来自装修 title_font_size，颜色非空时一并覆盖 */
+const heroTitleStyle = computed(() => {
+    const style: Record<string, string> = {
+        fontSize: `calc(${heroText.value.style.title_font_size} * var(--pv-rpx, 0.5px))`
+    }
+    if (heroText.value.style.title_color) style.color = heroText.value.style.title_color
+    return style
+})
 const heroSubtitleStyle = computed(() =>
     heroText.value.style.subtitle_color ? { color: heroText.value.style.subtitle_color } : undefined
 )
@@ -360,6 +375,24 @@ const sloganStyle = computed(() => {
     const color = String(bannerItem.value?.slogan_color || '').trim()
     return color ? { color } : undefined
 })
+
+/** 主按钮：三档几何与真机同源（resolveHomeHeroPrimarySpec），经 --pv-rpx 换算 */
+const heroPrimarySpec = computed(() =>
+    resolveHomeHeroPrimarySpec(heroText.value.style.primary_size)
+)
+const heroPrimaryFull = computed(() => heroText.value.style.primary_width === 'full')
+const heroPrimaryStyle = computed(() => {
+    const spec = heroPrimarySpec.value
+    return {
+        height: `calc(${spec.height} * var(--pv-rpx, 0.5px))`,
+        padding: heroPrimaryFull.value
+            ? `0 calc(${spec.paddingRight} * var(--pv-rpx, 0.5px))`
+            : `0 calc(${spec.paddingRight} * var(--pv-rpx, 0.5px)) 0 calc(${spec.paddingLeft} * var(--pv-rpx, 0.5px))`,
+        gap: `calc(${spec.gap} * var(--pv-rpx, 0.5px))`,
+        fontSize: `calc(${spec.fontSize} * var(--pv-rpx, 0.5px))`
+    }
+})
+const heroPrimaryIconSize = computed(() => Math.round(heroPrimarySpec.value.iconSize * 0.5))
 
 /**
  * 首屏高度（rpx）：与真机共用 resolveHomeHeroHeight，
@@ -645,11 +678,17 @@ const popupEnabled = computed(() => Number(contentOf('home-popup-ad')?.enabled) 
         align-items: center;
         gap: rpx(34);
         margin-top: rpx(50);
+
+        &--full {
+            flex-direction: column;
+            align-items: stretch;
+            gap: rpx(20);
+        }
     }
 
     &__primary {
-        height: rpx(85);
-        padding: 0 rpx(46);
+        height: rpx(88);
+        padding: 0 rpx(34) 0 rpx(46);
         display: inline-flex;
         align-items: center;
         gap: rpx(12);
@@ -659,6 +698,13 @@ const popupEnabled = computed(() => Number(contentOf('home-popup-ad')?.enabled) 
         font-size: $fs-md;
         font-weight: 600;
         letter-spacing: 0.04em;
+
+        &--full {
+            display: flex;
+            width: 100%;
+            box-sizing: border-box;
+            justify-content: center;
+        }
     }
 
     &__ghost {
@@ -670,6 +716,11 @@ const popupEnabled = computed(() => Number(contentOf('home-popup-ad')?.enabled) 
         letter-spacing: 0.06em;
         color: $on-dark;
         border-bottom: 1px solid $on-dark-2;
+
+        &--centered {
+            align-self: center;
+            height: rpx(64);
+        }
     }
 }
 

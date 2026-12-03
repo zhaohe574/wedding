@@ -104,6 +104,39 @@
                     />
                 </div>
             </el-form-item>
+            <el-form-item label="主标题字号">
+                <div class="w-full">
+                    <div class="mb-2 flex flex-wrap items-center gap-2">
+                        <el-button
+                            v-for="preset in HERO_TITLE_FONT_SIZE_PRESETS"
+                            :key="preset.value"
+                            size="small"
+                            :type="heroTitleFontSize === preset.value ? 'primary' : ''"
+                            @click="heroTitleFontSize = preset.value"
+                        >
+                            {{ preset.label }}
+                        </el-button>
+                    </div>
+                    <div class="flex items-center gap-3 w-full">
+                        <el-slider
+                            v-model="heroTitleFontSize"
+                            :min="HOME_HERO_TITLE_FONT_SIZE_MIN"
+                            :max="HOME_HERO_TITLE_FONT_SIZE_MAX"
+                            :step="2"
+                            class="flex-1"
+                        />
+                        <el-input-number
+                            v-model="heroTitleFontSize"
+                            :min="HOME_HERO_TITLE_FONT_SIZE_MIN"
+                            :max="HOME_HERO_TITLE_FONT_SIZE_MAX"
+                            :step="2"
+                            controls-position="right"
+                            class="!w-32"
+                        />
+                        <span class="text-xs text-tx-secondary">rpx</span>
+                    </div>
+                </div>
+            </el-form-item>
             <el-form-item label="服务范围">
                 <div class="flex items-center gap-3 w-full">
                     <el-switch
@@ -135,6 +168,28 @@
                         placeholder="留空用「查询档期」"
                     />
                 </div>
+            </el-form-item>
+            <el-form-item label="主按钮大小">
+                <el-radio-group v-model="heroPrimarySize">
+                    <el-radio-button
+                        v-for="opt in HOME_HERO_PRIMARY_SIZES"
+                        :key="opt.value"
+                        :value="opt.value"
+                    >
+                        {{ opt.label }}
+                    </el-radio-button>
+                </el-radio-group>
+            </el-form-item>
+            <el-form-item label="主按钮宽度">
+                <el-radio-group v-model="heroPrimaryWidth">
+                    <el-radio-button
+                        v-for="opt in HOME_HERO_PRIMARY_WIDTHS"
+                        :key="opt.value"
+                        :value="opt.value"
+                    >
+                        {{ opt.label }}
+                    </el-radio-button>
+                </el-radio-group>
             </el-form-item>
             <el-form-item v-if="type == 'mobile'" label="主按钮跳转">
                 <link-picker
@@ -200,7 +255,16 @@ import {
     clampInt,
     HOME_HERO_HEIGHT_DEFAULT,
     HOME_HERO_HEIGHT_MAX,
-    HOME_HERO_HEIGHT_MIN
+    HOME_HERO_HEIGHT_MIN,
+    HOME_HERO_PRIMARY_SIZES,
+    HOME_HERO_PRIMARY_WIDTHS,
+    HOME_HERO_TITLE_FONT_SIZE_MAX,
+    HOME_HERO_TITLE_FONT_SIZE_MIN,
+    normalizeHomeHeroPrimarySize,
+    normalizeHomeHeroPrimaryWidth,
+    normalizeHomeHeroTitleFontSize,
+    type HomeHeroPrimarySize,
+    type HomeHeroPrimaryWidth
 } from '@shared/contracts/decorate'
 import type options from './options'
 
@@ -258,6 +322,44 @@ const heroHeight = computed<number>({
             HOME_HERO_HEIGHT_MAX,
             HOME_HERO_HEIGHT_DEFAULT
         )
+    }
+})
+
+/** 主标题字号快捷档位：当前值命中时高亮 */
+const HERO_TITLE_FONT_SIZE_PRESETS = [
+    { label: '小 44', value: 44 },
+    { label: '标准 52', value: 52 },
+    { label: '大 60', value: 60 },
+    { label: '超大 68', value: 68 }
+]
+
+/**
+ * 主标题字号（rpx）：读写 data[0].title_font_size。
+ * getter/setter 都过 normalizeHomeHeroTitleFontSize 归一化，清空输入框时回落默认值。
+ */
+const heroTitleFontSize = computed<number>({
+    get: () => normalizeHomeHeroTitleFontSize(bannerItem.value?.title_font_size),
+    set: (value) => {
+        if (!bannerItem.value) return
+        bannerItem.value.title_font_size = normalizeHomeHeroTitleFontSize(value)
+    }
+})
+
+/** 主按钮大小档位：读写 data[0].primary_size，非法值回落 md */
+const heroPrimarySize = computed<HomeHeroPrimarySize>({
+    get: () => normalizeHomeHeroPrimarySize(bannerItem.value?.primary_size),
+    set: (value) => {
+        if (!bannerItem.value) return
+        bannerItem.value.primary_size = normalizeHomeHeroPrimarySize(value)
+    }
+})
+
+/** 主按钮宽度模式：读写 data[0].primary_width，非法值回落 auto */
+const heroPrimaryWidth = computed<HomeHeroPrimaryWidth>({
+    get: () => normalizeHomeHeroPrimaryWidth(bannerItem.value?.primary_width),
+    set: (value) => {
+        if (!bannerItem.value) return
+        bannerItem.value.primary_width = normalizeHomeHeroPrimaryWidth(value)
     }
 })
 </script>

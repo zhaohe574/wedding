@@ -48,7 +48,7 @@
                         v-for="(line, i) in heroText.titleLines"
                         :key="i"
                         class="hero__title-line"
-                        :style="heroTitleColor ? { color: heroTitleColor } : undefined"
+                        :style="heroTitleStyle"
                         >{{ line }}</text
                     >
                 </view>
@@ -62,6 +62,7 @@
                 <view
                     v-if="heroText.showPrimary || heroText.showSecondary"
                     class="hero__cta"
+                    :class="{ 'hero__cta--full': heroText.showPrimary && heroPrimaryFull }"
                 >
                     <!-- 主行动：文案与跳转目标均可装修，未配置跳转时默认进档期查询 -->
                     <template v-if="heroText.showPrimary">
@@ -70,38 +71,41 @@
                             v-if="isWechatContactLink(heroPrimaryLink)"
                             open-type="contact"
                             class="hero__primary hero__primary--btn press-spring btn--icon-r"
-                            :class="{ 'is-pressing': heroPressing, 'is-rebound': heroRebound }"
+                            :class="{ 'is-pressing': heroPressing, 'is-rebound': heroRebound, 'hero__primary--full': heroPrimaryFull }"
+                            :style="heroPrimaryStyle"
                             @touchstart="onHeroPressStart"
                             @touchend="onHeroPressEnd"
                             @touchcancel="onHeroPressCancel"
                         >
-                            <text class="hero__primary-text">{{ heroText.primaryText }}</text>
-                            <tn-icon name="right" :size="28" />
+                            <text class="hero__primary-text" :style="heroPrimaryTextStyle">{{ heroText.primaryText }}</text>
+                            <tn-icon name="right" :size="heroPrimarySpec.iconSize" />
                         </button>
                         <view
                             v-else
                             class="hero__primary press-spring btn--icon-r"
-                            :class="{ 'is-pressing': heroPressing, 'is-rebound': heroRebound }"
+                            :class="{ 'is-pressing': heroPressing, 'is-rebound': heroRebound, 'hero__primary--full': heroPrimaryFull }"
+                            :style="heroPrimaryStyle"
                             @touchstart="onHeroPressStart"
                             @touchend="onHeroPressEnd"
                             @touchcancel="onHeroPressCancel"
                             @tap="onHeroPrimary"
                         >
-                            <text class="hero__primary-text">{{ heroText.primaryText }}</text>
-                            <tn-icon name="right" :size="28" />
+                            <text class="hero__primary-text" :style="heroPrimaryTextStyle">{{ heroText.primaryText }}</text>
+                            <tn-icon name="right" :size="heroPrimarySpec.iconSize" />
                         </view>
                         <!-- #endif -->
                         <!-- #ifndef MP-WEIXIN -->
                         <view
                             class="hero__primary press-spring btn--icon-r"
-                            :class="{ 'is-pressing': heroPressing, 'is-rebound': heroRebound }"
+                            :class="{ 'is-pressing': heroPressing, 'is-rebound': heroRebound, 'hero__primary--full': heroPrimaryFull }"
+                            :style="heroPrimaryStyle"
                             @touchstart="onHeroPressStart"
                             @touchend="onHeroPressEnd"
                             @touchcancel="onHeroPressCancel"
                             @tap="onHeroPrimary"
                         >
-                            <text class="hero__primary-text">{{ heroText.primaryText }}</text>
-                            <tn-icon name="right" :size="28" />
+                            <text class="hero__primary-text" :style="heroPrimaryTextStyle">{{ heroText.primaryText }}</text>
+                            <tn-icon name="right" :size="heroPrimarySpec.iconSize" />
                         </view>
                         <!-- #endif -->
                     </template>
@@ -112,6 +116,7 @@
                             open-type="contact"
                             hover-class="is-pressed"
                             class="hero__ghost hero__ghost--btn"
+                            :class="{ 'hero__ghost--centered': heroText.showPrimary && heroPrimaryFull }"
                         >
                             {{ heroText.secondaryText }}
                         </button>
@@ -119,6 +124,7 @@
                             v-else
                             hover-class="is-pressed"
                             class="hero__ghost"
+                            :class="{ 'hero__ghost--centered': heroText.showPrimary && heroPrimaryFull }"
                             @tap="goAbout"
                             >{{ heroText.secondaryText }}</text
                         >
@@ -127,6 +133,7 @@
                         <text
                             hover-class="is-pressed"
                             class="hero__ghost"
+                            :class="{ 'hero__ghost--centered': heroText.showPrimary && heroPrimaryFull }"
                             @tap="goAbout"
                             >{{ heroText.secondaryText }}</text
                         >
@@ -483,6 +490,7 @@ import {
     parseDecoratePage,
     resolveHomeHeroHeight,
     resolveHomeHeroItem,
+    resolveHomeHeroPrimarySpec,
     resolveHomeHeroText,
     type DecorateLink,
     type HomeServiceCategorySize,
@@ -732,8 +740,35 @@ const heroText = computed(() =>
         brandSlogan: brand.value.slogan
     })
 )
-const heroTitleColor = computed(() => heroText.value.style.title_color)
+const heroTitleStyle = computed(() => {
+    const style: Record<string, string> = {
+        fontSize: `${heroText.value.style.title_font_size}rpx`
+    }
+    if (heroText.value.style.title_color) {
+        style.color = heroText.value.style.title_color
+    }
+    return style
+})
 const heroSubtitleColor = computed(() => heroText.value.style.subtitle_color)
+
+/** 主按钮三档几何与后台预览同源（resolveHomeHeroPrimarySpec），尺寸单位 rpx */
+const heroPrimarySpec = computed(() =>
+    resolveHomeHeroPrimarySpec(heroText.value.style.primary_size)
+)
+const heroPrimaryFull = computed(() => heroText.value.style.primary_width === 'full')
+const heroPrimaryStyle = computed(() => {
+    const spec = heroPrimarySpec.value
+    return {
+        height: `${spec.height}rpx`,
+        padding: heroPrimaryFull.value
+            ? `0 ${spec.paddingRight}rpx`
+            : `0 ${spec.paddingRight}rpx 0 ${spec.paddingLeft}rpx`,
+        gap: `${spec.gap}rpx`
+    }
+})
+const heroPrimaryTextStyle = computed(() => ({
+    fontSize: `${heroPrimarySpec.value.fontSize}rpx`
+}))
 
 const DEFAULT_HERO_PRIMARY_LINK: DecorateLink = {
     path: '/pages/query/query',
@@ -1365,6 +1400,12 @@ onShareTimeline(() => buildTimelineShare(getHomeShareOptions()))
         align-items: center;
         gap: 34rpx; /* 设计稿 18px */
         margin-top: 50rpx; /* 设计稿 26px */
+
+        &--full {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 20rpx;
+        }
     }
 
     &__primary {
@@ -1388,6 +1429,13 @@ onShareTimeline(() => buildTimelineShare(getHomeShareOptions()))
             &::after {
                 border: none;
             }
+        }
+
+        &--full {
+            display: flex;
+            width: 100%;
+            box-sizing: border-box;
+            justify-content: center;
         }
     }
 
@@ -1420,6 +1468,11 @@ onShareTimeline(() => buildTimelineShare(getHomeShareOptions()))
             &::after {
                 border: none;
             }
+        }
+
+        &--centered {
+            align-self: center;
+            height: 64rpx;
         }
     }
 }

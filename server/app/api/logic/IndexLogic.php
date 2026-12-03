@@ -230,6 +230,8 @@ class IndexLogic extends BaseLogic
             'staff_tag_review_enabled' => (int) ConfigService::get('feature_switch', 'staff_tag_review_enabled', 0),
             'mini_program_review_mode' => (int) ConfigService::get('feature_switch', 'mini_program_review_mode', 0),
             'admin_dashboard' => (int) ConfigService::get('feature_switch', 'admin_dashboard', 1),
+            'booking_butler_self_pick' => (int) ConfigService::get('feature_switch', 'booking_butler_self_pick', 1),
+            'booking_director_self_pick' => (int) ConfigService::get('feature_switch', 'booking_director_self_pick', 1),
         ];
         $appUpdate = [
             'version' => (string) ConfigService::get('app_update', 'version', config('project.version')),

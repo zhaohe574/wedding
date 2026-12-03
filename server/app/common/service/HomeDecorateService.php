@@ -88,6 +88,19 @@ class HomeDecorateService
     private const HERO_HEIGHT_MAX = 1400;
     private const HERO_HEIGHT_DEFAULT = 1054;
 
+    /** 首屏主标题字号（rpx），与 shared/contracts/decorate.ts 的 HOME_HERO_TITLE_FONT_SIZE_* 一一对应 */
+    private const HERO_TITLE_FONT_SIZE_MIN = 32;
+    private const HERO_TITLE_FONT_SIZE_MAX = 80;
+    private const HERO_TITLE_FONT_SIZE_DEFAULT = 52;
+
+    /** 首屏主按钮尺寸档位，与 HOME_HERO_PRIMARY_SIZE_* 一一对应 */
+    private const HERO_PRIMARY_SIZES = ['sm', 'md', 'lg'];
+    private const HERO_PRIMARY_SIZE_DEFAULT = 'md';
+
+    /** 首屏主按钮宽度模式，与 HOME_HERO_PRIMARY_WIDTH_* 一一对应 */
+    private const HERO_PRIMARY_WIDTHS = ['auto', 'full'];
+    private const HERO_PRIMARY_WIDTH_DEFAULT = 'auto';
+
     /**
      * @notes 构建某个组件的默认数据
      * @param string $widgetName
@@ -223,7 +236,7 @@ class HomeDecorateService
     }
 
     /**
-     * @notes 首屏主图数据项（只保留真机消费的 16 个字段）
+     * @notes 首屏主图数据项（只保留真机消费的 19 个字段）
      * @param array $item
      * @return array
      */
@@ -236,10 +249,13 @@ class HomeDecorateService
             'slogan_color' => self::normalizeHexColor((string)($item['slogan_color'] ?? '')),
             'title' => self::limitText((string)($item['title'] ?? ''), 60),
             'title_show' => self::flag01($item['title_show'] ?? '1'),
+            'title_font_size' => self::clampInt($item['title_font_size'] ?? null, self::HERO_TITLE_FONT_SIZE_MIN, self::HERO_TITLE_FONT_SIZE_MAX, self::HERO_TITLE_FONT_SIZE_DEFAULT),
             'subtitle' => self::limitText((string)($item['subtitle'] ?? ''), 40),
             'subtitle_show' => self::flag01($item['subtitle_show'] ?? '1'),
             'primary_text' => self::limitText((string)($item['primary_text'] ?? ''), 12),
             'primary_show' => self::flag01($item['primary_show'] ?? '1'),
+            'primary_size' => self::normalizeHeroPrimarySize($item['primary_size'] ?? null),
+            'primary_width' => self::normalizeHeroPrimaryWidth($item['primary_width'] ?? null),
             'primary_link' => self::normalizeLink($item['primary_link'] ?? []),
             'secondary_text' => self::limitText((string)($item['secondary_text'] ?? ''), 16),
             'secondary_show' => self::flag01($item['secondary_show'] ?? '1'),
@@ -267,6 +283,32 @@ class HomeDecorateService
             ],
             'styles' => [],
         ];
+    }
+
+    /**
+     * @notes 主按钮尺寸：仅 sm / lg 为小档与大档，其余（含旧数据缺失）回落 md
+     * @param mixed $value
+     * @return string
+     */
+    private static function normalizeHeroPrimarySize($value): string
+    {
+        $size = trim((string)($value ?? ''));
+        return in_array($size, self::HERO_PRIMARY_SIZES, true)
+            ? $size
+            : self::HERO_PRIMARY_SIZE_DEFAULT;
+    }
+
+    /**
+     * @notes 主按钮宽度模式：仅 full 为铺满横屏，其余（含旧数据缺失）回落 auto
+     * @param mixed $value
+     * @return string
+     */
+    private static function normalizeHeroPrimaryWidth($value): string
+    {
+        $width = trim((string)($value ?? ''));
+        return in_array($width, self::HERO_PRIMARY_WIDTHS, true)
+            ? $width
+            : self::HERO_PRIMARY_WIDTH_DEFAULT;
     }
 
     /* ------------------------------------------------------------------ *

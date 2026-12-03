@@ -9,7 +9,7 @@
  *   「吉日」与「服务流程」不在白名单内，走装修就必须新增 widget 或新增接口。
  */
 
-import type { ArticleCard } from '@shared/contracts'
+import type { ArticleCard, HomeHeroPrimarySize, HomeHeroPrimaryWidth } from '@shared/contracts'
 import type { BitFlag, DateString, Money, ServerSeconds } from './common'
 import type { StaffCardVO } from './catalog'
 
@@ -33,10 +33,13 @@ export interface HomeBannerVO {
     slogan_color?: string
     title?: string
     title_show?: '0' | '1'
+    title_font_size?: number
     subtitle?: string
     subtitle_show?: '0' | '1'
     primary_text?: string
     primary_show?: '0' | '1'
+    primary_size?: HomeHeroPrimarySize
+    primary_width?: HomeHeroPrimaryWidth
     secondary_text?: string
     secondary_show?: '0' | '1'
     title_color?: string
