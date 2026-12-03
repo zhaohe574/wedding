@@ -1,108 +1,130 @@
 <template>
     <view class="panel">
-        <view class="stephead">
-            <text class="stephead__title">是否需要{{ role.role_label }}？</text>
-            <text class="stephead__hint">不同人员价格不同，可进详情对比后再选</text>
-        </view>
+        <template v-if="included">
+            <view class="stephead">
+                <text class="stephead__title">{{ role.role_label }}</text>
+            </view>
 
-        <view class="rolechoice">
-            <view
-                class="rolechoice__card"
-                :class="{ 'is-on': !needed }"
-                hover-class="is-pressed"
-                aria-role="radio"
-                :aria-checked="!needed"
-                @tap="onSetNeeded(false)"
-            >
-                <text class="rolechoice__title">不需要</text>
-                <text class="rolechoice__desc">不增加该项服务</text>
-                <view class="rolechoice__tick" aria-hidden="true">
+            <view class="included-card">
+                <text class="included-card__title">套餐已包含</text>
+                <view class="included-card__tick" aria-hidden="true">
                     <tn-icon name="check" :size="18" />
                 </view>
             </view>
-            <view
-                class="rolechoice__card"
-                :class="{
-                    'is-on': needed,
-                    'is-disabled': role.schedule_available === false
-                }"
-                hover-class="is-pressed"
-                aria-role="radio"
-                :aria-checked="needed"
-                @tap="onSetNeeded(true)"
-            >
-                <text class="rolechoice__title">需要</text>
-                <text class="rolechoice__desc">{{ priceText }}</text>
-                <view class="rolechoice__tick" aria-hidden="true">
-                    <tn-icon name="check" :size="18" />
-                </view>
-            </view>
-        </view>
+        </template>
 
-        <!-- 人员列表：横向滑动，卡片可直接选中，「详情」进人员主页对比价格与资料 -->
-        <view v-if="needed" class="roster">
-            <view class="roster__head">
-                <text class="roster__title">选择{{ role.role_label }}</text>
-                <text v-if="candidates.length" class="roster__count">
-                    {{ candidates.length }} 位可选
-                </text>
-            </view>
-
-            <scroll-view v-if="candidates.length" scroll-x class="opts" :show-scrollbar="false">
-                <view class="opts__track">
-                    <view
-                        v-for="c in candidates"
-                        :key="c.staff_id || c.id"
-                        class="pcard"
-                        :class="{ 'is-on': isPicked(c) }"
-                        hover-class="is-pressed"
-                        aria-role="radio"
-                        :aria-checked="isPicked(c)"
-                        @tap="onPick(c)"
-                    >
-                        <view class="pcard__top">
-                            <image
-                                v-if="c.avatar"
-                                class="pcard__avatar"
-                                :src="imageUrl(c.avatar)"
-                                mode="aspectFill"
-                            />
-                            <view v-else class="pcard__avatar pcard__avatar--blank">
-                                <text class="pcard__avatar-text">{{
-                                    String(c.name || '').slice(0, 1)
-                                }}</text>
-                            </view>
-                            <view class="pcard__body">
-                                <text class="pcard__name ellipsis">{{ c.name }}</text>
-                                <text v-if="candidateMeta(c)" class="pcard__meta ellipsis">
-                                    {{ candidateMeta(c) }}
-                                </text>
-                            </view>
-                            <view class="pcard__tick" aria-hidden="true">
-                                <tn-icon name="check" :size="18" />
-                            </view>
-                        </view>
-                        <view class="pcard__foot">
-                            <price size="sm" :content="c.price" />
-                            <text class="pcard__detail" @tap.stop="onOpenDetail(c)">详情</text>
-                        </view>
-                    </view>
-                </view>
-            </scroll-view>
-
-            <view v-else-if="loading" class="inline-note">
-                <text class="inline-note__text">正在加载可安排人员…</text>
-            </view>
-            <view v-else class="inline-note">
-                <text class="inline-note__text"
-                    >当前日期暂无可安排人员，可换个日期或选择「不需要」</text
+        <template v-else>
+            <view class="stephead">
+                <text class="stephead__title">是否需要{{ role.role_label }}？</text>
+                <text v-if="selfPickEnabled" class="stephead__hint"
+                    >不同人员价格不同，可进详情对比后再选</text
                 >
             </view>
-        </view>
 
-        <view class="bkline">
-            <text class="bkline__sum">{{ footText }}</text>
-        </view>
+            <view class="rolechoice">
+                <view
+                    class="rolechoice__card"
+                    :class="{ 'is-on': !needed }"
+                    hover-class="is-pressed"
+                    aria-role="radio"
+                    :aria-checked="!needed"
+                    @tap="onSetNeeded(false)"
+                >
+                    <text class="rolechoice__title">不需要</text>
+                    <text class="rolechoice__desc">不增加该项服务</text>
+                    <view class="rolechoice__tick" aria-hidden="true">
+                        <tn-icon v-if="!needed" name="check" :size="18" />
+                    </view>
+                </view>
+                <view
+                    class="rolechoice__card"
+                    :class="{
+                        'is-on': needed,
+                        'is-disabled': role.schedule_available === false
+                    }"
+                    hover-class="is-pressed"
+                    aria-role="radio"
+                    :aria-checked="needed"
+                    @tap="onSetNeeded(true)"
+                >
+                    <text class="rolechoice__title">需要</text>
+                    <text v-if="priceText" class="rolechoice__desc">{{ priceText }}</text>
+                    <view class="rolechoice__tick" aria-hidden="true">
+                        <tn-icon v-if="needed" name="check" :size="18" />
+                    </view>
+                </view>
+            </view>
+
+            <!-- 人员列表：横向滑动，卡片可直接选中，「详情」进人员主页对比价格与资料 -->
+            <view v-if="selfPickEnabled && needed" class="roster">
+                <view class="roster__head">
+                    <text class="roster__title">选择{{ role.role_label }}</text>
+                    <text v-if="candidates.length" class="roster__count">
+                        {{ candidates.length }} 位可选
+                    </text>
+                </view>
+
+                <scroll-view
+                    v-if="candidates.length"
+                    scroll-x
+                    class="opts"
+                    :show-scrollbar="false"
+                >
+                    <view class="opts__track">
+                        <view
+                            v-for="c in candidates"
+                            :key="c.staff_id || c.id"
+                            class="pcard"
+                            :class="{ 'is-on': isPicked(c) }"
+                            hover-class="is-pressed"
+                            aria-role="radio"
+                            :aria-checked="isPicked(c)"
+                            @tap="onPick(c)"
+                        >
+                            <view class="pcard__top">
+                                <image
+                                    v-if="c.avatar"
+                                    class="pcard__avatar"
+                                    :src="imageUrl(c.avatar)"
+                                    mode="aspectFill"
+                                />
+                                <view v-else class="pcard__avatar pcard__avatar--blank">
+                                    <text class="pcard__avatar-text">{{
+                                        String(c.name || '').slice(0, 1)
+                                    }}</text>
+                                </view>
+                                <view class="pcard__body">
+                                    <text class="pcard__name ellipsis">{{ c.name }}</text>
+                                    <text v-if="candidateMeta(c)" class="pcard__meta ellipsis">
+                                        {{ candidateMeta(c) }}
+                                    </text>
+                                </view>
+                                <view class="pcard__tick" aria-hidden="true">
+                                    <tn-icon v-if="isPicked(c)" name="check" :size="18" />
+                                </view>
+                            </view>
+                            <view class="pcard__foot">
+                                <price size="sm" :content="c.price" />
+                                <text class="pcard__detail" @tap.stop="onOpenDetail(c)">详情</text>
+                            </view>
+                        </view>
+                    </view>
+                </scroll-view>
+
+                <view v-else-if="loading" class="inline-note">
+                    <text class="inline-note__text">正在加载可安排人员…</text>
+                </view>
+                <view v-else class="inline-note">
+                    <text class="inline-note__text"
+                        >当前日期暂无可安排人员，可换个日期或选择「不需要」</text
+                    >
+                </view>
+            </view>
+
+            <view v-if="footText" class="bkline">
+                <text class="bkline__sum">{{ footText }}</text>
+            </view>
+        </template>
     </view>
 </template>
 
@@ -117,6 +139,8 @@ const props = defineProps<{
     loading: boolean
     priceText: string
     footText: string
+    included: boolean
+    selfPickEnabled: boolean
     imageUrl: (url?: string) => string
 }>()
 
@@ -168,6 +192,38 @@ function onOpenDetail(candidate: any) {
     }
 }
 
+.included-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 24rpx;
+    border-radius: var(--r-md);
+    border: 1rpx solid var(--c-active-border);
+    background: var(--c-surface);
+    box-shadow: var(--shadow-card-hover);
+
+    &__title {
+        font-size: var(--fs-28);
+        font-weight: var(--fw-semibold);
+        color: var(--c-ink);
+        line-height: var(--lh-tight);
+    }
+
+    &__tick {
+        flex: none;
+        width: 36rpx;
+        height: 36rpx;
+        border-radius: var(--r-pill);
+        background: var(--c-active-bg);
+        border: 2rpx solid var(--c-active-border);
+        box-sizing: border-box;
+        color: var(--c-active-fg);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+}
+
 .rolechoice {
     display: flex;
     gap: 20rpx;
@@ -196,8 +252,9 @@ function onOpenDetail(candidate: any) {
         box-shadow: var(--shadow-card-hover);
 
         .rolechoice__tick {
-            opacity: 1;
-            transform: scale(1);
+            background: var(--c-active-bg);
+            border-color: var(--c-active-border);
+            color: var(--c-active-fg);
         }
     }
 }
@@ -222,19 +279,18 @@ function onOpenDetail(candidate: any) {
     position: absolute;
     right: 14rpx;
     top: 14rpx;
-    width: 32rpx;
-    height: 32rpx;
+    width: 36rpx;
+    height: 36rpx;
     border-radius: var(--r-pill);
-    background: var(--c-active-bg);
-    color: var(--c-active-fg);
-    border: 1rpx solid var(--c-active-border);
+    background: transparent;
+    border: 2rpx solid var(--c-control-border);
     box-sizing: border-box;
     display: flex;
     align-items: center;
     justify-content: center;
-    opacity: 0;
-    transform: scale(0.7);
-    transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+    transition:
+        background-color var(--dur-fast) var(--ease-out),
+        border-color var(--dur-fast) var(--ease-out);
 }
 
 .roster {
@@ -291,8 +347,9 @@ function onOpenDetail(candidate: any) {
         box-shadow: var(--shadow-card-hover);
 
         .pcard__tick {
-            opacity: 1;
-            transform: scale(1);
+            background: var(--c-active-bg);
+            border-color: var(--c-active-border);
+            color: var(--c-active-fg);
         }
     }
 
@@ -344,20 +401,18 @@ function onOpenDetail(candidate: any) {
 
     &__tick {
         flex: none;
-        width: 32rpx;
-        height: 32rpx;
+        width: 36rpx;
+        height: 36rpx;
         border-radius: var(--r-pill);
-        background: var(--c-active-bg);
-        color: var(--c-active-fg);
-        border: 1rpx solid var(--c-active-border);
+        background: transparent;
+        border: 2rpx solid var(--c-control-border);
         box-sizing: border-box;
         display: flex;
         align-items: center;
         justify-content: center;
-        opacity: 0;
-        transform: scale(0.7);
-        transition: opacity var(--dur-fast) var(--ease-out),
-            transform var(--dur-fast) var(--ease-out);
+        transition:
+            background-color var(--dur-fast) var(--ease-out),
+            border-color var(--dur-fast) var(--ease-out);
     }
 
     &__foot {

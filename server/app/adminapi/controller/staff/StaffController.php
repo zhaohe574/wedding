@@ -291,7 +291,7 @@ class StaffController extends BaseAdminController
         }
 
         $data = [];
-        foreach (['price', 'original_price', 'duration', 'sort', 'is_recommend'] as $field) {
+        foreach (['original_price', 'duration', 'sort', 'is_recommend', 'include_butler', 'include_director'] as $field) {
             if (array_key_exists($field, $params)) {
                 $data[$field] = $params[$field];
             }
@@ -1286,7 +1286,7 @@ class StaffController extends BaseAdminController
         }
 
         $data = [];
-        foreach (['price', 'original_price', 'duration', 'sort', 'is_recommend'] as $field) {
+        foreach (['original_price', 'duration', 'sort', 'is_recommend', 'include_butler', 'include_director'] as $field) {
             if (array_key_exists($field, $params)) {
                 $data[$field] = $params[$field];
             }
@@ -1728,14 +1728,13 @@ class StaffController extends BaseAdminController
      */
     protected function validatePackageFields(array $params): string
     {
-        if (!array_key_exists('price', $params) || $params['price'] === '' || $params['price'] === null) {
-            return '请输入套餐价格';
-        }
-        if (!is_numeric($params['price'])) {
-            return '套餐价格必须为数字';
-        }
-        if ((float)$params['price'] < 0) {
-            return '套餐价格不能小于0';
+        if (array_key_exists('price', $params) && $params['price'] !== '' && $params['price'] !== null) {
+            if (!is_numeric($params['price'])) {
+                return '套餐价格必须为数字';
+            }
+            if ((float)$params['price'] < 0) {
+                return '套餐价格不能小于0';
+            }
         }
 
         if (array_key_exists('original_price', $params) && $params['original_price'] !== '' && $params['original_price'] !== null) {
@@ -1762,6 +1761,18 @@ class StaffController extends BaseAdminController
             }
             if ((int)$params['sort'] < 0) {
                 return '排序不能小于0';
+            }
+        }
+
+        foreach (['include_butler' => '包含婚礼管家参数错误', 'include_director' => '包含婚礼督导参数错误'] as $field => $error) {
+            if (!array_key_exists($field, $params) || $params[$field] === '' || $params[$field] === null) {
+                continue;
+            }
+            $value = $params[$field];
+            $isValid = is_numeric($value)
+                && (in_array((string)$value, ['0', '1'], true) || in_array((int)$value, [0, 1], true));
+            if (!$isValid) {
+                return $error;
             }
         }
 

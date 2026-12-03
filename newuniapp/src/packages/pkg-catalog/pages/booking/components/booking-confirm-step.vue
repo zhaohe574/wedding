@@ -425,7 +425,10 @@ const emit = defineEmits<{
     (e: 'openDatePicker'): void
     (e: 'goOrderDetail'): void
     (e: 'relock'): void
-    (e: 'editStep', target: number | 'package' | 'addon'): void
+    (
+        e: 'editStep',
+        target: number | 'package' | 'addon' | `addon:${number}` | `role:${string}`
+    ): void
     (e: 'addUpsell'): void
     (e: 'openContact'): void
     (e: 'openAddress'): void

@@ -656,9 +656,11 @@ class StaffLogic extends BaseLogic
             }
 
             $updateData = [];
-            foreach (['price', 'original_price', 'name', 'description', 'image', 'sort', 'duration', 'is_show', 'is_recommend'] as $field) {
+            foreach (['original_price', 'name', 'description', 'image', 'sort', 'duration', 'is_show', 'is_recommend', 'include_butler', 'include_director'] as $field) {
                 if (array_key_exists($field, $data)) {
-                    $updateData[$field] = $data[$field];
+                    $updateData[$field] = in_array($field, ['include_butler', 'include_director'], true)
+                        ? (int)$data[$field]
+                        : $data[$field];
                 }
             }
             $needSyncRegionPrices = array_key_exists('region_prices', $data) && is_array($data['region_prices']);
@@ -999,7 +1001,7 @@ class StaffLogic extends BaseLogic
     {
         $packages = ServicePackage::where('staff_id', $staffId)
             ->whereNull('delete_time')
-            ->field('id, staff_id, category_id, name, price, original_price, description, image, duration, sort, is_show, is_recommend')
+            ->field('id, staff_id, category_id, name, price, original_price, description, image, duration, sort, is_show, is_recommend, include_butler, include_director')
             ->append(['category_name', 'staff_name'])
             ->order('sort', 'desc')
             ->order('id', 'desc')

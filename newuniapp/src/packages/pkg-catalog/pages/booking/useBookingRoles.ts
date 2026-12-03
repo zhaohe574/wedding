@@ -4,7 +4,12 @@ import { toast } from '@/composables/useToast'
 import cache from '@/utils/cache'
 import { navigate } from '@/utils/link'
 import { regionParams, type RegionContext } from '@/utils/region'
-import { shortMoney, type RolePickedPerson } from './booking-helpers'
+import {
+    shortMoney,
+    isRoleSelfPickEnabled,
+    pkgIncludeRole,
+    type RolePickedPerson
+} from './booking-helpers'
 
 /**
  * 预约流程里的关联角色选人（婚礼管家 / 婚礼督导）：
@@ -17,11 +22,21 @@ export function useBookingRoles(options: {
     date: Ref<string>
     region: Ref<RegionContext>
     roleConfigs: Ref<any[]>
-    step: Ref<number>
+    currentPackage: ComputedRef<any>
+    activeRoleKey: ComputedRef<string>
     isConfirm: ComputedRef<boolean>
     onInvalidateQuote: () => void
 }) {
-    const { staffId, date, region, roleConfigs, step, isConfirm, onInvalidateQuote } = options
+    const {
+        staffId,
+        date,
+        region,
+        roleConfigs,
+        currentPackage,
+        activeRoleKey,
+        isConfirm,
+        onInvalidateQuote
+    } = options
 
     const rolePicked = reactive<Record<string, RolePickedPerson>>({})
     const roleWanted = reactive<Record<string, boolean>>({})
@@ -34,13 +49,22 @@ export function useBookingRoles(options: {
     )
 
     const activeRole = computed(() => {
-        if (isConfirm.value) return null
-        const index = step.value - 3
-        return index >= 0 ? flowRoles.value[index] || null : null
+        if (isConfirm.value || !activeRoleKey.value) return null
+        return flowRoles.value.find((r) => r.role_key === activeRoleKey.value) || null
     })
 
     const activeRoleNeeded = computed(() =>
         activeRole.value ? !!roleWanted[activeRole.value.role_key] : false
+    )
+
+    /** 当前套餐已包含当前角色（无需额外付费选人） */
+    const activeRoleIncluded = computed(
+        () => !!activeRole.value && pkgIncludeRole(currentPackage.value, activeRole.value.role_key)
+    )
+
+    /** 当前角色是否允许客户自主挑选人员 */
+    const activeRoleSelfPick = computed(
+        () => !activeRole.value || isRoleSelfPickEnabled(activeRole.value)
     )
 
     const activeRolePicked = computed(() =>
@@ -58,6 +82,11 @@ export function useBookingRoles(options: {
     const activeRolePriceText = computed(() => {
         const role = activeRole.value
         if (!role) return ''
+        if (activeRoleIncluded.value) return '套餐已包含'
+        if (!activeRoleSelfPick.value) {
+            const price = Number(role.default_price || 0)
+            return price > 0 ? `¥${shortMoney(price)}` : ''
+        }
         if (activeRolePicked.value) {
             return `${activeRolePicked.value.name} · ¥${shortMoney(activeRolePicked.value.price)}`
         }
@@ -70,7 +99,12 @@ export function useBookingRoles(options: {
 
     const activeRoleFootText = computed(() => {
         const role = activeRole.value
-        if (!role) return ''
+        if (!role || activeRoleIncluded.value) return ''
+        if (!activeRoleSelfPick.value) {
+            return activeRoleNeeded.value && role.schedule_available === false
+                ? '当前日期暂无可安排人员，可换个日期'
+                : ''
+        }
         if (!activeRoleNeeded.value) return '未加入该项服务，不产生费用。'
         if (activeRoleLoading.value) return '正在加载可安排人员…'
         if (!activeRoleCandidates.value.length) return '当前日期暂无可安排人员，可换个日期。'
@@ -78,9 +112,19 @@ export function useBookingRoles(options: {
         return `已选 ${activeRolePicked.value.name} · ¥${shortMoney(activeRolePicked.value.price)}`
     })
 
-    const roleEstimateSum = computed(() =>
-        Object.values(rolePicked).reduce((acc, p) => acc + Number(p?.price || 0), 0)
-    )
+    const roleEstimateSum = computed(() => {
+        let sum = 0
+        for (const r of flowRoles.value) {
+            const key = r.role_key
+            if (pkgIncludeRole(currentPackage.value, key)) continue
+            if (isRoleSelfPickEnabled(r)) {
+                sum += Number(rolePicked[key]?.price || 0)
+            } else if (roleWanted[key]) {
+                sum += Number(r.default_price || 0)
+            }
+        }
+        return sum
+    })
 
     async function loadRoleCandidates(roleKey: string, force = false) {
         if (!roleKey) return
@@ -107,7 +151,7 @@ export function useBookingRoles(options: {
 
     function setActiveRoleNeeded(needed: boolean) {
         const role = activeRole.value
-        if (!role) return
+        if (!role || activeRoleIncluded.value) return
         const key = role.role_key
         if (!needed) {
             if (roleWanted[key] || rolePicked[key]) {
@@ -117,7 +161,16 @@ export function useBookingRoles(options: {
             }
             return
         }
+        const wasWanted = !!roleWanted[key]
         roleWanted[key] = true
+        if (!activeRoleSelfPick.value) {
+            delete rolePicked[key]
+            if (!wasWanted) onInvalidateQuote()
+            if (role.schedule_available === false) {
+                toast.info('当前日期暂无可安排人员，可换个日期')
+            }
+            return
+        }
         loadRoleCandidates(key)
         if (role.schedule_available === false) {
             toast.info(`${role.role_label}在当前日期暂无可安排人员，可换个日期`)
@@ -198,9 +251,27 @@ export function useBookingRoles(options: {
         }
     }
 
+    /** 换套餐后，把新套餐已包含角色的选人状态清掉（包含项不再单独收费选人） */
+    function pruneIncludedRoles() {
+        const keys = new Set([...Object.keys(roleWanted), ...Object.keys(rolePicked)])
+        for (const key of keys) {
+            if (!pkgIncludeRole(currentPackage.value, key)) continue
+            delete roleWanted[key]
+            delete rolePicked[key]
+        }
+    }
+
     watch(activeRole, (role) => {
-        if (role) loadRoleCandidates(role.role_key)
+        if (
+            role &&
+            !pkgIncludeRole(currentPackage.value, role.role_key) &&
+            isRoleSelfPickEnabled(role)
+        ) {
+            loadRoleCandidates(role.role_key)
+        }
     })
+
+    watch(currentPackage, pruneIncludedRoles)
 
     return {
         rolePicked,
@@ -208,6 +279,8 @@ export function useBookingRoles(options: {
         flowRoles,
         activeRole,
         activeRoleNeeded,
+        activeRoleIncluded,
+        activeRoleSelfPick,
         activeRolePicked,
         activeRoleCandidates,
         activeRoleLoading,
@@ -219,6 +292,7 @@ export function useBookingRoles(options: {
         openRolePersonDetail,
         consumePickedFromDetail,
         resetAllRoles,
-        pruneUnavailableRoles
+        pruneUnavailableRoles,
+        pruneIncludedRoles
     }
 }

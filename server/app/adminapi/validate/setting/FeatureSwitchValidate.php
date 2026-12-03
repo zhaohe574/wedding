@@ -41,6 +41,8 @@ class FeatureSwitchValidate extends BaseValidate
         'deposit_rounding_enabled' => 'in:0,1',
         'deposit_rounding_unit' => 'in:1,10,100',
         'offline_collection_enabled' => 'in:0,1',
+        'booking_butler_self_pick' => 'in:0,1',
+        'booking_director_self_pick' => 'in:0,1',
     ];
 
     protected $message = [
@@ -89,6 +91,8 @@ class FeatureSwitchValidate extends BaseValidate
         'deposit_rounding_unit.in' => '尾款凑整单位只能为个位、十位或百位',
         'offline_collection_enabled.require' => '请选择用户端线下收款开关',
         'offline_collection_enabled.in' => '用户端线下收款开关值错误',
+        'booking_butler_self_pick.in' => '自主挑选婚礼管家开关值错误',
+        'booking_director_self_pick.in' => '自主挑选婚礼督导开关值错误',
     ];
 
     public function sceneSetConfig(): FeatureSwitchValidate
@@ -115,6 +119,8 @@ class FeatureSwitchValidate extends BaseValidate
             'deposit_rounding_enabled',
             'deposit_rounding_unit',
             'offline_collection_enabled',
+            'booking_butler_self_pick',
+            'booking_director_self_pick',
         ]);
     }
 

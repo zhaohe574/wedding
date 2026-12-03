@@ -157,10 +157,33 @@ class OrderLogic extends BaseLogic
                 'needed' => (int)($params['director_needed'] ?? 0) === 1,
             ],
         ] as $roleKey => $selection) {
-            $explicit = $selection['staff_id'] > 0 && $selection['package_id'] > 0;
+            // 套餐已包含该角色时不再重复收费
+            $packageIncluded = $roleKey === BookingFlowService::ROLE_BUTLER
+                ? (int)($package->include_butler ?? 0) === 1
+                : (int)($package->include_director ?? 0) === 1;
+            if ($packageIncluded) {
+                continue;
+            }
 
-            // 用户只勾「需要」时人员由平台统一安排；显式带人选时仍走原有校验，兼容后台代下单
-            if (!$explicit) {
+            $explicit = $selection['staff_id'] > 0 && $selection['package_id'] > 0;
+            $selfPickEnabled = BookingFlowService::isRoleSelfPickEnabled($roleKey);
+
+            if (!$selfPickEnabled) {
+                // 关闭自主挑选：忽略显式人员参数，统一由平台安排
+                if (!$selection['needed'] && !$explicit) {
+                    continue;
+                }
+
+                $candidate = BookingFlowService::resolveAutoRoleCandidate(
+                    $staffId,
+                    $roleKey,
+                    $regionContext,
+                    $date,
+                    $userId
+                );
+                $assignMode = 'auto';
+            } elseif (!$explicit) {
+                // 用户只勾「需要」时人员由平台统一安排
                 if (!$selection['needed']) {
                     continue;
                 }
@@ -172,7 +195,9 @@ class OrderLogic extends BaseLogic
                     $date,
                     $userId
                 );
+                $assignMode = 'auto';
             } else {
+                // 显式带人选时仍走原有校验，兼容后台代下单
                 $candidate = BookingFlowService::resolveSelectedRoleCandidate(
                     $staffId,
                     $roleKey,
@@ -182,6 +207,7 @@ class OrderLogic extends BaseLogic
                     $date,
                     $userId
                 );
+                $assignMode = 'manual';
             }
 
             $selectedItems[] = [
@@ -196,6 +222,7 @@ class OrderLogic extends BaseLogic
                 'item_meta' => [
                     'role_key' => $roleKey,
                     'role_label' => (string)($candidate['role_label'] ?? BookingFlowService::getRoleLabel($roleKey)),
+                    'assign_mode' => $assignMode,
                 ],
                 'remark' => '',
                 'region_context' => $regionContext,

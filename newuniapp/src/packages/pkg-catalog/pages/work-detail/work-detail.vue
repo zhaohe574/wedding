@@ -229,6 +229,7 @@
                             @click="goStaff"
                         />
                         <base-button
+                            v-if="canBookWorkStaff"
                             text="预约档期"
                             variant="ink"
                             size="md"
@@ -253,6 +254,7 @@ import { navigate } from '@/utils/link'
 import { buildShare, buildTimelineShare, enableShareMenu } from '@/utils/share'
 import { useAppStore } from '@/stores/app'
 import { resolveErrorView } from '@/utils/resolveErrorView'
+import { isShareLocked, lockedStaffId, safeReturnToLockedStaff } from '@/utils/share-lock'
 
 const appStore = useAppStore()
 
@@ -305,6 +307,11 @@ const galleryImages = computed<string[]>(() => {
 const galleryActive = computed(() => !(mediaMode.value === 'video' && videoUrl.value))
 
 const staffInfo = computed<any>(() => work.value?.staff || work.value?.staff_info || null)
+
+/** 锁定态下只有锁定本人可发起预约（关联角色对比的作品不可独立预约） */
+const canBookWorkStaff = computed(
+    () => !isShareLocked.value || Number(staffInfo.value?.id || 0) === lockedStaffId.value
+)
 const staffAvatar = computed(() => resolveUrl(staffInfo.value?.avatar || ''))
 const avatarInitial = computed(() => String(staffInfo.value?.name || '·').slice(0, 1))
 const staffRating = computed(() => Number(staffInfo.value?.rating || 0))
@@ -353,6 +360,7 @@ function previewImages(idx: number) {
 function goBack() {
     const pages = getCurrentPages()
     if (pages.length > 1) uni.navigateBack()
+    else if (isShareLocked.value) safeReturnToLockedStaff()
     else uni.switchTab({ url: '/pages/index/index' })
 }
 
@@ -366,6 +374,7 @@ function goStaff() {
         uni.navigateBack()
         return
     }
+    if (isShareLocked.value && sid !== lockedStaffId.value) return
     navigate({
         path: '/packages/pkg-catalog/pages/staff-detail/staff-detail',
         query: { id: sid }
@@ -375,6 +384,7 @@ function goStaff() {
 function goBooking() {
     const sid = Number(staffInfo.value?.id || 0)
     if (!sid) return
+    if (isShareLocked.value && sid !== lockedStaffId.value) return
     navigate({
         path: '/packages/pkg-catalog/pages/booking/booking',
         query: { staff_id: sid }

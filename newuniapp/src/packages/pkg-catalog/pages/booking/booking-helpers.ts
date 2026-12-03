@@ -52,6 +52,52 @@ export function addonPrice(a: any) {
     return a?.price ?? 0
 }
 
+export function pkgImage(p: any): string {
+    return String(p?.image || p?.cover || p?.package?.image || p?.package?.cover || '').trim()
+}
+
+/** 套餐是否已包含某个关联角色（butler / director） */
+export function pkgIncludeRole(p: any, roleKey: string): boolean {
+    if (!p) return false
+    if (roleKey === 'butler') {
+        return Number(p?.include_butler ?? p?.package?.include_butler ?? 0) === 1
+    }
+    if (roleKey === 'director') {
+        return Number(p?.include_director ?? p?.package?.include_director ?? 0) === 1
+    }
+    return false
+}
+
+/** 套餐已包含角色的标签文案（套餐卡片展示用） */
+export function pkgIncludedRoleLabels(p: any): string[] {
+    const labels: string[] = []
+    if (pkgIncludeRole(p, 'butler')) labels.push('含婚礼管家')
+    if (pkgIncludeRole(p, 'director')) labels.push('含婚礼督导')
+    return labels
+}
+
+/** 角色是否允许客户自主挑选人员（self_pick_enabled 优先，auto_assign 兜底） */
+export function isRoleSelfPickEnabled(role: any): boolean {
+    if (!role) return true
+    if (role.self_pick_enabled !== undefined) return Boolean(role.self_pick_enabled)
+    if (role.auto_assign !== undefined) return !role.auto_assign
+    return true
+}
+
+export function addonImage(a: any): string {
+    return String(a?.image || a?.cover || a?.package?.image || '').trim()
+}
+
+export function addonDesc(a: any): string {
+    const text = a?.description ?? a?.desc ?? a?.package?.description
+    return text ? String(text) : ''
+}
+
+export function addonOriginalPrice(a: any): number {
+    const n = Number(a?.original_price ?? a?.package?.original_price ?? 0)
+    return Number.isFinite(n) ? n : 0
+}
+
 export function money(v: any) {
     return formatMoney(v as any, { thousand: true })
 }

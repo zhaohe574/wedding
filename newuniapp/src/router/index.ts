@@ -5,6 +5,7 @@ import { useUserStore } from '@/stores/user'
 import cache from '@/utils/cache'
 import { BACK_URL, BACK_URL_AT } from '@/enums/constantEnums'
 import { captureOaInvitation, OA_BINDING_PATH } from '@/utils/oa-invitation'
+import { getLockedStaffDetailUrl, isShareLocked, isUrlAllowedInShareLock } from '@/utils/share-lock'
 
 /**
  * 路由守卫。
@@ -25,7 +26,7 @@ const router = createRouter({
         {
             path: '*',
             redirect() {
-                return { path: '/pages/index/index' }
+                return { path: isShareLocked.value ? getLockedStaffDetailUrl() : '/pages/index/index' }
             }
         }
     ],
@@ -36,6 +37,11 @@ const router = createRouter({
 })
 
 router.beforeEach((to: any) => {
+    // 分享单人独占：锁定态下只放行该人员与履约链路，其余一律回到锁定详情页
+    if (isShareLocked.value && !isUrlAllowedInShareLock(String(to?.fullPath || to?.path || ''))) {
+        return getLockedStaffDetailUrl()
+    }
+
     const userStore = useUserStore()
 
     // 服务号邀请凭据：只要导航目标带 invitation 参数就先捕获/清理，与登录拦截无关

@@ -50,17 +50,19 @@
                         :model-value="form.name"
                         @update:model-value="(v: string) => (form.name = v)"
                     />
-                    <form-field label="销售价格" :required="true" :error="errors.price">
-                        <base-input
-                            type="digit"
-                            placeholder="元，如 2999"
-                            :model-value="form.price"
-                            @update:model-value="(v: string) => (form.price = v)"
+                    <form-field label="展示起价">
+                        <view
+                            class="derived-price"
+                            :class="{ 'is-empty': !regionPrices.length }"
                         >
-                            <template #suffix>
-                                <text class="unit">元</text>
-                            </template>
-                        </base-input>
+                            <text class="derived-price__value t-num">
+                                {{
+                                    regionPrices.length
+                                        ? `¥${formatMoneyNum(derivedPrice)}`
+                                        : '由地区定价自动生成'
+                                }}
+                            </text>
+                        </view>
                     </form-field>
                     <form-field label="市场原价" :error="errors.original_price">
                         <base-input
@@ -348,6 +350,48 @@
                             </view>
                         </view>
                     </form-field>
+
+                    <form-field label="包含婚礼管家">
+                        <view class="pills">
+                            <view
+                                class="pill"
+                                :class="{ 'is-on': form.include_butler === 1 }"
+                                hover-class="is-pressed"
+                                @tap="setIncludeButler(1)"
+                            >
+                                <text class="pill__text">包含</text>
+                            </view>
+                            <view
+                                class="pill"
+                                :class="{ 'is-on': form.include_butler === 0 }"
+                                hover-class="is-pressed"
+                                @tap="setIncludeButler(0)"
+                            >
+                                <text class="pill__text">不含</text>
+                            </view>
+                        </view>
+                    </form-field>
+
+                    <form-field label="包含婚礼督导">
+                        <view class="pills">
+                            <view
+                                class="pill"
+                                :class="{ 'is-on': form.include_director === 1 }"
+                                hover-class="is-pressed"
+                                @tap="setIncludeDirector(1)"
+                            >
+                                <text class="pill__text">包含</text>
+                            </view>
+                            <view
+                                class="pill"
+                                :class="{ 'is-on': form.include_director === 0 }"
+                                hover-class="is-pressed"
+                                @tap="setIncludeDirector(0)"
+                            >
+                                <text class="pill__text">不含</text>
+                            </view>
+                        </view>
+                    </form-field>
                 </base-card>
 
                 <view v-if="isEdit && canWrite" class="danger-zone">
@@ -388,7 +432,7 @@
                 :tree-error="treeError"
                 :existing-flat="regionPrices"
                 :editing-group="editingRegionGroup"
-                :base-price="basePriceNum"
+                :base-price="derivedPrice"
                 @retry-tree="loadRegionTree"
                 @save="onSaveRegionPrice"
                 @delete="onDeleteRegionPrice"
@@ -424,6 +468,7 @@ import { schemeColor } from '@/utils/scheme-color'
 import {
     buildGroupSubtitle,
     buildGroupTitle,
+    derivePackagePrice,
     formatMoneyNum,
     formatPriceDiff,
     getLevelShortLabel,
@@ -468,22 +513,20 @@ const regionLevelFilter = ref<0 | 1 | 2 | 3>(0)
 
 const form = reactive({
     name: '',
-    price: '',
     original_price: '',
     duration: '',
     sort: '0',
     description: '',
     is_show: 1 as 0 | 1,
     is_recommend: 0 as 0 | 1,
+    include_butler: 0 as 0 | 1,
+    include_director: 0 as 0 | 1,
     addon_ids: [] as number[]
 })
 const imageList = ref<string[]>([])
 const errors = reactive<Record<string, string>>({})
 
-const basePriceNum = computed(() => {
-    const n = Number(form.price)
-    return Number.isFinite(n) && n >= 0 ? n : 0
-})
+const derivedPrice = computed(() => derivePackagePrice(regionPrices.value))
 const regionGroups = computed(() => groupRegionPrices(regionPrices.value))
 const regionSummary = computed(() => summarizeRegionPrices(regionPrices.value))
 const filteredRegionGroups = computed(() => {
@@ -492,7 +535,8 @@ const filteredRegionGroups = computed(() => {
 })
 
 function groupDiffText(price: number): string {
-    return formatPriceDiff(price, basePriceNum.value)
+    if (regionGroups.value.length <= 1) return ''
+    return formatPriceDiff(price, derivedPrice.value)
 }
 
 async function loadRegionTree() {
@@ -597,6 +641,16 @@ function setRecommend(val: 0 | 1) {
     form.is_recommend = val
 }
 
+function setIncludeButler(v: 0 | 1) {
+    if (!canWrite.value || form.include_butler === v) return
+    form.include_butler = v
+}
+
+function setIncludeDirector(v: 0 | 1) {
+    if (!canWrite.value || form.include_director === v) return
+    form.include_director = v
+}
+
 function setRegionFilter(val: 0 | 1 | 2 | 3) {
     if (regionLevelFilter.value === val) return
     regionLevelFilter.value = val
@@ -641,11 +695,6 @@ function validate(): boolean {
         toast.warning(errors.name)
         return false
     }
-    if (form.price.trim() === '' || Number.isNaN(Number(form.price)) || Number(form.price) < 0) {
-        errors.price = '请填写有效的销售价格'
-        toast.warning(errors.price)
-        return false
-    }
     if (
         form.original_price.trim() !== '' &&
         (Number.isNaN(Number(form.original_price)) || Number(form.original_price) < 0)
@@ -676,7 +725,7 @@ async function submit() {
     try {
         const payload = {
             name: form.name.trim(),
-            price: Number(form.price),
+            price: derivedPrice.value,
             original_price: form.original_price.trim() ? Number(form.original_price) : 0,
             duration: form.duration.trim() ? parseInt(form.duration, 10) : 0,
             sort: form.sort.trim() ? Math.max(0, parseInt(form.sort, 10) || 0) : 0,
@@ -684,6 +733,8 @@ async function submit() {
             image: imageList.value[0] || '',
             is_show: form.is_show,
             is_recommend: form.is_recommend,
+            include_butler: form.include_butler,
+            include_director: form.include_director,
             addon_ids: form.addon_ids,
             region_prices: regionPrices.value
         }
@@ -755,8 +806,6 @@ async function init(forceGuard = false) {
 
         if (detail) {
             form.name = String(detail.name || '')
-            form.price =
-                detail.price !== undefined && detail.price !== null ? String(detail.price) : ''
             form.original_price =
                 Number(detail.original_price || 0) > 0 ? String(detail.original_price) : ''
             form.duration = Number(detail.duration || 0) > 0 ? String(detail.duration) : ''
@@ -764,6 +813,8 @@ async function init(forceGuard = false) {
             form.description = String(detail.description || '')
             form.is_show = Number(detail.is_show ?? 1) === 1 ? 1 : 0
             form.is_recommend = Number(detail.is_recommend ?? 0) === 1 ? 1 : 0
+            form.include_butler = Number(detail.include_butler ?? 0) === 1 ? 1 : 0
+            form.include_director = Number(detail.include_director ?? 0) === 1 ? 1 : 0
             form.addon_ids = Array.isArray(detail.addon_ids)
                 ? detail.addon_ids.map((v: any) => Number(v))
                 : []
@@ -1216,6 +1267,29 @@ onShow(() => {
         font-weight: var(--fw-semibold);
         color: var(--c-brand-text);
         font-variant-numeric: tabular-nums;
+    }
+}
+
+.derived-price {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-height: 88rpx;
+    padding: 0 var(--sp-3);
+    border: 1rpx solid var(--c-line);
+    border-radius: var(--r-sm);
+    background: var(--c-surface-2);
+
+    &__value {
+        font-size: var(--fs-md);
+        font-weight: var(--fw-semibold);
+        color: var(--c-ink);
+        font-variant-numeric: tabular-nums;
+    }
+
+    &.is-empty &__value {
+        font-weight: var(--fw-regular);
+        color: var(--c-ink-3);
     }
 }
 

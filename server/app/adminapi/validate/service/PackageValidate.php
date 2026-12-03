@@ -25,7 +25,7 @@ class PackageValidate extends BaseValidate
     protected $rule = [
         'id' => 'require|checkPackage',
         'name' => 'require|max:100',
-        'price' => 'require|float|egt:0',
+        'price' => 'float|egt:0',
         'original_price' => 'float|egt:0',
         'duration' => 'integer|egt:0',
         'image' => 'max:255',
@@ -33,6 +33,8 @@ class PackageValidate extends BaseValidate
         'sort' => 'integer|egt:0',
         'is_show' => 'in:0,1',
         'is_recommend' => 'in:0,1',
+        'include_butler' => 'in:0,1',
+        'include_director' => 'in:0,1',
         'staff_id' => 'require|integer|gt:0|checkStaff',
         'region_prices' => 'array',
         'addon_ids' => 'array',
@@ -59,6 +61,8 @@ class PackageValidate extends BaseValidate
         'sort.egt' => '排序必须大于等于0',
         'is_show.in' => '显示状态值错误',
         'is_recommend.in' => '推荐状态值错误',
+        'include_butler.in' => '包含婚礼管家参数错误',
+        'include_director.in' => '包含婚礼督导参数错误',
         'staff_id.require' => '请选择所属人员',
         'staff_id.integer' => '员工ID必须为整数',
         'staff_id.gt' => '请选择所属人员',
@@ -71,8 +75,8 @@ class PackageValidate extends BaseValidate
      * @var array
      */
     protected $scene = [
-        'add' => ['name', 'price', 'original_price', 'duration', 'image', 'description', 'sort', 'is_show', 'is_recommend', 'staff_id', 'region_prices', 'addon_ids'],
-        'edit' => ['id', 'name', 'price', 'original_price', 'duration', 'image', 'description', 'sort', 'is_show', 'is_recommend', 'staff_id', 'region_prices', 'addon_ids'],
+        'add' => ['name', 'price', 'original_price', 'duration', 'image', 'description', 'sort', 'is_show', 'is_recommend', 'include_butler', 'include_director', 'staff_id', 'region_prices', 'addon_ids'],
+        'edit' => ['id', 'name', 'price', 'original_price', 'duration', 'image', 'description', 'sort', 'is_show', 'is_recommend', 'include_butler', 'include_director', 'staff_id', 'region_prices', 'addon_ids'],
         'detail' => ['id'],
         'delete' => ['id'],
         'status' => ['id', 'is_show'],

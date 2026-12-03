@@ -395,6 +395,8 @@ export interface StaffPackageListItem {
     addon_ids?: number[]
     region_prices?: StaffPackageRegionPriceItem[]
     category_name?: string
+    include_butler?: 0 | 1
+    include_director?: 0 | 1
 }
 
 /** 附加项列表/详情行（后端 addonLists / addonDetail 返回），`package_ids` 为适用套餐 */
@@ -417,7 +419,7 @@ export interface StaffAddonListItem {
 export interface StaffPackageSaveParams {
     package_id?: number
     name: string
-    price: number
+    price?: number
     original_price?: number
     description?: string
     image?: string
@@ -427,6 +429,8 @@ export interface StaffPackageSaveParams {
     is_recommend?: 0 | 1
     addon_ids?: number[]
     region_prices?: StaffPackageRegionPriceItem[]
+    include_butler?: 0 | 1
+    include_director?: 0 | 1
 }
 
 /** 套餐详情（编辑回填用） @endpoint staff_center.packageDetail */

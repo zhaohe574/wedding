@@ -33,13 +33,6 @@ export function dateKeyOf(year: number, month: number, day: number) {
     return `${year}-${pad2(month)}-${pad2(day)}`
 }
 
-/** 直接进入详情页（无 date 参数）时的默认档期：第二天 */
-export function tomorrowKey() {
-    const d = new Date()
-    d.setDate(d.getDate() + 1)
-    return dateKeyOf(d.getFullYear(), d.getMonth() + 1, d.getDate())
-}
-
 /** 套餐主键：详情与预约页同口径，兼容 package_id / id 两种下发 */
 export function staffPackageId(p: any) {
     return Number(p?.package_id || p?.id || 0)
@@ -220,17 +213,22 @@ export function useStaffDetail(options: {
         return `${month}月${day}日 周${'日一二三四五六'[dt.getDay()]}`
     })
 
+    const dateReady = computed(() => /^\d{4}-\d{2}-\d{2}$/.test(date.value))
+    const regionCity = computed(
+        () => region.value.city_name || staff.value.city || staff.value.city_name || ''
+    )
+    const regionReady = computed(() => hasRegionContext(region.value))
+    const scheduleConditionReady = computed(() => dateReady.value && regionReady.value)
+
     const availabilityText = computed(() => {
+        if (!dateReady.value && !regionReady.value) return '选择日期与地区查看档期与报价'
+        if (!dateReady.value) return '请选择服务日期查看档期'
+        if (!regionReady.value) return '请选择服务地区查看报价'
         if (hasActiveOrder.value) return '已为你预约'
         if (scheduleAvailable.value) return '可约'
         const message = String(staff.value.schedule_message || '').trim()
         return message || '当日已满'
     })
-
-    const regionCity = computed(
-        () => region.value.city_name || staff.value.city || staff.value.city_name || ''
-    )
-    const regionReady = computed(() => hasRegionContext(region.value))
 
     const heroMeta = computed(() => {
         const list: Array<{ text: string; icon?: string }> = []
@@ -511,6 +509,10 @@ export function useStaffDetail(options: {
 
     async function refreshActiveOrder() {
         if (!firstLoadDone || !userStore.isLogin || !staffId.value || refreshingOrder) return
+        if (!dateReady.value) {
+            if (staff.value?.my_order) staff.value = { ...staff.value, my_order: null }
+            return
+        }
         refreshingOrder = true
         try {
             const res = await getStaffActiveOrder({
@@ -621,6 +623,8 @@ export function useStaffDetail(options: {
         eyebrow,
         dateLabel,
         availabilityText,
+        dateReady,
+        scheduleConditionReady,
         regionCity,
         regionReady,
         heroMeta,

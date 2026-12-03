@@ -457,6 +457,7 @@ import { useBadgeStore } from '@/stores/badge'
 import { uploadImage } from '@/api/app'
 import { prepay, getPayStatus } from '@/api/pay'
 import { requestPayment } from '@/platform/pay'
+import { preloadSubscribeTemplates, requestSubscribe } from '@/platform/subscribe'
 import { formatDate, formatMoney, parseDateValue } from '@shared/utils/format'
 import { navigate } from '@/utils/link'
 import { haptic } from '@/utils/haptics'
@@ -466,6 +467,7 @@ import { remindBeforeOaAction } from '@/utils/oa-reminder'
 import { toast } from '@/composables/useToast'
 import { chooseImages } from '@/composables/useChooseImage'
 import { FB } from '@/constants/feedback'
+import { isShareLocked, safeReturnToLockedStaff } from '@/utils/share-lock'
 
 const orderId = ref(0)
 const loading = ref(true)
@@ -1095,6 +1097,7 @@ function imageUrl(url?: string) {
 function goBack() {
     const pages = getCurrentPages()
     if (pages.length > 1) uni.navigateBack()
+    else if (isShareLocked.value) safeReturnToLockedStaff()
     else uni.switchTab({ url: '/pages/index/index' })
 }
 
@@ -1295,6 +1298,9 @@ async function handlePay() {
     if (paying.value) return
     paying.value = true
     try {
+        // 同步手势栈内请求档期临近 & 备婚问卷订阅授权（拒绝不阻断支付）
+        await requestSubscribe(['schedule_remind', 'questionnaire_update'])
+
         // 资金安全：重付前幂等回查，避免对已支付订单重复扣款
         try {
             const st: any = await getPayStatus({ from: 'order', order_id: orderId.value })
@@ -1369,6 +1375,7 @@ async function handleCancel() {
 }
 
 onLoad((options: any) => {
+    preloadSubscribeTemplates(['schedule_remind', 'questionnaire_update']).catch(() => undefined)
     orderId.value = Number(options?.id || options?.order_id || 0)
     if (!orderId.value) {
         rawError.value = new Error('missing-order-id')

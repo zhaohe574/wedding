@@ -272,7 +272,7 @@
                 </view>
             </view>
 
-            <view class="home-link" hover-class="is-pressed" @tap="goHome">
+            <view v-if="!isShareLocked" class="home-link" hover-class="is-pressed" @tap="goHome">
                 <text class="home-link__text">{{ FB.ACTION_HOME }}</text>
             </view>
         </template>
@@ -300,7 +300,7 @@
                             </view>
                         </template>
                         <template v-else>
-                            <view class="bbar-pair__sub">
+                            <view v-if="!isShareLocked" class="bbar-pair__sub">
                                 <base-button
                                     :text="FB.ACTION_HOME"
                                     variant="ghost"
@@ -382,6 +382,7 @@ import { FB, fbPollText } from '@/constants/feedback'
 import { toast } from '@/composables/useToast'
 import { report } from '@/platform/report'
 import { useBadgeStore } from '@/stores/badge'
+import { isShareLocked, safeReturnToLockedStaff } from '@/utils/share-lock'
 
 /** 轮询节奏：1/2/3/5/8/13 秒，总计约 32 秒；前密后疏，避免一上来就打满接口 */
 const POLL_INTERVALS = [1, 2, 3, 5, 8, 13]
@@ -663,6 +664,10 @@ const nextSteps = computed<StepView[]>(() => {
 
 function goOrder() {
     if (!orderId.value) {
+        if (isShareLocked.value) {
+            safeReturnToLockedStaff()
+            return
+        }
         uni.reLaunch({ url: '/pages/order/order' })
         return
     }
@@ -675,6 +680,10 @@ function goOrder() {
 }
 
 function goHome() {
+    if (isShareLocked.value) {
+        safeReturnToLockedStaff()
+        return
+    }
     uni.switchTab({ url: '/pages/index/index' })
 }
 

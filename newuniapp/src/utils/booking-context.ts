@@ -17,6 +17,13 @@ import { EMPTY_REGION, hasRegionContext, pickRegionContext, type RegionContext }
 
 const CACHE_KEY = 'booking_context'
 
+/**
+ * 缓存版本：v2 起只认用户主动选择。
+ * 旧版 staff-detail.vue 会把「明天」自动写进缓存，升级后必须整组作废，
+ * 否则任何入口都会带着一个用户从未选过的日期进预约。
+ */
+const CACHE_VERSION = 2
+
 export interface BookingContext {
     date: string
     region: RegionContext
@@ -28,7 +35,11 @@ function normalizeDate(value: unknown): string {
 }
 
 export function readBookingContext(): BookingContext {
-    const saved: any = cache.get(CACHE_KEY) || {}
+    const saved: any = cache.get(CACHE_KEY)
+    if (!saved || saved?.v !== CACHE_VERSION) {
+        cache.remove(CACHE_KEY)
+        return { date: '', region: { ...EMPTY_REGION } }
+    }
     const region: RegionContext = { ...EMPTY_REGION }
     for (const key of Object.keys(EMPTY_REGION) as Array<keyof RegionContext>) {
         region[key] = String(saved?.region?.[key] || '')
@@ -62,7 +73,7 @@ export function saveBookingContext(patch: { date?: string; region?: Partial<Regi
     const region = hasIncoming ? mergeRegion(incoming, current.region) : current.region
     const date = normalizeDate(patch.date) || current.date
     if (!date && !hasRegionContext(region)) return
-    cache.set(CACHE_KEY, { date, region })
+    cache.set(CACHE_KEY, { v: CACHE_VERSION, date, region })
 }
 
 /**
@@ -71,14 +82,25 @@ export function saveBookingContext(patch: { date?: string; region?: Partial<Regi
  * ⚠️ 只做「入口参数 + 上次选择」的合并，不再补系统默认值：
  * 默认日期/地区会让用户在不知情的情况下按一个没选过的城市结算，
  * 也会掩盖“没选日期导致金额 0”的问题。缺什么由预约页显式要求用户选择。
+ *
+ * ignoreEntryParams：分享锁定的服务人员详情页专用 —— 页面自身的 query 只带 id，
+ * 不能把它当成用户的日期/地区选择；此时只看缓存里的真实选择，也不回写缓存。
  */
 export async function resolveBookingContext(
-    options: Record<string, any> = {}
+    options: Record<string, any> = {},
+    config: { ignoreEntryParams?: boolean } = {}
 ): Promise<BookingContext> {
     const cached = readBookingContext()
-    const date = normalizeDate(options?.date) || cached.date
-    const region = mergeRegion(pickRegionContext(options), cached.region)
 
-    if (date || hasRegionContext(region)) saveBookingContext({ date, region })
+    if (config.ignoreEntryParams === true) {
+        return { date: cached.date, region: cached.region }
+    }
+
+    const entryDate = normalizeDate(options?.date)
+    const entryRegion = pickRegionContext(options)
+    const date = entryDate || cached.date
+    const region = mergeRegion(entryRegion, cached.region)
+
+    if (entryDate || hasRegionContext(entryRegion)) saveBookingContext({ date, region })
     return { date, region }
 }

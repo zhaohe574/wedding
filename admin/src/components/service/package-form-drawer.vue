@@ -76,20 +76,34 @@
                         </el-radio-group>
                     </el-form-item>
                 </div>
+
+                <div class="service-form__grid">
+                    <el-form-item label="包含婚礼管家">
+                        <el-radio-group v-model="form.include_butler">
+                            <el-radio-button :value="1">包含</el-radio-button>
+                            <el-radio-button :value="0">不含</el-radio-button>
+                        </el-radio-group>
+                    </el-form-item>
+                    <el-form-item label="包含婚礼督导">
+                        <el-radio-group v-model="form.include_director">
+                            <el-radio-button :value="1">包含</el-radio-button>
+                            <el-radio-button :value="0">不含</el-radio-button>
+                        </el-radio-group>
+                    </el-form-item>
+                </div>
             </section>
 
             <section class="service-form__section">
                 <div class="service-form__section-title">定价与地区覆盖</div>
 
                 <div class="service-form__grid">
-                    <el-form-item label="售价" prop="price">
-                        <el-input-number
-                            v-model="form.price"
-                            :min="0"
-                            :precision="2"
-                            controls-position="right"
-                            class="w-full"
-                        />
+                    <el-form-item label="展示起价">
+                        <div
+                            class="service-form__derived-price"
+                            :class="{ 'is-empty': !hasRegionPrices }"
+                        >
+                            {{ hasRegionPrices ? `¥${formatMoney(derivedPrice)}` : '由地区价自动生成' }}
+                        </div>
                     </el-form-item>
                     <el-form-item label="原价">
                         <el-input-number
@@ -100,7 +114,7 @@
                             class="w-full"
                         />
                         <div v-if="originalPriceInvalid" class="service-form__hint">
-                            原价低于当前售价，前台不展示划线原价
+                            原价低于当前展示起价，前台不展示划线原价
                         </div>
                     </el-form-item>
                 </div>
@@ -194,6 +208,7 @@ import { formatMoney } from '@shared/utils/format'
 import type { FormInstance } from 'element-plus'
 
 import { addonLists } from '@/api/serviceAddon'
+import { derivePackagePrice } from '@/utils/package-region-price'
 
 import PackageRegionPriceEditor from './package-region-price-editor.vue'
 
@@ -206,7 +221,8 @@ interface PackageFormState {
     sort: number
     is_show: number
     is_recommend: number
-    price: number
+    include_butler: number
+    include_director: number
     original_price: number
     region_prices: Record<string, any>[]
     addon_ids: number[]
@@ -254,7 +270,8 @@ const createEmptyForm = (): PackageFormState => ({
     sort: 0,
     is_show: 1,
     is_recommend: 0,
-    price: 0,
+    include_butler: 0,
+    include_director: 0,
     original_price: 0,
     region_prices: [],
     addon_ids: [],
@@ -267,14 +284,15 @@ const drawerTitle = computed(() => (form.id ? '编辑套餐' : '新增套餐'))
 
 const rules = {
     staff_id: [{ required: true, message: '请选择所属人员', trigger: 'change' }],
-    name: [{ required: true, message: '请输入套餐名称', trigger: 'blur' }],
-    price: [{ required: true, message: '请输入套餐价格', trigger: 'blur' }]
+    name: [{ required: true, message: '请输入套餐名称', trigger: 'blur' }]
 }
+
+const hasRegionPrices = computed(() => form.region_prices.length > 0)
+const derivedPrice = computed(() => derivePackagePrice(form.region_prices))
 
 const originalPriceInvalid = computed(() => {
     const original = Number(form.original_price)
-    const current = Number(form.price)
-    return original > 0 && original < current
+    return hasRegionPrices.value && original > 0 && original < derivedPrice.value
 })
 
 const adminAddonOptions = ref<any[]>([])
@@ -318,7 +336,8 @@ const normalizeForm = (data: Record<string, any> | null | undefined): PackageFor
     sort: Number(data?.sort ?? 0),
     is_show: Number(data?.is_show ?? 1),
     is_recommend: Number(data?.is_recommend ?? 0),
-    price: Number(data?.price ?? 0),
+    include_butler: Number(data?.include_butler ?? 0) === 1 ? 1 : 0,
+    include_director: Number(data?.include_director ?? 0) === 1 ? 1 : 0,
     original_price: Number(data?.original_price ?? 0),
     region_prices: Array.isArray(data?.region_prices) ? data.region_prices.map((item: any) => ({ ...item })) : [],
     addon_ids: Array.isArray(data?.addon_ids)
@@ -364,7 +383,9 @@ const handleSubmit = async () => {
         sort: Number(form.sort ?? 0),
         is_show: Number(form.is_show ?? 1),
         is_recommend: Number(form.is_recommend ?? 0),
-        price: Number(form.price ?? 0),
+        include_butler: Number(form.include_butler ?? 0) === 1 ? 1 : 0,
+        include_director: Number(form.include_director ?? 0) === 1 ? 1 : 0,
+        price: derivedPrice.value,
         original_price: Number(form.original_price ?? 0),
         region_prices: form.region_prices.map((item) => ({ ...item })),
         addon_ids: [...form.addon_ids],
@@ -444,6 +465,27 @@ const handleSubmit = async () => {
     font-size: 12px;
     line-height: 1.5;
     color: var(--el-color-warning);
+}
+
+.service-form__derived-price {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    height: 32px;
+    padding: 0 11px;
+    border: 1px solid var(--admin-color-border);
+    border-radius: var(--el-border-radius-base);
+    background: var(--admin-surface-soft);
+    font-size: 14px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--admin-color-title);
+
+    &.is-empty {
+        font-size: 13px;
+        font-weight: 400;
+        color: var(--admin-color-muted);
+    }
 }
 
 .service-form__block {

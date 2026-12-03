@@ -72,6 +72,9 @@
                         <price size="lg" :content="heroPrice" color="var(--c-brand-soft)" />
                         <text class="bhero__unit">{{ heroUnit }}</text>
                     </view>
+                    <view v-else-if="activeRoleIncluded" class="bhero__price">
+                        <text class="bhero__included">套餐已包含</text>
+                    </view>
                 </view>
             </view>
 
@@ -120,16 +123,33 @@
                                 </view>
                             </view>
                             <view class="optcard__tick" aria-hidden="true">
-                                <tn-icon name="check" :size="18" />
+                                <tn-icon
+                                    v-if="Number(packageId) === Number(pkgId(p))"
+                                    name="check"
+                                    :size="18"
+                                />
                             </view>
                         </view>
 
-                        <view v-if="pkgDuration(p) || pkgAddonCount(p)" class="optcard__tags">
+                        <view
+                            v-if="
+                                pkgDuration(p) ||
+                                pkgAddonCount(p) ||
+                                pkgIncludedRoleLabels(p).length
+                            "
+                            class="optcard__tags"
+                        >
                             <text v-if="pkgDuration(p)" class="optcard__tag">{{
                                 pkgDuration(p)
                             }}</text>
                             <text v-if="pkgAddonCount(p)" class="optcard__tag optcard__tag--addon"
                                 >含 {{ pkgAddonCount(p) }} 项可选加购</text
+                            >
+                            <text
+                                v-for="tag in pkgIncludedRoleLabels(p)"
+                                :key="tag"
+                                class="optcard__tag optcard__tag--addon"
+                                >{{ tag }}</text
                             >
                         </view>
 
@@ -165,74 +185,15 @@
                 </view>
             </view>
 
-            <!-- ============ 07 选择附加项（仅当前套餐有绑定附加项时才成为一步） ============ -->
-            <view v-else-if="currentStepKey === 'addon'" :key="currentStepKey" class="panel bstep">
-                <view class="stephead">
-                    <text class="stephead__title">选择附加项</text>
-                </view>
-
-                <view class="optlist">
-                    <view
-                        v-for="a in availableAddons"
-                        :key="addonId(a)"
-                        class="optcard optcard--addon"
-                        :class="{ 'is-on': selectedAddons.includes(addonId(a)) }"
-                        hover-class="is-pressed"
-                        aria-role="checkbox"
-                        :aria-checked="selectedAddons.includes(addonId(a))"
-                        @tap="toggleAddon(addonId(a))"
-                    >
-                        <image
-                            v-if="addonImage(a)"
-                            class="optcard__thumb"
-                            :src="imageUrl(addonImage(a))"
-                            mode="aspectFill"
-                        />
-                        <view class="optcard__body">
-                            <view class="optcard__top">
-                                <text class="optcard__name ellipsis">{{ a.name }}</text>
-                                <view class="optcard__tick" aria-hidden="true">
-                                    <tn-icon name="check" :size="18" />
-                                </view>
-                            </view>
-                            <text v-if="addonDesc(a)" class="optcard__desc ellipsis-2">{{
-                                addonDesc(a)
-                            }}</text>
-                            <view class="optcard__price">
-                                <price
-                                    size="sm"
-                                    :content="addonPrice(a)"
-                                    prefix="+¥"
-                                    :trim-zeros="true"
-                                />
-                                <price
-                                    v-if="addonOriginalPrice(a) > Number(addonPrice(a))"
-                                    size="sm"
-                                    :content="addonOriginalPrice(a)"
-                                    line-through
-                                    :trim-zeros="true"
-                                />
-                            </view>
-                        </view>
-                    </view>
-                </view>
-
-                <view class="bkline">
-                    <text class="bkline__sum">
-                        已选 <text class="bkline__strong">{{ selectedAddons.length }}</text> 项 ·
-                        <text class="bkline__strong">{{ addonSumText }}</text>
-                    </text>
-                    <view
-                        class="bkline__skip"
-                        hover-class="is-pressed"
-                        aria-role="button"
-                        @tap="skipAddons"
-                    >
-                        <text class="bkline__skip-text">暂不加购，跳过此步</text>
-                        <tn-icon name="right" :size="20" />
-                    </view>
-                </view>
-            </view>
+            <!-- ============ 07 选择附加项：每个附加项独立一步 ============ -->
+            <booking-addon-step
+                v-else-if="activeAddon"
+                :key="currentStepKey"
+                class="bstep"
+                :addon="activeAddon"
+                :selected="selectedAddons.includes(addonId(activeAddon))"
+                @toggle="toggleAddon(addonId(activeAddon))"
+            />
 
             <!-- ============ 可选服务：婚礼管家 / 婚礼督导 ============ -->
             <booking-role-step
@@ -246,6 +207,8 @@
                 :loading="activeRoleLoading"
                 :price-text="activeRolePriceText"
                 :foot-text="activeRoleFootText"
+                :included="activeRoleIncluded"
+                :self-pick-enabled="activeRoleSelfPick"
                 :image-url="imageUrl"
                 @set-needed="setActiveRoleNeeded"
                 @pick="pickRoleCandidate"
@@ -395,6 +358,7 @@ import { getNavBarHeight } from '@/platform/device'
 import { toast } from '@/composables/useToast'
 import { FB } from '@/constants/feedback'
 import { report } from '@/platform/report'
+import { preloadSubscribeTemplates } from '@/platform/subscribe'
 import { useAppStore } from '@/stores/app'
 import { useUserStore } from '@/stores/user'
 import { resolveBookingContext, saveBookingContext } from '@/utils/booking-context'
@@ -402,11 +366,22 @@ import { navigate } from '@/utils/link'
 import { EMPTY_REGION, hasRegionContext, regionParams, type RegionContext } from '@/utils/region'
 import { resolveErrorView } from '@/utils/resolveErrorView'
 import {
+    getLockedStaffDetailUrl,
+    isShareLocked,
+    lockedStaffId,
+    safeReturnToLockedStaff
+} from '@/utils/share-lock'
+import {
     addonId,
+    addonImage,
     addonPrice,
+    isRoleSelfPickEnabled,
     maskMobile,
     money,
     pkgId,
+    pkgImage,
+    pkgIncludeRole,
+    pkgIncludedRoleLabels,
     pkgName,
     pkgPrice,
     validateBookingField,
@@ -416,6 +391,7 @@ import {
     type BookingSheetMode,
     type BookingValidateField
 } from './booking-helpers'
+import BookingAddonStep from './components/booking-addon-step.vue'
 import BookingConfirmStep from './components/booking-confirm-step.vue'
 import BookingDateSheet from './components/booking-date-sheet.vue'
 import BookingEditSheet from './components/booking-edit-sheet.vue'
@@ -502,8 +478,8 @@ const {
  */
 const ROLE_STEP_KEYS = ['butler', 'director']
 
-type FlowStepKey = 'package' | 'addon' | 'confirm' | `role:${string}`
-type FlowStepItem = { key: FlowStepKey; label: string; roleKey?: string }
+type FlowStepKey = 'package' | `addon:${number}` | `role:${string}` | 'confirm'
+type FlowStepItem = { key: FlowStepKey; label: string; addonId?: number; roleKey?: string }
 
 const roleSlots = computed(() =>
     roleConfigs.value
@@ -535,7 +511,14 @@ const hasAddonStep = computed(() => availableAddons.value.length > 0)
 
 const flowSteps = computed<FlowStepItem[]>(() => {
     const items: FlowStepItem[] = [{ key: 'package', label: '套餐' }]
-    if (hasAddonStep.value) items.push({ key: 'addon', label: '附加项' })
+    for (const a of availableAddons.value) {
+        const id = addonId(a)
+        items.push({
+            key: `addon:${id}` as FlowStepKey,
+            label: String(a?.name || '附加项'),
+            addonId: id
+        })
+    }
     for (const slot of roleSlots.value) {
         items.push({ key: `role:${slot.key}` as FlowStepKey, label: slot.label, roleKey: slot.key })
     }
@@ -549,21 +532,28 @@ const isConfirm = computed(() => step.value === confirmStep.value)
 const currentStepItem = computed<FlowStepItem | null>(() => flowSteps.value[step.value - 1] || null)
 const currentStepKey = computed<FlowStepKey | ''>(() => currentStepItem.value?.key || '')
 
-/**
- * useBookingRoles 内部按 `step - 3` 推导当前角色（旧编号：套餐=1、附加项=2）。
- * 加购步可能被跳过，这里补回虚拟编号，保证角色步下标始终对得上。
- */
-const rolesStep = computed(() => step.value + (hasAddonStep.value ? 0 : 1))
+const activeAddon = computed(() => {
+    const id = currentStepItem.value?.addonId
+    if (id === undefined) return null
+    return availableAddons.value.find((a) => addonId(a) === Number(id)) || null
+})
+const activeAddonIndex = computed(() =>
+    activeAddon.value ? availableAddons.value.indexOf(activeAddon.value) : -1
+)
+const activeRoleKey = computed(() => currentStepItem.value?.roleKey || '')
 
-/** 加购步出现/消失时保持「语义步」不跳变：后续步骤整体右移/左移一位 */
-watch(hasAddonStep, (has) => {
-    if (step.value < 2) return
-    if (has) {
-        step.value = Math.min(step.value + 1, flowSteps.value.length)
-        return
+/** 语义步整体伸缩（换套餐增减附加项）时，跟随当前步骤的 key 保持不跳变 */
+watch(flowSteps, (next, prev) => {
+    if (step.value <= 1) return
+    const prevKey = prev?.[step.value - 1]?.key
+    if (prevKey) {
+        const index = next.findIndex((s) => s.key === prevKey)
+        if (index >= 0) {
+            step.value = index + 1
+            return
+        }
     }
-    // 停在已消失的加购步：原地前进；之后的步骤各左移一位
-    step.value = step.value === 2 ? Math.min(2, flowSteps.value.length) : step.value - 1
+    if (step.value > next.length) step.value = next.length
 })
 
 /** 角色配置变化等导致总步数收缩时，把越界的 step 收回最后一个合法步 */
@@ -579,6 +569,8 @@ const {
     flowRoles,
     activeRole,
     activeRoleNeeded,
+    activeRoleIncluded,
+    activeRoleSelfPick,
     activeRolePicked,
     activeRoleCandidates,
     activeRoleLoading,
@@ -590,13 +582,15 @@ const {
     openRolePersonDetail,
     consumePickedFromDetail,
     resetAllRoles,
-    pruneUnavailableRoles
+    pruneUnavailableRoles,
+    pruneIncludedRoles
 } = useBookingRoles({
     staffId,
     date,
     region,
     roleConfigs,
-    step: rolesStep,
+    currentPackage,
+    activeRoleKey,
     isConfirm,
     onInvalidateQuote: () => invalidateQuoteRef()
 })
@@ -614,11 +608,17 @@ function buildParams() {
     }
     if (date.value) params.date = date.value
     if (selectedAddons.value.length) params.addon_ids = [...selectedAddons.value]
-    for (const key of Object.keys(rolePicked)) {
-        const picked = rolePicked[key]
-        if (!picked?.staff_id || !picked?.package_id) continue
-        params[`${key}_staff_id`] = picked.staff_id
-        params[`${key}_package_id`] = picked.package_id
+    for (const r of flowRoles.value) {
+        const key = r.role_key
+        if (pkgIncludeRole(currentPackage.value, key)) continue
+        if (isRoleSelfPickEnabled(r)) {
+            const picked = rolePicked[key]
+            if (!picked?.staff_id || !picked?.package_id) continue
+            params[`${key}_staff_id`] = picked.staff_id
+            params[`${key}_package_id`] = picked.package_id
+        } else if (roleWanted[key]) {
+            params[`${key}_needed`] = 1
+        }
     }
     return params
 }
@@ -666,14 +666,18 @@ const nextButtonText = computed(() => {
     if (isConfirm.value) return '提交申请'
     const next = flowSteps.value[step.value]
     if (!next) return '下一步'
-    return next.key === 'confirm' ? '下一步 · 确认订单' : `下一步 · ${next.label}`
+    return next.key === 'confirm' ? '确认订单' : '下一步'
 })
 
 function imageUrl(url?: string) {
     if (!url) return ''
-    if (/^https?:/.test(url)) return url
-    const domain = (appStore.config && appStore.config.domain) || ''
-    return domain ? `${domain}${url}` : url
+    const raw = String(url).trim()
+    if (!raw) return ''
+    if (/^https?:\/\//i.test(raw)) return raw
+    if (raw.startsWith('//')) return `https:${raw}`
+    const domain = String((appStore.config && appStore.config.domain) || '').replace(/\/+$/, '')
+    if (!domain) return raw
+    return `${domain}/${raw.replace(/^\/+/, '')}`
 }
 
 /* ---- 套餐 / 附加项字段归一：顶层与 .package 两种来源都收 ---- */
@@ -706,20 +710,6 @@ function pkgOriginalPrice(p: any) {
     return Number.isFinite(n) ? n : 0
 }
 
-function addonImage(a: any) {
-    return String(a?.image || a?.cover || a?.package?.image || '')
-}
-
-function addonDesc(a: any) {
-    const text = a?.description ?? a?.desc ?? a?.package?.description
-    return text ? String(text) : ''
-}
-
-function addonOriginalPrice(a: any) {
-    const n = Number(a?.original_price ?? a?.package?.original_price ?? 0)
-    return Number.isFinite(n) ? n : 0
-}
-
 const currentPackageName = computed(() => (currentPackage.value ? pkgName(currentPackage.value) : ''))
 const regionReady = computed(() => hasRegionContext(region.value))
 const dateLabel = computed(() => {
@@ -747,7 +737,15 @@ const dateYearWeek = computed(() => {
     return `${d.getFullYear()} ${w}`
 })
 
-const heroImage = computed(() => (activeRole.value ? activeRole.value.image || '' : staffCover.value))
+const heroImage = computed(() => {
+    if (activeRole.value) return activeRole.value.image || ''
+    if (activeAddon.value) {
+        return (
+            addonImage(activeAddon.value) || pkgImage(currentPackage.value) || staffCover.value
+        )
+    }
+    return pkgImage(currentPackage.value) || staffCover.value
+})
 const navLight = computed(
     () => !isConfirm.value && !error.value && !loading.value && !!heroImage.value
 )
@@ -769,17 +767,23 @@ onPageScroll((e: any) => {
 const heroEyebrow = computed(() => {
     const total = Math.max(1, flowSteps.value.length - 1)
     const prefix = `STEP ${step.value} / ${total}`
-    if (activeRole.value) return `${prefix} · 可选服务`
-    return `${prefix} · ${currentStepKey.value === 'addon' ? '附加项' : '服务套餐'}`
+    if (activeRole.value) {
+        return activeRoleIncluded.value ? `${prefix} · 套餐已包含` : `${prefix} · 可选服务`
+    }
+    if (activeAddon.value) {
+        const count = availableAddons.value.length
+        return count > 1
+            ? `${prefix} · 附加项 ${activeAddonIndex.value + 1}/${count}`
+            : `${prefix} · 附加项`
+    }
+    return `${prefix} · 服务套餐`
 })
 const heroTitle = computed(() => {
     if (isConfirm.value || currentStepKey.value === 'package') {
         return currentPackageName.value || '服务套餐'
     }
     if (activeRole.value) return activeRole.value.role_label || '可选服务'
-    if (currentStepKey.value === 'addon') {
-        return selectedAddons.value.length ? `已选 ${selectedAddons.value.length} 项附加` : '附加项'
-    }
+    if (activeAddon.value) return String(activeAddon.value.name || '附加项')
     return currentPackageName.value || '服务套餐'
 })
 const selectedAddonList = computed(() =>
@@ -798,11 +802,12 @@ const heroPrice = computed(() => {
         return currentPackage.value ? pkgPrice(currentPackage.value) : null
     }
     if (activeRole.value) {
+        if (activeRoleIncluded.value) return null
         const price = Number(activeRole.value.default_price || 0)
         return price > 0 ? price : null
     }
-    const sum = selectedAddonList.value.reduce((acc, a) => acc + Number(addonPrice(a) || 0), 0)
-    return sum > 0 ? sum : null
+    if (activeAddon.value) return addonPrice(activeAddon.value)
+    return currentPackage.value ? pkgPrice(currentPackage.value) : null
 })
 const heroUnit = computed(() => {
     if (isConfirm.value || currentStepKey.value === 'package') return '/ 场'
@@ -817,22 +822,45 @@ const rolePriceSum = computed(() => {
     )
     return quoted > 0 ? quoted : roleEstimateSum.value
 })
-const quoteRoleRows = computed(() =>
-    flowRoles.value
-        .filter((r) => !!rolePicked[r.role_key])
-        .map((r) => {
-            const picked = rolePicked[r.role_key]
-            const quoted = quoteRoleItems.value.find(
-                (i: any) => String(i?.item_meta?.role_key || '') === r.role_key
-            )
-            const name = quoted?.staff?.name || picked.name
-            return {
-                role_key: r.role_key,
-                role_label: String(r.role_label || '关联服务'),
-                text: `${name} · ¥${money(picked.price)}`
-            }
-        })
-)
+const ROLE_QUOTE_LABELS: Record<string, string> = {
+    butler: '婚礼管家',
+    director: '婚礼督导'
+}
+const quoteRoleRows = computed(() => {
+    const rows: Array<{ role_key: string; role_label: string; text: string }> = []
+    for (const key of ROLE_STEP_KEYS) {
+        const label = ROLE_QUOTE_LABELS[key] || '关联服务'
+        if (pkgIncludeRole(currentPackage.value, key)) {
+            rows.push({ role_key: key, role_label: label, text: '套餐已包含' })
+            continue
+        }
+        const role = flowRoles.value.find((r) => r.role_key === key)
+        if (!role) continue
+        const quoted = quoteRoleItems.value.find(
+            (i: any) => String(i?.item_meta?.role_key || '') === key
+        )
+        if (isRoleSelfPickEnabled(role) && rolePicked[key]) {
+            const picked = rolePicked[key]
+            rows.push({
+                role_key: key,
+                role_label: String(role.role_label || label),
+                text: `${quoted?.staff?.name || picked.name} · ¥${money(
+                    quoted?.price ?? picked.price
+                )}`
+            })
+            continue
+        }
+        if (!isRoleSelfPickEnabled(role) && roleWanted[key]) {
+            const price = Number(quoted?.price ?? role.default_price ?? 0)
+            rows.push({
+                role_key: key,
+                role_label: String(role.role_label || label),
+                text: price > 0 ? `¥${money(price)}` : '已选'
+            })
+        }
+    }
+    return rows
+})
 const addonOnlyAmount = computed(() =>
     Math.max(0, Number(quote.value?.addon_amount || 0) - rolePriceSum.value)
 )
@@ -965,6 +993,7 @@ function selectPackage(p: any) {
     if (Number(next) === Number(packageId.value)) return
     packageId.value = next
     pruneSelectedAddons()
+    pruneIncludedRoles()
     invalidateQuote()
 }
 
@@ -1061,6 +1090,7 @@ function onBack() {
     }
     const pages = getCurrentPages()
     if (pages.length > 1) uni.navigateBack()
+    else if (isShareLocked.value) safeReturnToLockedStaff()
     else uni.switchTab({ url: '/pages/index/index' })
 }
 
@@ -1099,11 +1129,16 @@ function nextStep() {
         return
     }
     const role = activeRole.value
-    if (role && activeRoleSlot.value) {
+    if (role && activeRoleSlot.value && !activeRoleIncluded.value) {
         const wanted = !!roleWanted[role.role_key]
         const picked = rolePicked[role.role_key]
-        if (wanted && (!picked || !picked.staff_id || !picked.package_id)) {
-            toast.info(`请选择${role.role_label}人员`)
+        if (activeRoleSelfPick.value) {
+            if (wanted && (!picked || !picked.staff_id || !picked.package_id)) {
+                toast.info(`请选择${role.role_label}人员`)
+                return
+            }
+        } else if (wanted && role.schedule_available === false) {
+            toast.info('当前日期暂无可安排人员，可换个日期或选择不需要')
             return
         }
     }
@@ -1115,12 +1150,6 @@ function nextStep() {
     }
 }
 
-function skipAddons() {
-    selectedAddons.value = []
-    invalidateQuote()
-    nextStep()
-}
-
 function prevStep() {
     if (step.value > 1) {
         step.value -= 1
@@ -1128,13 +1157,15 @@ function prevStep() {
     }
 }
 
-/** 语义 key（'package' / 'addon' / 'role:*'）与数字步序都收，统一换算成 flowSteps 下标 */
-function editStep(target: number | FlowStepKey) {
+/** 语义 key（'package' / 'addon:*' / 'role:*'）与数字步序都收，统一换算成 flowSteps 下标 */
+function editStep(target: number | FlowStepKey | 'addon') {
     if (!isConfirm.value) return
     const index =
         typeof target === 'number'
             ? Math.round(target) - 1
-            : flowSteps.value.findIndex((s) => s.key === target)
+            : target === 'addon'
+              ? flowSteps.value.findIndex((s) => s.key.startsWith('addon:'))
+              : flowSteps.value.findIndex((s) => s.key === target)
     if (index < 0) return
     step.value = Math.min(Math.max(1, index + 1), confirmStep.value)
     resetScrollAfterStepChange()
@@ -1231,7 +1262,7 @@ async function load(options: { silent?: boolean } = {}) {
 
         staffName.value = detail.name || ''
         staffAvatar.value = detail.avatar || ''
-        staffCover.value = detail.cover || detail.avatar || ''
+        staffCover.value = detail.cover || detail.banners?.[0]?.image || detail.avatar || ''
         staffRating.value = Number(detail.rating || 0)
         staffOrderCount.value = Number(detail.order_count || 0)
         staffRole.value = String(detail.category_name || detail.role_name || '主持人')
@@ -1283,11 +1314,18 @@ onUnload(() => {
 })
 
 onLoad((options: any) => {
+    if (!appStore.configLoaded) appStore.getConfig().catch(() => undefined)
+    // 提前预热订单进度订阅模板缓存，确保用户点击提交预约时 requestSubscribe 留在手势同步栈内
+    preloadSubscribeTemplates(['order_update']).catch(() => undefined)
     staffId.value = Number(options?.staff_id || 0)
     packageId.value = Number(options?.package_id || 0)
     if (!staffId.value) {
         error.value = true
         loading.value = false
+        return
+    }
+    if (isShareLocked.value && staffId.value > 0 && staffId.value !== lockedStaffId.value) {
+        uni.redirectTo({ url: getLockedStaffDetailUrl() })
         return
     }
     resolveBookingContext(options || {}).then((ctx) => {
@@ -1415,6 +1453,12 @@ onLoad((options: any) => {
         font-size: var(--fs-18);
         color: var(--c-on-dark-2);
     }
+
+    &__included {
+        font-size: var(--fs-28);
+        font-weight: var(--fw-semibold);
+        color: var(--c-brand-soft);
+    }
 }
 
 .steps-wrap {
@@ -1517,8 +1561,9 @@ onLoad((options: any) => {
         box-shadow: var(--shadow-card-hover);
 
         .optcard__tick {
-            opacity: 1;
-            transform: scale(1);
+            background: var(--c-active-bg);
+            border-color: var(--c-active-border);
+            color: var(--c-active-fg);
         }
     }
 
@@ -1565,21 +1610,20 @@ onLoad((options: any) => {
 
     &__tick {
         flex: none;
-        width: 34rpx;
-        height: 34rpx;
+        width: 36rpx;
+        height: 36rpx;
         margin-top: 2rpx;
         border-radius: var(--r-pill);
-        background: var(--c-active-bg);
-        color: var(--c-active-fg);
-        border: 1rpx solid var(--c-active-border);
+        background: transparent;
+        border: 2rpx solid var(--c-control-border);
         box-sizing: border-box;
         display: flex;
         align-items: center;
         justify-content: center;
-        opacity: 0;
-        transform: scale(0.7);
-        transition: opacity var(--dur-fast) var(--ease-out),
-            transform var(--dur-fast) var(--ease-out);
+        opacity: 1;
+        transition:
+            background-color var(--dur-fast) var(--ease-out),
+            border-color var(--dur-fast) var(--ease-out);
     }
 
     &__tags {
@@ -1625,27 +1669,6 @@ onLoad((options: any) => {
         font-size: var(--fs-18);
         color: var(--c-ink-3);
     }
-
-    /* 附加项：可选缩略图 + 右侧信息，无图时文字通栏 */
-    &--addon {
-        display: flex;
-        align-items: flex-start;
-        gap: 18rpx;
-        padding: 20rpx 22rpx;
-    }
-
-    &__thumb {
-        flex: none;
-        width: 128rpx;
-        height: 128rpx;
-        border-radius: var(--r-sm);
-        background: var(--c-neutral-bg);
-    }
-
-    &__body {
-        flex: 1;
-        min-width: 0;
-    }
 }
 
 .bkline {
@@ -1664,21 +1687,6 @@ onLoad((options: any) => {
 
     &__strong {
         color: var(--c-ink-2);
-    }
-
-    &__skip {
-        display: inline-flex;
-        align-items: center;
-        gap: 2rpx;
-        flex: none;
-        padding: 22rpx 0;
-        margin: -22rpx 0;
-    }
-
-    &__skip-text {
-        font-size: var(--fs-20);
-        color: var(--c-ink-3);
-        text-decoration: underline;
     }
 }
 

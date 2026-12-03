@@ -30,7 +30,7 @@
             empty-text="还没有候补申请"
             desc="遇到满档的主持人，加入候补有释放会第一时间通知你"
             action-text="去查档期"
-            :show-action="true"
+            :show-action="!isShareLocked"
             fixed
             @action="goQuery"
         />
@@ -177,6 +177,7 @@
 
             <!-- 兜底出口 -->
             <view
+                v-if="!isShareLocked"
                 hover-class="is-pressed"
                 class="end"
                 aria-role="button"
@@ -204,6 +205,7 @@ import { toast } from '@/composables/useToast'
 import { haptic } from '@/utils/haptics'
 import { resolveErrorView } from '@/utils/resolveErrorView'
 import { WaitlistNotifyStatus } from '@shared/contracts'
+import { isShareLocked, lockedStaffId } from '@/utils/share-lock'
 
 type Stage = 'queued' | 'released' | 'ordered' | 'expired'
 
@@ -368,7 +370,7 @@ async function load() {
     try {
         const res: any = await getMyWaitlist()
         const arr = Array.isArray(res) ? res : res?.lists || res?.data || []
-        list.value = (arr || []).map((i: any) => ({
+        const rawList = (arr || []).map((i: any) => ({
             ...i,
             staff_name: i.staff_name || i.staff?.name || '',
             staff_avatar: i.staff_avatar || i.staff?.avatar || '',
@@ -377,6 +379,13 @@ async function load() {
             package_id: i.package_id ?? i.package?.id,
             schedule_date: i.schedule_date || i.date || ''
         }))
+        // 锁定态只展示锁定本人的候补，避免露出其他人员的候补卡片
+        list.value = isShareLocked.value
+            ? rawList.filter(
+                  (item: any) =>
+                      Number(item?.staff_id || item?.staff?.id || 0) === lockedStaffId.value
+              )
+            : rawList
         // 新加载后允许重新提示一次
         expiredNotified.clear()
         syncTimer()
@@ -456,6 +465,11 @@ async function doCancel(item: WlItem) {
 
 function bookNow(item: WlItem) {
     if (!canBook(item)) return
+    if (
+        isShareLocked.value &&
+        Number(item?.staff_id || item?.staff?.id || 0) !== lockedStaffId.value
+    )
+        return
     navigate({
         path: '/packages/pkg-catalog/pages/booking/booking',
         query: {
@@ -468,6 +482,7 @@ function bookNow(item: WlItem) {
 }
 
 function goQuery() {
+    if (isShareLocked.value) return
     navigate({ path: '/pages/query/query' })
 }
 

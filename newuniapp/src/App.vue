@@ -26,6 +26,7 @@ import { report } from './platform/report'
 import { bootTrace } from './utils/boot-trace'
 import { setupPrivacyGuard, promptPrivacyOnLaunch } from './composables/usePrivacyGuard'
 import { isSinglePageMode } from './utils/share'
+import { installShareLockInterceptor, syncShareLockFromLaunch } from './utils/share-lock'
 
 const appStore = useAppStore()
 const userStore = useUserStore()
@@ -90,6 +91,9 @@ function syncDocumentTitle() {
 
 onLaunch((options?: any) => {
     bootTrace('app:onLaunch')
+    // 分享单人独占：拦截器必须最先注册（晚于首次跳转就失效），再按启动参数决定是否上锁。
+    installShareLockInterceptor()
+    syncShareLockFromLaunch(options)
     // 外观模式：尽早初始化 —— 系统暗色由 CSS @media 首帧生效，这里只负责
     // 读取用户上次的手动选择并同步 H5 DOM / 注册系统明暗变化监听。
     useColorSchemeStore().init()
@@ -127,7 +131,9 @@ onLaunch((options?: any) => {
  * 必须放在 App 级 onShow 而不是只在 tab 页：用户可能从分享卡片直接进详情页，
  * 那时 tabbar 还没挂载，角标数据全靠这里先起一次（refresh 自带节流与单飞，重复调用无副作用）。
  */
-onShow(() => {
+onShow((options?: any) => {
+    // 从分享卡片热启动进入时 onLaunch 不会再跑，锁定判断必须在这里补一次
+    syncShareLockFromLaunch(options)
     // 从后台切回 / 模拟器切换系统外观后立即重读，systemTheme 不等下一次主题回调
     useColorSchemeStore().refreshSystemTheme()
     if (userStore.isLogin) {

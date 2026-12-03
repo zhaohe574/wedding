@@ -84,7 +84,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { parseDateValue } from '@shared/utils/format'
 import { hasRegionContext, type RegionContext } from '@/utils/region'
-import { dateKeyOf, tomorrowKey } from '../useStaffDetail'
+import { dateKeyOf } from '../useStaffDetail'
 
 const WEEK_LABELS = ['日', '一', '二', '三', '四', '五', '六']
 
@@ -173,17 +173,21 @@ const schedConfirmText = computed(() => {
 
 const schedTip = computed(() => {
     if (!pickerDate.value) return '请选择服务日期'
-    if (!pickerRegion.value) return '请选择省 / 市 / 区，价格与可约人员按区县计算'
+    if (!pickerRegion.value) return '请选择省 / 市 / 区，价格与档期按区县计算'
     return ''
 })
 
 function syncDraft() {
-    let nextDate = props.date || tomorrowKey()
-    if (props.minDate && nextDate < props.minDate) nextDate = props.minDate
-    if (props.maxDate && nextDate > props.maxDate) nextDate = props.maxDate
+    let nextDate = props.date || ''
+    if (
+        nextDate &&
+        ((props.minDate && nextDate < props.minDate) || (props.maxDate && nextDate > props.maxDate))
+    ) {
+        nextDate = ''
+    }
     pickerDate.value = nextDate
     pickerRegion.value = hasRegionContext(props.region) ? { ...props.region } : null
-    const base = parseDateValue(nextDate) || new Date()
+    const base = parseDateValue(nextDate || props.minDate) || new Date()
     pickerMonth.year = base.getFullYear()
     pickerMonth.month = base.getMonth() + 1
     pickerKey.value += 1

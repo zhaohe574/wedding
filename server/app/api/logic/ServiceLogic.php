@@ -61,7 +61,7 @@ class ServiceLogic extends BaseLogic
         }
 
         return $query->order('is_recommend desc, sort desc, id desc')
-            ->field('id, staff_id, category_id, name, price, original_price, description, is_recommend, image')
+            ->field('id, staff_id, category_id, name, price, original_price, description, is_recommend, include_butler, include_director, image')
             ->append(['category_name'])
             ->select()
             ->toArray();

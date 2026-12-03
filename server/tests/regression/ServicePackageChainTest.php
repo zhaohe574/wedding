@@ -18,7 +18,9 @@ declare(strict_types=1);
 use app\adminapi\logic\service\AddonLogic;
 use app\adminapi\logic\service\PackageLogic;
 use app\adminapi\logic\staff\StaffLogic;
+use app\adminapi\validate\service\PackageValidate;
 use app\api\logic\StaffCenterLogic;
+use app\api\validate\StaffCenterValidate;
 use app\common\model\package\PackageBooking;
 use app\common\model\service\ServicePackageAddon;
 use app\common\model\service\ServicePackageRegionPrice;
@@ -82,12 +84,14 @@ final class ServicePackageChainTest
         $addonA = $this->createAddon($staffA, '附加项A' . $this->token, 20.0);
         $addonB = $this->createAddon($staffB, '附加项B' . $this->token, 30.0);
 
-        $regionPrices = $this->districtRegionPrice(128.5);
+        $regionPrices = array_merge(
+            $this->districtRegionPrice(128.5),
+            $this->districtRegionPrice(268.0, '130104', '桥西区')
+        );
 
         $result = PackageLogic::add([
             'staff_id' => $staffA,
             'name' => '回归套餐' . $this->token,
-            'price' => 100,
             'original_price' => 150,
             'duration' => 0,
             'region_prices' => $regionPrices,
@@ -104,7 +108,8 @@ final class ServicePackageChainTest
 
         $row = Db::name('service_package')->where('id', $packageId)->find();
         $this->assertSame(0, (int)$row['duration'], 'duration=0（不限/全天）必须原样保存');
-        $this->assertSame(1, (int)Db::name('service_package_region_price')->where('package_id', $packageId)->count(), '新增套餐必须写入地区价');
+        $this->assertSame(2, (int)Db::name('service_package_region_price')->where('package_id', $packageId)->count(), '新增套餐必须写入地区价');
+        $this->assertSame('128.50', (string)$row['price'], '套餐售价必须由地区价最小值自动派生');
         $this->assertSame([$addonA], ServicePackageAddon::getAddonIds($packageId), '新增套餐必须绑定所选附加项');
 
         // 未传 region_prices / addon_ids 的局部编辑：不得误清空
@@ -115,7 +120,8 @@ final class ServicePackageChainTest
             'price' => 110,
         ]);
         $this->assertTrue($result, 'PackageLogic::edit 局部编辑必须成功：' . PackageLogic::getError());
-        $this->assertSame(1, (int)Db::name('service_package_region_price')->where('package_id', $packageId)->count(), '未传地区价时不得清空已有地区价');
+        $this->assertSame(2, (int)Db::name('service_package_region_price')->where('package_id', $packageId)->count(), '未传地区价时不得清空已有地区价');
+        $this->assertSame('128.50', (string)Db::name('service_package')->where('id', $packageId)->value('price'), '局部编辑忽略 price 入参，售价保持派生值');
         $this->assertSame([$addonA], ServicePackageAddon::getAddonIds($packageId), '未传 addon_ids 时不得清空已有绑定');
 
         // 跨人员变更且未传 region_prices / addon_ids：迁移地区价归属、清理旧人员附加项
@@ -130,6 +136,7 @@ final class ServicePackageChainTest
         $regionRow = Db::name('service_package_region_price')->where('package_id', $packageId)->find();
         $this->assertTrue($regionRow !== null, '跨人员变更不得误删已有地区价');
         $this->assertSame($staffB, (int)$regionRow['staff_id'], '跨人员变更必须把已有地区价归属迁移到新人员');
+        $this->assertSame('128.50', (string)Db::name('service_package')->where('id', $packageId)->value('price'), '跨人员局部编辑后售价仍保持派生值');
 
         // 换人后重新选择附加项
         $result = PackageLogic::edit([
@@ -140,6 +147,60 @@ final class ServicePackageChainTest
         ]);
         $this->assertTrue($result, 'PackageLogic::edit 重新绑定附加项必须成功：' . PackageLogic::getError());
         $this->assertSame([$addonB], ServicePackageAddon::getAddonIds($packageId), '换人后必须按新人员的附加项重建绑定');
+
+        // 传入新地区价：售价同步派生更新
+        $result = PackageLogic::edit([
+            'id' => $packageId,
+            'staff_id' => $staffB,
+            'name' => '回归套餐调价' . $this->token,
+            'region_prices' => $this->districtRegionPrice(88.0),
+        ]);
+        $this->assertTrue($result, 'PackageLogic::edit 调整地区价必须成功：' . PackageLogic::getError());
+        $this->assertSame('88.00', (string)Db::name('service_package')->where('id', $packageId)->value('price'), '地区价调整后售价必须同步派生');
+
+        // 清空地区价：售价归零
+        $result = PackageLogic::edit([
+            'id' => $packageId,
+            'staff_id' => $staffB,
+            'name' => '回归套餐清价' . $this->token,
+            'region_prices' => [],
+        ]);
+        $this->assertTrue($result, 'PackageLogic::edit 清空地区价必须成功：' . PackageLogic::getError());
+        $this->assertSame(0, (int)Db::name('service_package_region_price')->where('package_id', $packageId)->count(), '清空地区价后不得残留地区价记录');
+        $this->assertSame('0.00', (string)Db::name('service_package')->where('id', $packageId)->value('price'), '未配置地区价时售价必须归零');
+
+        // 校验器：不传 price 必须通过
+        $packageValidate = new PackageValidate();
+        $this->assertTrue(
+            $packageValidate->scene('add')->check([
+                'name' => '校验套餐' . $this->token,
+                'staff_id' => $staffA,
+            ]),
+            'PackageValidate add 场景不传 price 必须通过：' . $packageValidate->getError()
+        );
+        $this->assertTrue(
+            $packageValidate->scene('edit')->check([
+                'id' => $packageId,
+                'name' => '校验套餐' . $this->token,
+                'staff_id' => $staffA,
+            ]),
+            'PackageValidate edit 场景不传 price 必须通过：' . $packageValidate->getError()
+        );
+
+        $centerValidate = new StaffCenterValidate();
+        $this->assertTrue(
+            $centerValidate->scene('packageAdd')->check([
+                'name' => '校验套餐' . $this->token,
+            ]),
+            'StaffCenterValidate packageAdd 场景不传 price 必须通过：' . $centerValidate->getError()
+        );
+        $this->assertTrue(
+            $centerValidate->scene('packageUpdate')->check([
+                'package_id' => $packageId,
+                'name' => '校验套餐' . $this->token,
+            ]),
+            'StaffCenterValidate packageUpdate 场景不传 price 必须通过：' . $centerValidate->getError()
+        );
     }
 
     // 2) 附加项双向同步与局部更新不覆盖
@@ -307,7 +368,6 @@ final class ServicePackageChainTest
         $topPackageId = $this->createPackage($staffC, '推荐位套餐' . $this->token, [
             'is_recommend' => 1,
             'sort' => 100,
-            'price' => 500,
             'region_prices' => $this->districtRegionPrice(999.0, '130104', '桥西区'),
         ]);
         $secondPackageId = $this->createPackage($staffC, '回退套餐' . $this->token, [
@@ -326,7 +386,7 @@ final class ServicePackageChainTest
 
         $base = $method->invoke(null, $staffC, []);
         $this->assertSame($topPackageId, (int)($base['id'] ?? 0), '无地区上下文时必须取排序第一的套餐');
-        $this->assertSame(500.0, (float)($base['price'] ?? 0), '无地区上下文时必须使用基础价');
+        $this->assertSame(999.0, (float)($base['price'] ?? 0), '无地区上下文时必须使用地区价派生的基础价');
     }
 
     // ------------------------------------------------------------------ fixtures

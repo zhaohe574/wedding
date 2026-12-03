@@ -491,6 +491,8 @@ class StaffLogic extends BaseLogic
             $packageWithMeta = array_merge($package, [
                 'duration' => $duration,
                 'duration_desc' => $duration > 0 ? $duration . '小时' : '',
+                'include_butler' => (int)($package['include_butler'] ?? 0),
+                'include_director' => (int)($package['include_director'] ?? 0),
             ]);
             $result[] = array_merge($packageWithMeta, [
                 'package_id' => (int)($package['id'] ?? 0),

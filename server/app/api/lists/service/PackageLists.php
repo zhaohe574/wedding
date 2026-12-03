@@ -38,7 +38,7 @@ class PackageLists extends BaseApiDataLists
 
     public function lists(): array
     {
-        $field = 'id,category_id,staff_id,name,image,price,original_price,description,is_recommend';
+        $field = 'id,category_id,staff_id,name,image,price,original_price,description,is_recommend,include_butler,include_director';
 
         $list = $this->baseQuery()
             ->field($field)

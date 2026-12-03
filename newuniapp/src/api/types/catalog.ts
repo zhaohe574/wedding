@@ -87,17 +87,23 @@ export interface PackageVO {
     description?: string
     price: Money
     origin_price?: Money
+    original_price?: Money
     /** ✔ booking 页已在消费，如「8 小时现场服务」 */
     duration_desc?: string
     /** ✘ F-11 「/ 场」计价单位 */
     unit?: string
-    /** ✘ F-11 06 屏半屏大图，套餐无图片字段 */
+    /** ✔ 06 屏套餐卡缩略图 / 头图 */
+    image?: string
     cover?: string
     images?: string[]
     /** ✘ F-12 05 屏「服务包含」三条；后端只在套餐描述里混写 */
     includes?: string[]
     /** ✔ addon_ids 在 shared PackageItem 中已声明 */
     addon_ids?: number[]
+    /** 套餐已含婚礼管家：1 含 / 0 不含 */
+    include_butler?: BitFlag
+    /** 套餐已含婚礼督导：1 含 / 0 不含 */
+    include_director?: BitFlag
 }
 
 /** 07 屏附加项卡 */
@@ -105,8 +111,10 @@ export interface AddonVO {
     id: number
     name: string
     price: Money
+    original_price?: Money
     description?: string
-    /** ✘ F-11 附加项无图片，07 屏大图随点选切换无法实现 */
+    /** ✔ 附加项卡缩略图 / 头图 */
+    image?: string
     cover?: string
     /** ✘ F-14 07 屏默认预选前两项需要后端给推荐位 */
     is_default?: BitFlag
@@ -161,7 +169,14 @@ export interface StaffDetailVO {
         remaining?: number
     }
     /** ◐ booking 页用 related_role_configs（detail 返回），v2 用 role_configs，字段名两套 */
-    role_configs?: Array<{ role_key: string; label?: string; role_label?: string; required: boolean }>
+    role_configs?: Array<{
+        role_key: string
+        label?: string
+        role_label?: string
+        required: boolean
+        self_pick_enabled?: boolean
+        auto_assign?: boolean
+    }>
     banners?: Array<{ image?: string; url?: string }>
 }
 

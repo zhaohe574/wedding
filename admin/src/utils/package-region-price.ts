@@ -59,6 +59,17 @@ export const normalizeRegionPriceRows = (list: Record<string, any>[] = []): Regi
         }))
 }
 
+export const derivePackagePrice = (list: Record<string, any>[] = []): number => {
+    const rows = normalizeRegionPriceRows(list)
+    const prices = rows
+        .filter((row) => Number.isFinite(row.price) && row.price >= 0)
+        .map((row) => Math.round(row.price * 100) / 100)
+    if (!prices.length) {
+        return 0
+    }
+    return Math.min(...prices)
+}
+
 const buildProvinceLabel = (row: RegionPriceRow) => row.province_name || row.province_code || '未命名省份'
 
 const buildCityLabel = (row: RegionPriceRow) => {

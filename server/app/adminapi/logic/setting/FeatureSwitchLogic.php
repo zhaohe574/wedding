@@ -57,6 +57,8 @@ class FeatureSwitchLogic extends BaseLogic
             'deposit_rounding_enabled' => (int) ConfigService::get('order_payment', 'deposit_rounding_enabled', 0),
             'deposit_rounding_unit' => self::normalizeDepositRoundingUnit((int) ConfigService::get('order_payment', 'deposit_rounding_unit', 1)),
             'offline_collection_enabled' => (int) ConfigService::get('order_payment', 'offline_collection_enabled', 1),
+            'booking_butler_self_pick' => (int) ConfigService::get('feature_switch', 'booking_butler_self_pick', 1),
+            'booking_director_self_pick' => (int) ConfigService::get('feature_switch', 'booking_director_self_pick', 1),
         ];
     }
 
@@ -156,6 +158,12 @@ class FeatureSwitchLogic extends BaseLogic
         }
         if (array_key_exists('offline_collection_enabled', $params)) {
             ConfigService::set('order_payment', 'offline_collection_enabled', (int) $params['offline_collection_enabled']);
+        }
+        if (array_key_exists('booking_butler_self_pick', $params)) {
+            ConfigService::set('feature_switch', 'booking_butler_self_pick', (int) $params['booking_butler_self_pick']);
+        }
+        if (array_key_exists('booking_director_self_pick', $params)) {
+            ConfigService::set('feature_switch', 'booking_director_self_pick', (int) $params['booking_director_self_pick']);
         }
     }
 

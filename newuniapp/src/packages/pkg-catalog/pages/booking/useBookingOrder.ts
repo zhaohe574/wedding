@@ -3,9 +3,11 @@ import { checkAvailable } from '@/api/catalog'
 import { createOrder, previewBooking, previewOrder } from '@/api/order'
 import { toast } from '@/composables/useToast'
 import { report } from '@/platform/report'
+import { requestSubscribe } from '@/platform/subscribe'
 import { useBadgeStore } from '@/stores/badge'
 import { haptic } from '@/utils/haptics'
 import { remindBeforeOaAction } from '@/utils/oa-reminder'
+import { isShareLocked, safeReturnToLockedStaff } from '@/utils/share-lock'
 import {
     money,
     toCents,
@@ -211,6 +213,10 @@ export function useBookingOrder(options: {
         submitting.value = true
         haptic('medium', 'booking-submit')
         try {
+            // 微信订阅授权必须在点击提交的同步手势栈内发起（位于任何 await 网络请求之前），
+            // 这样服务人员接单确认时，顾客即可收到微信「服务通知」卡片；用户拒绝也不阻断下单。
+            await requestSubscribe(['order_update'])
+
             const params: Record<string, any> = {
                 ...buildParams(),
                 contact_name: form.contact_name.trim(),
@@ -252,7 +258,8 @@ export function useBookingOrder(options: {
 
     function goOrderDetail() {
         if (!orderId.value) {
-            uni.redirectTo({ url: '/pages/order/order' })
+            if (isShareLocked.value) safeReturnToLockedStaff()
+            else uni.redirectTo({ url: '/pages/order/order' })
             return
         }
         uni.redirectTo({ url: `/packages/pkg-order/pages/detail/detail?id=${orderId.value}` })

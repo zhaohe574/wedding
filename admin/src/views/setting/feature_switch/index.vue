@@ -242,6 +242,19 @@
 
             <el-card shadow="never" class="feature-switch__card !border-none">
                 <div class="feature-switch__section-header">
+                    <div class="feature-switch__section-title">预约角色挑选</div>
+                </div>
+
+                <el-form-item label="自主挑选婚礼管家">
+                    <el-switch v-model="formData.booking_butler_self_pick" :active-value="1" :inactive-value="0" />
+                </el-form-item>
+                <el-form-item label="自主挑选婚礼督导">
+                    <el-switch v-model="formData.booking_director_self_pick" :active-value="1" :inactive-value="0" />
+                </el-form-item>
+            </el-card>
+
+            <el-card shadow="never" class="feature-switch__card !border-none">
+                <div class="feature-switch__section-header">
                     <div class="feature-switch__section-title">定金支付规则</div>
                 </div>
 
@@ -428,6 +441,8 @@ const formData = reactive({
     admin_dashboard: 1,
     order_complete_by_user: 0,
     order_complete_by_staff: 0,
+    booking_butler_self_pick: 1,
+    booking_director_self_pick: 1,
     enable_deposit_mode: 0,
     deposit_type: 'ratio',
     deposit_value: 30,
@@ -476,6 +491,8 @@ const getData = async () => {
         getTransactionSettingsConfig()
     ])
     Object.assign(formData, featureData || {}, transactionData || {})
+    formData.booking_butler_self_pick = Number(featureData?.booking_butler_self_pick ?? 1)
+    formData.booking_director_self_pick = Number(featureData?.booking_director_self_pick ?? 1)
     formData.risk_rank_ability_options = Array.isArray(featureData?.risk_rank_ability_options)
         ? featureData.risk_rank_ability_options
         : defaultRiskAbilityOptions
@@ -500,6 +517,8 @@ const handleSubmit = async () => {
             admin_dashboard: formData.admin_dashboard,
             order_complete_by_user: formData.order_complete_by_user,
             order_complete_by_staff: formData.order_complete_by_staff,
+            booking_butler_self_pick: formData.booking_butler_self_pick,
+            booking_director_self_pick: formData.booking_director_self_pick,
             enable_deposit_mode: formData.enable_deposit_mode,
             deposit_type: formData.deposit_type,
             deposit_value: formData.deposit_value,

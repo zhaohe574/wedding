@@ -12,7 +12,7 @@
             <view class="nav__left" :class="{ 'nav__left--flush': titleAlign === 'left' }">
                 <slot name="left" />
                 <view
-                    v-if="showBack"
+                    v-if="showBack && !hideLockedRootBack"
                     class="nav__back"
                     hover-class="is-pressed"
                     aria-role="button"
@@ -73,6 +73,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { onHide, onShow, onUnload } from '@dcloudio/uni-app'
 import { getDeviceInfo } from '@/platform/device'
 import { useColorSchemeStore } from '@/stores/colorScheme'
+import { isShareLocked, safeReturnToLockedStaff } from '@/utils/share-lock'
 
 const props = withDefaults(
     defineProps<{
@@ -236,7 +237,13 @@ function syncStackState() {
 }
 
 /** auto 模式 + 栈底：返回键承担「回到首页」语义；backMode='none' 的关闭语义不受影响 */
-const showHomeIcon = computed(() => props.backMode === 'auto' && isRootEntry.value)
+const showHomeIcon = computed(
+    () => props.backMode === 'auto' && isRootEntry.value && !isShareLocked.value
+)
+/** 分享锁定 + 栈底：返回键会试图离开锁定范围，直接隐藏（页面不能靠它溜走） */
+const hideLockedRootBack = computed(
+    () => isShareLocked.value && isRootEntry.value && props.backMode === 'auto'
+)
 const resolvedBackLabel = computed(() => (showHomeIcon.value ? '回到首页' : props.backLabel))
 
 onMounted(() => {
@@ -388,6 +395,7 @@ function onBack() {
     if (props.backMode === 'none') return
     const pages = getCurrentPages()
     if (pages.length > 1) uni.navigateBack()
+    else if (isShareLocked.value) safeReturnToLockedStaff()
     else uni.switchTab({ url: '/pages/index/index' })
 }
 </script>

@@ -424,6 +424,7 @@ onShareAppMessage(() => {
             path:
                 card.value.share_path ||
                 `/packages/pkg-catalog/pages/staff-detail/staff-detail?id=${card.value.staff.id}`,
+            query: { share: '1' },
             imageUrls
         })
     }

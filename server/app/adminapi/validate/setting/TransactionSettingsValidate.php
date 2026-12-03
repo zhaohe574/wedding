@@ -24,12 +24,13 @@ use app\common\validate\BaseValidate;
 class TransactionSettingsValidate extends BaseValidate
 {
     protected $rule = [
-        'cancel_unpaid_orders' => 'require|in:0,1',
+        // 按字段子集局部保存：开关字段非 require，未传入时跳过校验，传入时仍严格按类型与范围校验
+        'cancel_unpaid_orders' => 'in:0,1',
         'cancel_unpaid_orders_times' => 'requireIf:cancel_unpaid_orders,1|integer|gt:0',
-        'staff_confirm_timeout_enabled' => 'require|in:0,1',
+        'staff_confirm_timeout_enabled' => 'in:0,1',
         'staff_confirm_timeout_action' => 'requireIf:staff_confirm_timeout_enabled,1|in:cancel,auto_confirm',
         'staff_confirm_timeout_minutes' => 'requireIf:staff_confirm_timeout_enabled,1|integer|gt:0',
-        'verification_orders' => 'require|in:0,1',
+        'verification_orders' => 'in:0,1',
         'verification_orders_times' => 'requireIf:verification_orders,1|integer|gt:0',
     ];
 

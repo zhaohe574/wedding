@@ -25,6 +25,23 @@ class BookingFlowService
     public const ROLE_SKIP_LABEL = '否，后续自行预约';
 
     /**
+     * @notes 判断指定角色是否开启自主挑选
+     * @param string $roleKey
+     * @return bool
+     */
+    public static function isRoleSelfPickEnabled(string $roleKey): bool
+    {
+        $key = $roleKey === self::ROLE_BUTLER
+            ? 'booking_butler_self_pick'
+            : ($roleKey === self::ROLE_DIRECTOR ? 'booking_director_self_pick' : '');
+        if ($key === '') {
+            return true;
+        }
+
+        return (int) ConfigService::get('feature_switch', $key, 1) === 1;
+    }
+
+    /**
      * @notes 获取服务人员预约附加项
      * @param int $staffId
      * @param int $packageId
@@ -185,6 +202,8 @@ class BookingFlowService
                 }
             }
 
+            $selfPickEnabled = self::isRoleSelfPickEnabled($roleKey);
+
             $result[] = [
                 'role_key' => $roleKey,
                 'role_label' => self::getRoleLabel($roleKey),
@@ -193,8 +212,9 @@ class BookingFlowService
                 'skip_option_label' => self::ROLE_SKIP_LABEL,
                 // 步骤页头图：后台分类里配置的默认图，不用服务人员头像
                 'image' => (string)($categoryData[$config['image_field']] ?? ''),
-                // 人员由平台统一安排，前端只让用户选「需不需要」
-                'auto_assign' => true,
+                // 自主挑选关闭时人员由平台统一安排，前端只让用户选「需不需要」
+                'self_pick_enabled' => $selfPickEnabled,
+                'auto_assign' => !$selfPickEnabled,
                 'default_price' => $defaultPrice,
                 'default_package_name' => $defaultPackageName,
                 'schedule_available' => $available,

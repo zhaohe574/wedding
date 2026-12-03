@@ -113,6 +113,19 @@
 
             <el-card shadow="never" class="trade-rules__card !border-none">
                 <div class="trade-rules__section-header">
+                    <div class="trade-rules__section-title">预约角色挑选</div>
+                </div>
+
+                <el-form-item label="自主挑选婚礼管家">
+                    <el-switch v-model="formData.booking_butler_self_pick" :active-value="1" :inactive-value="0" />
+                </el-form-item>
+                <el-form-item label="自主挑选婚礼督导">
+                    <el-switch v-model="formData.booking_director_self_pick" :active-value="1" :inactive-value="0" />
+                </el-form-item>
+            </el-card>
+
+            <el-card shadow="never" class="trade-rules__card !border-none">
+                <div class="trade-rules__section-header">
                     <div class="trade-rules__section-title">订单超时自动处理</div>
                 </div>
 
@@ -217,6 +230,8 @@ const createDefault = () => ({
     offline_collection_enabled: 1,
     order_complete_by_user: 0,
     order_complete_by_staff: 0,
+    booking_butler_self_pick: 1,
+    booking_director_self_pick: 1,
     cancel_unpaid_orders: 1,
     cancel_unpaid_orders_times: 30,
     staff_confirm_timeout_enabled: 0,
@@ -266,6 +281,8 @@ const getData = async () => {
         offline_collection_enabled: Number(featureData?.offline_collection_enabled ?? 1),
         order_complete_by_user: Number(featureData?.order_complete_by_user ?? 0),
         order_complete_by_staff: Number(featureData?.order_complete_by_staff ?? 0),
+        booking_butler_self_pick: Number(featureData?.booking_butler_self_pick ?? 1),
+        booking_director_self_pick: Number(featureData?.booking_director_self_pick ?? 1),
         cancel_unpaid_orders: Number(transactionData?.cancel_unpaid_orders ?? 1),
         cancel_unpaid_orders_times: Number(transactionData?.cancel_unpaid_orders_times ?? 30),
         staff_confirm_timeout_enabled: Number(transactionData?.staff_confirm_timeout_enabled ?? 0),
@@ -293,7 +310,9 @@ const handleSave = async () => {
                 deposit_rounding_unit: formData.deposit_rounding_unit,
                 offline_collection_enabled: formData.offline_collection_enabled,
                 order_complete_by_user: formData.order_complete_by_user,
-                order_complete_by_staff: formData.order_complete_by_staff
+                order_complete_by_staff: formData.order_complete_by_staff,
+                booking_butler_self_pick: formData.booking_butler_self_pick,
+                booking_director_self_pick: formData.booking_director_self_pick
             }),
             setTransactionSettingsConfig({
                 cancel_unpaid_orders: formData.cancel_unpaid_orders,

@@ -31,7 +31,7 @@
             :error-kind="view?.errorKind || 'unknown'"
             :error-text="view?.title"
             :desc="view?.desc"
-            :primary-action="view?.primaryAction"
+            :primary-action="resolvedErrorPrimaryAction"
             fixed
             @primary="onPrimary"
             @retry="load"
@@ -109,7 +109,7 @@
                     </template>
                 </view>
                 <view
-                    v-if="dateLabel"
+                    v-if="!pickMode || dateLabel || regionReady"
                     class="idcard__avail"
                     :class="{ 'is-link': !pickMode }"
                     :hover-class="pickMode ? '' : 'is-pressed'"
@@ -120,14 +120,24 @@
                     <view class="idcard__avail-top">
                         <view
                             class="idcard__dot"
-                            :class="{ 'is-full': !scheduleAvailable && !hasActiveOrder }"
+                            :class="{
+                                'is-pending': !scheduleConditionReady,
+                                'is-full':
+                                    scheduleConditionReady && !scheduleAvailable && !hasActiveOrder
+                            }"
                         />
-                        <text class="idcard__avail-date">{{ dateLabel }}</text>
-                        <text class="idcard__avail-sep" aria-hidden="true">·</text>
-                        <text class="idcard__avail-region ellipsis">{{
-                            regionReady ? regionCity : '选择地区'
+                        <text class="idcard__avail-date" :class="{ 'is-placeholder': !dateLabel }">{{
+                            dateLabel || '选择服务日期'
                         }}</text>
-                        <text v-if="!pickMode" class="idcard__avail-edit">更换</text>
+                        <text class="idcard__avail-sep" aria-hidden="true">·</text>
+                        <text
+                            class="idcard__avail-region ellipsis"
+                            :class="{ 'is-placeholder': !regionReady }"
+                            >{{ regionReady ? regionCity : '选择地区' }}</text
+                        >
+                        <text v-if="!pickMode" class="idcard__avail-edit">{{
+                            scheduleConditionReady ? '更换' : '去选择'
+                        }}</text>
                         <tn-icon
                             v-if="!pickMode"
                             name="right"
@@ -193,7 +203,19 @@
                             <text class="spec__v">{{ s.value }}</text>
                         </view>
                     </view>
+                </view>
 
+                <!-- 长图详情：后台装修内容，块顺序与图片无缝规则由组件负责 -->
+                <long-detail
+                    v-if="longDetail"
+                    :content="longDetail"
+                    @works="switchTab('works')"
+                />
+
+                <view
+                    v-if="packages.length || regionReady || serviceParagraphs.length"
+                    class="panel__inner panel__inner--after"
+                >
                     <!-- 服务套餐：详情页直接选购，选中项与吸底栏、预约页同源 -->
                     <view v-if="packages.length" class="pkgpick">
                         <view class="pkgpick__head">
@@ -266,13 +288,6 @@
                         }}</text>
                     </view>
                 </view>
-
-                <!-- 长图详情：后台装修内容，块顺序与图片无缝规则由组件负责 -->
-                <long-detail
-                    v-if="longDetail"
-                    :content="longDetail"
-                    @works="switchTab('works')"
-                />
             </view>
 
             <!-- 页签二：作品 -->
@@ -337,7 +352,7 @@
                         </template>
                         <template v-else>
                             <base-button
-                                v-if="hasActiveOrder || scheduleAvailable"
+                                v-if="!scheduleConditionReady || hasActiveOrder || scheduleAvailable"
                                 text="先咨询"
                                 variant="ghost"
                                 size="md"
@@ -356,7 +371,7 @@
                                 :text="
                                     hasActiveOrder
                                         ? '查看订单'
-                                        : scheduleAvailable
+                                        : !scheduleConditionReady || scheduleAvailable
                                           ? '预约档期'
                                           : '去候补'
                                 "
@@ -411,8 +426,17 @@ import {
     buildShare,
     buildTimelineShare,
     enableShareMenu,
-    extractFirstHtmlImage
+    extractFirstHtmlImage,
+    isSinglePageMode
 } from '@/utils/share'
+import {
+    activateShareLock,
+    detectStaffShareOrExternalEntry,
+    getLockedStaffDetailUrl,
+    hideNativeHomeButtonIfLocked,
+    isShareLocked,
+    lockedStaffId
+} from '@/utils/share-lock'
 import { DEFAULT_BANNER_CONFIG, bannerStageHeight } from './banner'
 import LongDetail from './components/long-detail.vue'
 import StaffBanner from './components/staff-banner.vue'
@@ -421,7 +445,6 @@ import StaffScheduleSheet from './components/staff-schedule-sheet.vue'
 import StaffWorksPanel from './components/staff-works-panel.vue'
 import {
     staffPackageId,
-    tomorrowKey,
     toStaffPackageCard,
     useStaffDetail,
     type StaffDetailTabKey
@@ -491,6 +514,8 @@ const {
     eyebrow,
     dateLabel,
     availabilityText,
+    dateReady,
+    scheduleConditionReady,
     regionCity,
     regionReady,
     heroMeta,
@@ -528,6 +553,15 @@ const navTitle = computed(() =>
 )
 const skeletonHeight = bannerStageHeight(DEFAULT_BANNER_CONFIG)
 
+/** 锁定态不露出「回首页 / 返回列表」，避免用户从错误态离开锁定人员 */
+const resolvedErrorPrimaryAction = computed(() => {
+    const action = view.value?.primaryAction
+    if (isShareLocked.value && (action?.kind === 'reselect' || action?.kind === 'back')) {
+        return undefined
+    }
+    return action
+})
+
 const pickMode = computed(() => !!pickRole.value)
 const pickLabel = computed(() => {
     if (pickRole.value === 'butler') return '婚礼管家'
@@ -553,6 +587,7 @@ const fullNote = computed(() => '该日不可约')
 const packageCards = computed(() => packages.value.map(toStaffPackageCard))
 /** 吸底栏副文案：订单/可约状态优先，其次是当前选中套餐名 */
 const barNote = computed(() => {
+    if (!scheduleConditionReady.value) return '请先选择日期与地区'
     if (hasActiveOrder.value) return '该日已有你的预约'
     if (!scheduleAvailable.value) return fullNote.value
     return selectedPackageName.value
@@ -560,8 +595,12 @@ const barNote = computed(() => {
 
 function goBack() {
     const pages = getCurrentPages()
-    if (pages.length > 1) uni.navigateBack()
-    else uni.switchTab({ url: '/pages/index/index' })
+    if (pages.length > 1) {
+        uni.navigateBack()
+        return
+    }
+    if (isShareLocked.value) return
+    uni.switchTab({ url: '/pages/index/index' })
 }
 
 function backFromPick() {
@@ -657,9 +696,15 @@ function onScheduleConfirm(payload: { date: string; region: RegionContext }) {
 }
 
 function handlePrimaryAction() {
-    if (!regionReady.value) {
+    if (!dateReady.value || !regionReady.value) {
         openScheduleSheet()
-        toast.info('请选择服务地区后继续')
+        toast.info(
+            !dateReady.value && !regionReady.value
+                ? '请先选择服务日期与地区'
+                : !dateReady.value
+                  ? '请先选择服务日期'
+                  : '请先选择服务地区'
+        )
         return
     }
     // 有地区但没有可售套餐：跳空预约页只会让用户卡在「暂无套餐」，就地引导换地区
@@ -690,10 +735,15 @@ function viewMyOrder() {
         })
         return
     }
+    if (isShareLocked.value) {
+        toast.info('暂无可查看的订单')
+        return
+    }
     navigate({ path: '/pages/order/order' })
 }
 
 onShow(() => {
+    hideNativeHomeButtonIfLocked()
     if (pickMode.value) return
     refreshActiveOrder()
 })
@@ -734,8 +784,7 @@ function staffShareOptions() {
         path: '/packages/pkg-catalog/pages/staff-detail/staff-detail',
         query: {
             id: staffId.value,
-            ...(date.value ? { date: date.value } : {}),
-            ...regionParams(region.value)
+            share: '1'
         },
         imageUrls: [...bannerImages, staffCover, ...workCovers, detailImg, staffAvatar],
         timelineImageUrls: [staffAvatar, ...bannerImages, staffCover, ...workCovers]
@@ -759,21 +808,40 @@ onLoad((options: any) => {
         loading.value = false
         return
     }
+    const isExternalShare = !pickRole.value && detectStaffShareOrExternalEntry(options || {})
+    if (isExternalShare && staffId.value > 0) activateShareLock(staffId.value)
+    if (
+        isShareLocked.value &&
+        !pickRole.value &&
+        staffId.value > 0 &&
+        staffId.value !== lockedStaffId.value
+    ) {
+        uni.redirectTo({ url: getLockedStaffDetailUrl() })
+        return
+    }
+    hideNativeHomeButtonIfLocked()
     // 分享直达时全局配置可能还没拉过：抢在首屏前补一次，品牌名 / 域名才能用于分享与图片
     if (!appStore.configLoaded) appStore.getConfig().catch(() => undefined)
-    const entryDate = String(options?.date || '')
-    resolveBookingContext(options || {}).then(async (ctx) => {
-        date.value = /^\d{4}-\d{2}-\d{2}$/.test(entryDate) ? ctx.date : tomorrowKey()
+    resolveBookingContext(options || {}, { ignoreEntryParams: isExternalShare }).then(async (ctx) => {
+        date.value = ctx.date
         region.value = ctx.region
         await loadScheduleRule()
-        if (minSelectableDate.value && date.value < minSelectableDate.value) {
-            date.value = minSelectableDate.value
+        if (
+            date.value &&
+            ((minSelectableDate.value && date.value < minSelectableDate.value) ||
+                (maxSelectableDate.value && date.value > maxSelectableDate.value))
+        ) {
+            date.value = ''
         }
-        if (maxSelectableDate.value && date.value > maxSelectableDate.value) {
-            date.value = maxSelectableDate.value
+        await load()
+        if (
+            !error.value &&
+            !pickMode.value &&
+            !isSinglePageMode() &&
+            (!dateReady.value || !regionReady.value)
+        ) {
+            nextTick(() => openScheduleSheet())
         }
-        saveBookingContext({ date: date.value, region: ctx.region })
-        load()
     })
 })
 </script>
@@ -968,6 +1036,10 @@ onLoad((options: any) => {
         border-radius: var(--r-pill);
         background: var(--c-success);
 
+        &.is-pending {
+            background: var(--c-ink-3);
+        }
+
         &.is-full {
             background: transparent;
             border: 1rpx solid var(--c-ink-3);
@@ -978,6 +1050,11 @@ onLoad((options: any) => {
         flex: none;
         font-weight: var(--fw-semibold);
         color: var(--c-ink);
+
+        &.is-placeholder {
+            color: var(--c-ink-3);
+            font-weight: 400;
+        }
     }
 
     &__avail-sep {
@@ -989,6 +1066,11 @@ onLoad((options: any) => {
         flex: 1;
         min-width: 0;
         color: var(--c-ink-2);
+
+        &.is-placeholder {
+            color: var(--c-ink-3);
+            font-weight: 400;
+        }
     }
 
     &__avail-status {
@@ -1072,6 +1154,11 @@ onLoad((options: any) => {
 
 .panel__inner {
     padding: 34rpx 42rpx 0;
+
+    &--after {
+        padding-top: 0;
+        padding-bottom: var(--sp-3);
+    }
 }
 
 .intro {

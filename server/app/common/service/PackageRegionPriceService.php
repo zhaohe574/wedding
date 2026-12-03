@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace app\common\service;
 
 use app\common\model\service\ServiceCityPool;
+use app\common\model\service\ServicePackage;
 use app\common\model\service\ServicePackageRegionPrice;
 
 /**
@@ -29,13 +30,9 @@ class PackageRegionPriceService
         }
 
         $rows = self::normalizeRegionPrices($regionPrices, true);
+        $now = time();
         ServicePackageRegionPrice::where('package_id', $packageId)->delete();
 
-        if (empty($rows)) {
-            return;
-        }
-
-        $now = time();
         foreach ($rows as &$row) {
             $row['package_id'] = $packageId;
             $row['staff_id'] = $staffId;
@@ -43,7 +40,41 @@ class PackageRegionPriceService
             $row['update_time'] = $now;
         }
 
-        (new ServicePackageRegionPrice())->saveAll($rows);
+        if (!empty($rows)) {
+            (new ServicePackageRegionPrice())->saveAll($rows);
+        }
+
+        $derivedPrice = self::deriveDisplayPrice($rows);
+        ServicePackage::where('id', $packageId)->update([
+            'price' => $derivedPrice,
+            'update_time' => $now,
+        ]);
+    }
+
+    /**
+     * @notes 由地区价派生套餐展示价（取所有地区价最小值）
+     * @param array $regionPrices
+     * @return float
+     */
+    public static function deriveDisplayPrice(array $regionPrices): float
+    {
+        $prices = [];
+        foreach ($regionPrices as $item) {
+            if (
+                is_array($item)
+                && array_key_exists('price', $item)
+                && is_numeric($item['price'])
+                && (float)$item['price'] >= 0
+            ) {
+                $prices[] = round((float)$item['price'], 2);
+            }
+        }
+
+        if (empty($prices)) {
+            return 0.00;
+        }
+
+        return round((float)min($prices), 2);
     }
 
     /**

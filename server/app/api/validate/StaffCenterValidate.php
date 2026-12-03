@@ -54,6 +54,8 @@ class StaffCenterValidate extends BaseValidate
         'sort' => 'integer|egt:0',
         'is_show' => 'in:0,1',
         'is_recommend' => 'in:0,1',
+        'include_butler' => 'in:0,1',
+        'include_director' => 'in:0,1',
         'status' => 'integer|egt:0',
         'only_due' => 'in:0,1',
         'remark' => 'max:255',
@@ -160,6 +162,8 @@ class StaffCenterValidate extends BaseValidate
         'original_price.float' => '原价格式不正确',
         'original_price.egt' => '原价不能小于0',
         'region_prices.array' => '地区价格格式错误',
+        'include_butler.in' => '包含婚礼管家参数错误',
+        'include_director.in' => '包含婚礼督导参数错误',
         'duration.integer' => '服务时长格式不正确',
         'duration.egt' => '服务时长不能小于0',
         'content' => '内容格式错误',
@@ -306,16 +310,14 @@ class StaffCenterValidate extends BaseValidate
 
     public function scenePackageAdd(): StaffCenterValidate
     {
-        return $this->only(['name', 'price', 'original_price', 'description', 'image', 'region_prices', 'duration', 'sort', 'is_show', 'is_recommend', 'addon_ids'])
-            ->append('name', 'require')
-            ->append('price', 'require');
+        return $this->only(['name', 'price', 'original_price', 'description', 'image', 'region_prices', 'duration', 'sort', 'is_show', 'is_recommend', 'include_butler', 'include_director', 'addon_ids'])
+            ->append('name', 'require');
     }
 
     public function scenePackageUpdate(): StaffCenterValidate
     {
-        return $this->only(['package_id', 'name', 'price', 'original_price', 'description', 'image', 'region_prices', 'duration', 'sort', 'is_show', 'is_recommend', 'addon_ids'])
-            ->append('name', 'require')
-            ->append('price', 'require');
+        return $this->only(['package_id', 'name', 'price', 'original_price', 'description', 'image', 'region_prices', 'duration', 'sort', 'is_show', 'is_recommend', 'include_butler', 'include_director', 'addon_ids'])
+            ->append('name', 'require');
     }
 
     public function scenePackageLists(): StaffCenterValidate

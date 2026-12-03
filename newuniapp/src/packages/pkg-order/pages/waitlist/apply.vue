@@ -120,6 +120,7 @@
 
                 <!-- 替代出口：不抢主行动，也不编「同档期还有 2 位」 -->
                 <view
+                    v-if="!isShareLocked"
                     hover-class="is-pressed"
                     class="alt"
                     aria-role="button"
@@ -240,7 +241,9 @@ import { useLockFn } from '@/hooks/useLockFn'
 import { toast } from '@/composables/useToast'
 import { resolveErrorView } from '@/utils/resolveErrorView'
 import { report } from '@/platform/report'
+import { preloadSubscribeTemplates, requestSubscribe } from '@/platform/subscribe'
 import { remindBeforeOaAction } from '@/utils/oa-reminder'
+import { getLockedStaffDetailUrl, isShareLocked, lockedStaffId } from '@/utils/share-lock'
 
 interface PkgOption {
     id: number
@@ -418,6 +421,7 @@ function scrollRules() {
 }
 
 function goQuery() {
+    if (isShareLocked.value) return
     navigate({ path: '/pages/query/query' })
 }
 
@@ -459,6 +463,8 @@ async function submit() {
     }
     submitting.value = true
     try {
+        // 同步手势栈内请求候补档期释放订阅授权（拒绝不阻断提交）
+        await requestSubscribe(['schedule_remind'])
         await lockFn()
     } finally {
         submitting.value = false
@@ -494,8 +500,14 @@ async function doSubmit() {
 }
 
 onLoad((options: any) => {
+    preloadSubscribeTemplates(['schedule_remind']).catch(() => undefined)
     staffId.value =
         Number(options?.hostId || options?.staffId || options?.staff_id || options?.id || 0) || 0
+    // 锁定态只能给锁定本人申请候补，其他人员参数一律回锁定人员详情
+    if (isShareLocked.value && staffId.value > 0 && staffId.value !== lockedStaffId.value) {
+        uni.redirectTo({ url: getLockedStaffDetailUrl() })
+        return
+    }
     packageId.value = Number(options?.packageId || options?.package_id || 0) || 0
     loadMobile()
     // 与详情/预约同一套上下文兜底：候补页的套餐价也必须按真实日期+地区算

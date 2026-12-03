@@ -20,6 +20,7 @@ import { startConsult } from '@/api/service'
 import { toast } from '@/composables/useToast'
 import { report } from '@/platform/report'
 import { useTabQueryStore } from '@/stores/tabQuery'
+import { isShareLocked, isUrlAllowedInShareLock, safeReturnToLockedStaff } from './share-lock'
 
 export { isDecorateLinkConfigured, isWechatContactLink, normalizeDecorateLink }
 export type { DecorateLink }
@@ -490,9 +491,14 @@ export function navigate(link?: LinkConfig | string, fallbackTab = '/pages/index
             toast.info('外部网页链接无效')
             return
         }
+        const targetUrl = `/pages/webview/webview?url=${encodeURIComponent(webUrl)}`
+        if (isShareLocked.value && !isUrlAllowedInShareLock(targetUrl)) return
         uni.navigateTo({
-            url: `/pages/webview/webview?url=${encodeURIComponent(webUrl)}`,
-            fail: () => uni.switchTab({ url: fallbackTab })
+            url: targetUrl,
+            fail: () => {
+                if (isShareLocked.value) return
+                uni.switchTab({ url: fallbackTab })
+            }
         })
         return
     }
@@ -505,9 +511,14 @@ export function navigate(link?: LinkConfig | string, fallbackTab = '/pages/index
 
     // 外链走 webview
     if (/^https?:\/\//i.test(url)) {
+        const targetUrl = `/pages/webview/webview?url=${encodeURIComponent(url)}`
+        if (isShareLocked.value && !isUrlAllowedInShareLock(targetUrl)) return
         uni.navigateTo({
-            url: `/pages/webview/webview?url=${encodeURIComponent(url)}`,
-            fail: () => uni.switchTab({ url: fallbackTab })
+            url: targetUrl,
+            fail: () => {
+                if (isShareLocked.value) return
+                uni.switchTab({ url: fallbackTab })
+            }
         })
         return
     }
@@ -523,18 +534,29 @@ export function navigate(link?: LinkConfig | string, fallbackTab = '/pages/index
     }
 
     if (TAB_PAGES.has(path)) {
+        // 锁定态下 tab 页一律不可达：不写 tab query、也不 switchTab
+        if (isShareLocked.value) return
         forwardTabQueryIfAny(path, queryStr, linkObj.query)
         uni.switchTab({ url: path })
         return
     }
 
-    uni.navigateTo({ url, fail: () => uni.switchTab({ url: fallbackTab }) })
+    if (isShareLocked.value && !isUrlAllowedInShareLock(url)) return
+
+    uni.navigateTo({
+        url,
+        fail: () => {
+            if (isShareLocked.value) return
+            uni.switchTab({ url: fallbackTab })
+        }
+    })
 }
 
-/** 返回上一页，无栈时回首页 */
+/** 返回上一页，无栈时回首页（锁定态回锁定人员详情） */
 export function back(fallbackTab = '/pages/index/index') {
     const pages = getCurrentPages()
     if (pages.length > 1) uni.navigateBack()
+    else if (isShareLocked.value) safeReturnToLockedStaff()
     else uni.switchTab({ url: fallbackTab })
 }
 
@@ -546,7 +568,8 @@ export function redirectNotFound(rawPath?: string, query?: Record<string, any>):
     const cleaned = String(rawPath || '').trim()
     if (!cleaned) {
         report('page_error', { message: '页面不存在', endpoint: '' })
-        uni.switchTab({ url: '/pages/index/index' })
+        if (isShareLocked.value) safeReturnToLockedStaff()
+        else uni.switchTab({ url: '/pages/index/index' })
         return
     }
     const normalized = cleaned.startsWith('/') ? cleaned : `/${cleaned}`
@@ -557,7 +580,14 @@ export function redirectNotFound(rawPath?: string, query?: Record<string, any>):
 
     if (!targetUrl || !targetPath || !IMPLEMENTED.has(targetPath) || targetPath === normalized) {
         report('page_error', { message: '页面不存在', endpoint: normalized })
-        uni.switchTab({ url: '/pages/index/index' })
+        if (isShareLocked.value) safeReturnToLockedStaff()
+        else uni.switchTab({ url: '/pages/index/index' })
+        return
+    }
+
+    // 锁定态：目标不在白名单就回锁定人员详情，绝不放行 redirectTo
+    if (isShareLocked.value && !isUrlAllowedInShareLock(targetUrl)) {
+        safeReturnToLockedStaff()
         return
     }
 
@@ -572,7 +602,10 @@ export function redirectNotFound(rawPath?: string, query?: Record<string, any>):
         fail: () =>
             uni.reLaunch({
                 url: targetUrl,
-                fail: () => uni.switchTab({ url: '/pages/index/index' })
+                fail: () => {
+                    if (isShareLocked.value) safeReturnToLockedStaff()
+                    else uni.switchTab({ url: '/pages/index/index' })
+                }
             })
     })
 }

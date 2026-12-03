@@ -134,6 +134,11 @@ import { useBrand } from '@/composables/useBrand'
 import { getDecorate } from '@/api/home'
 import { findWidget, normalizeLoginHeroContent, parseDecoratePage } from '@shared/contracts'
 import { shouldRemindAfterLogin, remindBeforeOaAction } from '@/utils/oa-reminder'
+import {
+    isShareLocked,
+    isUrlAllowedInShareLock,
+    safeReturnToLockedStaff
+} from '@/utils/share-lock'
 
 const DEFAULT_HERO_IMAGE = '/static/images/hero-ceremony.jpg'
 const heroImage = ref(DEFAULT_HERO_IMAGE)
@@ -445,6 +450,11 @@ async function finish() {
     // ① 守卫拦下的目标页：那一页压根没进过栈，只能跳过去（不是「回去」）
     if (target && target.indexOf('/pages/login/login') === -1) {
         const path = target.split('?')[0]
+        // 分享独占锁定：Tab 页与白名单外目标一律不放行，回到锁定人员详情
+        if (isShareLocked.value && (TAB_PAGES.has(path) || !isUrlAllowedInShareLock(target))) {
+            safeReturnToLockedStaff()
+            return
+        }
         if (TAB_PAGES.has(path)) {
             uni.switchTab({ url: path })
             return
@@ -464,8 +474,9 @@ async function finish() {
         return
     }
 
-    // ③ 无来源（深链直接落到登录页）：回「我的」
-    uni.switchTab({ url: '/pages/user/user' })
+    // ③ 无来源（深链直接落到登录页）：锁定态回锁定人员详情，否则回「我的」
+    if (isShareLocked.value) safeReturnToLockedStaff()
+    else uni.switchTab({ url: '/pages/user/user' })
 }
 </script>
 

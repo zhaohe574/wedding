@@ -117,6 +117,16 @@ export function normalizeRawRegionPrices(raw: unknown): StaffPackageRegionPriceI
     return result
 }
 
+/** 由地区价最低价派生套餐展示起价；无地区价返回 0 */
+export function derivePackagePrice(flat: StaffPackageRegionPriceItem[]): number {
+    const clean = normalizeRawRegionPrices(flat)
+    const prices = clean
+        .filter((item) => Number.isFinite(item.price) && item.price >= 0)
+        .map((item) => Math.round(item.price * 100) / 100)
+    if (!prices.length) return 0
+    return Math.min(...prices)
+}
+
 /** 按省级 / 城市 / 同城同价区县分组并稳定排序 */
 export function groupRegionPrices(flat: StaffPackageRegionPriceItem[]): RegionPriceGroup[] {
     const clean = normalizeRawRegionPrices(flat)

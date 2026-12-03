@@ -1228,7 +1228,7 @@ class StaffCenterLogic extends BaseLogic
 
         $query = ServicePackage::where('staff_id', $staffId)
             ->where('delete_time', null)
-            ->field('id, staff_id, category_id, name, price, original_price, description, image, duration, sort, is_show, is_recommend')
+            ->field('id, staff_id, category_id, name, price, original_price, description, image, duration, sort, is_show, is_recommend, include_butler, include_director')
             ->order('sort', 'desc')
             ->order('id', 'desc');
 
@@ -3267,9 +3267,7 @@ class StaffCenterLogic extends BaseLogic
             'name' => array_key_exists('name', $params)
                 ? (string)$params['name']
                 : (string)($existing->name ?? ''),
-            'price' => array_key_exists('price', $params)
-                ? round((float)$params['price'], 2)
-                : round((float)($existing->price ?? 0), 2),
+            'price' => $existing ? round((float)($existing->price ?? 0), 2) : 0.00,
             'original_price' => array_key_exists('original_price', $params)
                 ? round((float)$params['original_price'], 2)
                 : round((float)($existing->original_price ?? 0), 2),
@@ -3291,6 +3289,12 @@ class StaffCenterLogic extends BaseLogic
             'duration' => array_key_exists('duration', $params)
                 ? (int)$params['duration']
                 : (int)($existing->duration ?? 0),
+            'include_butler' => array_key_exists('include_butler', $params)
+                ? (int)$params['include_butler']
+                : (int)($existing->include_butler ?? 0),
+            'include_director' => array_key_exists('include_director', $params)
+                ? (int)$params['include_director']
+                : (int)($existing->include_director ?? 0),
             'update_time' => time(),
         ];
 
@@ -4302,7 +4306,7 @@ class StaffCenterLogic extends BaseLogic
             'upcoming_availability' => $availability,
             'available_days_14d' => $availableDays14d,
             'qrcode_image_url' => (string)($qrcodeConfig['schedule_qrcode_image_url'] ?? ''),
-            'share_path' => '/packages/pkg-catalog/pages/staff-detail/staff-detail?id=' . $staffId,
+            'share_path' => '/packages/pkg-catalog/pages/staff-detail/staff-detail?id=' . $staffId . '&share=1',
         ];
     }
 

@@ -70,7 +70,7 @@ class PackageLogic extends BaseLogic
                     'category_id' => $categoryId,
                     'staff_id' => $staffId,
                     'name' => $params['name'],
-                    'price' => $params['price'] ?? 0,
+                    'price' => 0,
                     'original_price' => $params['original_price'] ?? 0,
                     'duration' => $params['duration'] ?? 0,
                     'image' => $params['image'] ?? '',
@@ -78,6 +78,8 @@ class PackageLogic extends BaseLogic
                     'sort' => $params['sort'] ?? 0,
                     'is_show' => $params['is_show'] ?? 1,
                     'is_recommend' => $params['is_recommend'] ?? 0,
+                    'include_butler' => (int)($params['include_butler'] ?? 0),
+                    'include_director' => (int)($params['include_director'] ?? 0),
                     'create_time' => time(),
                     'update_time' => time(),
                 ]);
@@ -126,7 +128,6 @@ class PackageLogic extends BaseLogic
                 'category_id' => $categoryId,
                 'staff_id' => $staffId,
                 'name' => $params['name'],
-                'price' => $params['price'] ?? $package->price,
                 'original_price' => $params['original_price'] ?? $package->original_price,
                 'duration' => $params['duration'] ?? $package->duration,
                 'image' => $params['image'] ?? $package->image,
@@ -134,6 +135,8 @@ class PackageLogic extends BaseLogic
                 'sort' => $params['sort'] ?? $package->sort,
                 'is_show' => $params['is_show'] ?? $package->is_show,
                 'is_recommend' => $params['is_recommend'] ?? $package->is_recommend,
+                'include_butler' => array_key_exists('include_butler', $params) ? (int)$params['include_butler'] : (int)($package->include_butler ?? 0),
+                'include_director' => array_key_exists('include_director', $params) ? (int)$params['include_director'] : (int)($package->include_director ?? 0),
                 'update_time' => time(),
             ];
 
@@ -256,7 +259,7 @@ class PackageLogic extends BaseLogic
         }
 
         $list = $query->order('sort desc, id desc')
-            ->field('id, staff_id, category_id, name, price, original_price, description, image, sort, is_show, is_recommend')
+            ->field('id, staff_id, category_id, name, price, original_price, description, image, sort, is_show, is_recommend, include_butler, include_director')
             ->select()
             ->toArray();
 
@@ -316,7 +319,7 @@ class PackageLogic extends BaseLogic
                     'category_id' => $categoryId,
                     'staff_id' => $staffId,
                     'name' => $packageData['name'],
-                    'price' => $packageData['price'] ?? 0,
+                    'price' => 0,
                     'original_price' => $packageData['original_price'] ?? 0,
                     'duration' => $packageData['duration'] ?? 0,
                     'image' => $packageData['image'] ?? '',
@@ -324,6 +327,8 @@ class PackageLogic extends BaseLogic
                     'sort' => $packageData['sort'] ?? 0,
                     'is_show' => $packageData['is_show'] ?? 1,
                     'is_recommend' => $packageData['is_recommend'] ?? 0,
+                    'include_butler' => (int)($packageData['include_butler'] ?? 0),
+                    'include_director' => (int)($packageData['include_director'] ?? 0),
                     'create_time' => time(),
                     'update_time' => time(),
                 ]);
