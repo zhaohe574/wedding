@@ -121,6 +121,9 @@
                             </div>
                             <div class="entity-cell__main">
                                 <div class="entity-cell__name">{{ row.name }}</div>
+                                <div v-if="Number(row.is_recommend) === 1" class="entity-cell__tags">
+                                    <el-tag type="warning" size="small" effect="plain">推荐</el-tag>
+                                </div>
                                 <div v-if="row.description" class="entity-cell__desc">
                                     {{ row.description }}
                                 </div>
@@ -217,6 +220,7 @@ type StaffAddonRow = {
     package_ids: number[]
     sort: number
     is_show: number
+    is_recommend: number
 } & Record<string, unknown>
 
 const activePane = ref<'package' | 'addon'>('package')
@@ -282,6 +286,7 @@ const loadAddonConfig = async () => {
                 : [],
             sort: Number(item.sort ?? 0),
             is_show: Number(item.is_show ?? 1),
+            is_recommend: Number(item.is_recommend ?? 0),
         })) as StaffAddonRow[]
     } finally {
         addonLoading.value = false

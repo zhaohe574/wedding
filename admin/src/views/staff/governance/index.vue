@@ -13,6 +13,7 @@
  * Tab 按 perms 过滤；各 Tab 内部只局部提交自己业务域的字段。
  */
 import TagPage from '@/views/service/tag/index.vue'
+import StaffBadgePage from '@/views/staff/badge/index.vue'
 import CertificatePage from '@/views/staff/certificate/index.vue'
 import ConfirmLetterPage from '@/views/staff/confirm_letter/index.vue'
 import TagReviewPage from '@/views/staff/tag_review/index.vue'
@@ -34,8 +35,14 @@ const tabs = [
         component: TagReviewPage
     },
     {
+        name: 'badges',
+        label: '官方头衔标签',
+        perms: ['ops.staffBadge/lists'],
+        component: StaffBadgePage
+    },
+    {
         name: 'tags',
-        label: '服务人员标签',
+        label: '风格特长标签',
         perms: ['ops.styleTag/lists'],
         component: TagPage
     },

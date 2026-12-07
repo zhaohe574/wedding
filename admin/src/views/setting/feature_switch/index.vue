@@ -248,8 +248,32 @@
                 <el-form-item label="自主挑选婚礼管家">
                     <el-switch v-model="formData.booking_butler_self_pick" :active-value="1" :inactive-value="0" />
                 </el-form-item>
+                <el-form-item v-if="formData.booking_butler_self_pick === 0" label="婚礼管家统一价">
+                    <div class="feature-switch__unit-field">
+                        <el-input-number
+                            v-model="formData.booking_butler_uniform_price"
+                            :min="0"
+                            :max="999999"
+                            :precision="2"
+                            controls-position="right"
+                        />
+                        <span class="feature-switch__unit">元</span>
+                    </div>
+                </el-form-item>
                 <el-form-item label="自主挑选婚礼督导">
                     <el-switch v-model="formData.booking_director_self_pick" :active-value="1" :inactive-value="0" />
+                </el-form-item>
+                <el-form-item v-if="formData.booking_director_self_pick === 0" label="婚礼督导统一价">
+                    <div class="feature-switch__unit-field">
+                        <el-input-number
+                            v-model="formData.booking_director_uniform_price"
+                            :min="0"
+                            :max="999999"
+                            :precision="2"
+                            controls-position="right"
+                        />
+                        <span class="feature-switch__unit">元</span>
+                    </div>
                 </el-form-item>
             </el-card>
 
@@ -443,6 +467,8 @@ const formData = reactive({
     order_complete_by_staff: 0,
     booking_butler_self_pick: 1,
     booking_director_self_pick: 1,
+    booking_butler_uniform_price: 0,
+    booking_director_uniform_price: 0,
     enable_deposit_mode: 0,
     deposit_type: 'ratio',
     deposit_value: 30,
@@ -493,6 +519,8 @@ const getData = async () => {
     Object.assign(formData, featureData || {}, transactionData || {})
     formData.booking_butler_self_pick = Number(featureData?.booking_butler_self_pick ?? 1)
     formData.booking_director_self_pick = Number(featureData?.booking_director_self_pick ?? 1)
+    formData.booking_butler_uniform_price = Number(featureData?.booking_butler_uniform_price ?? 0)
+    formData.booking_director_uniform_price = Number(featureData?.booking_director_uniform_price ?? 0)
     formData.risk_rank_ability_options = Array.isArray(featureData?.risk_rank_ability_options)
         ? featureData.risk_rank_ability_options
         : defaultRiskAbilityOptions
@@ -519,6 +547,8 @@ const handleSubmit = async () => {
             order_complete_by_staff: formData.order_complete_by_staff,
             booking_butler_self_pick: formData.booking_butler_self_pick,
             booking_director_self_pick: formData.booking_director_self_pick,
+            booking_butler_uniform_price: Number(formData.booking_butler_uniform_price ?? 0),
+            booking_director_uniform_price: Number(formData.booking_director_uniform_price ?? 0),
             enable_deposit_mode: formData.enable_deposit_mode,
             deposit_type: formData.deposit_type,
             deposit_value: formData.deposit_value,

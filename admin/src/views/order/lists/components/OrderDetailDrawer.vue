@@ -505,11 +505,20 @@ const relatedRows = computed<ServiceDetailRow[]>(() => {
     items.forEach((item: any) => {
         const price = Number(item.price || 0)
         const qty = Number(item.quantity || 1)
-        const staffName = item.staff_name || item.staff?.name || '待分配'
+        const roleLabel = String(item.item_meta?.role_label || '').trim()
+        const rawPkg = String(item.package_name || item.package?.name || '').trim()
+        const rawStaff = String(item.staff_name || item.staff?.name || '').trim()
+        const isUniformAssigned = Number(item.staff_id || 0) === 0
+        const title = isUniformAssigned
+            ? roleLabel && rawPkg && rawPkg !== roleLabel
+                ? `${roleLabel} · ${rawPkg}`
+                : roleLabel || rawPkg || '协作服务'
+            : rawPkg || '协作服务'
+        const staffName = isUniformAssigned ? rawStaff || '平台统一安排' : rawStaff || '待分配'
         const status = Number(item.item_status || 0)
         rows.push({
             key: `item-${item.id}`,
-            title: item.package_name || item.package?.name || '协作服务',
+            title,
             typeText: item.item_type_desc || '协作服务',
             typeTagType: 'success',
             description: item.package_description || '',

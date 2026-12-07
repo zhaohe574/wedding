@@ -8,6 +8,7 @@
  * Tab 按 perms 过滤；子页面通过 tabs 数组挂载，原路由保持不变。
  */
 import PosterAssetsTab from '@/views/setting/website/components/PosterAssetsTab.vue'
+import ShareImagesTab from '@/views/setting/website/components/ShareImagesTab.vue'
 import WebsiteFilingPage from '@/views/setting/website/filing.vue'
 import WebsiteInfoPage from '@/views/setting/website/information.vue'
 import WebsiteProtocolPage from '@/views/setting/website/protocol.vue'
@@ -25,6 +26,12 @@ const tabs = [
         label: '海报资源',
         perms: ['setting.order_confirm_letter/fontLists', 'setting.web.web_setting/getWebsite'],
         component: PosterAssetsTab
+    },
+    {
+        name: 'share',
+        label: '分享图片',
+        perms: ['setting.web.web_setting/getWebsite'],
+        component: ShareImagesTab
     },
     {
         name: 'filing',

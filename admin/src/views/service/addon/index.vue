@@ -40,6 +40,12 @@
                         <el-option label="下架" :value="0" />
                     </el-select>
                 </el-form-item>
+                <el-form-item class="w-[140px]" label="推荐">
+                    <el-select v-model="queryParams.is_recommend" placeholder="全部" clearable>
+                        <el-option label="推荐" :value="1" />
+                        <el-option label="普通" :value="0" />
+                    </el-select>
+                </el-form-item>
                 <el-form-item>
                     <el-button type="primary" @click="resetPage">查询</el-button>
                     <el-button @click="resetParams">重置</el-button>
@@ -70,7 +76,17 @@
                             </div>
                         </div>
                         <div class="addon-cell__main">
-                            <div class="addon-cell__name">{{ row.name }}</div>
+                            <div class="addon-cell__title">
+                                <span class="addon-cell__name">{{ row.name }}</span>
+                                <el-tag
+                                    v-if="Number(row.is_recommend) === 1"
+                                    type="warning"
+                                    size="small"
+                                    effect="plain"
+                                >
+                                    推荐
+                                </el-tag>
+                            </div>
                             <div v-if="row.description" class="addon-cell__desc">
                                 {{ row.description }}
                             </div>
@@ -167,7 +183,8 @@ const queryParams = reactive({
     name: '',
     staff_id: '',
     category_id: '',
-    is_show: ''
+    is_show: '',
+    is_recommend: ''
 })
 
 const staffOptions = ref<any[]>([])
@@ -297,8 +314,16 @@ onMounted(() => {
     min-width: 0;
 }
 
+.addon-cell__title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
 .addon-cell__name {
     overflow: hidden;
+    min-width: 0;
     font-size: 14px;
     font-weight: 500;
     color: var(--admin-color-title);

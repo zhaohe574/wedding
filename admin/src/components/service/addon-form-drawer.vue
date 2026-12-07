@@ -126,6 +126,12 @@
                             <el-radio-button :value="0">下架</el-radio-button>
                         </el-radio-group>
                     </el-form-item>
+                    <el-form-item label="是否推荐">
+                        <el-radio-group v-model="form.is_recommend">
+                            <el-radio-button :value="0">普通</el-radio-button>
+                            <el-radio-button :value="1">推荐</el-radio-button>
+                        </el-radio-group>
+                    </el-form-item>
                 </div>
             </section>
         </el-form>
@@ -158,6 +164,7 @@ interface AddonFormState {
     description: string
     sort: number
     is_show: number
+    is_recommend: number
 }
 
 const props = withDefaults(
@@ -198,7 +205,8 @@ const createEmptyForm = (): AddonFormState => ({
     package_ids: [],
     description: '',
     sort: 0,
-    is_show: 1
+    is_show: 1,
+    is_recommend: 0
 })
 
 const form = reactive<AddonFormState>(createEmptyForm())
@@ -263,7 +271,8 @@ const normalizeForm = (data: Record<string, any> | null | undefined): AddonFormS
         : [],
     description: String(data?.description ?? ''),
     sort: Number(data?.sort ?? 0),
-    is_show: Number(data?.is_show ?? 1)
+    is_show: Number(data?.is_show ?? 1),
+    is_recommend: Number(data?.is_recommend ?? 0)
 })
 
 watch(
@@ -304,7 +313,8 @@ const handleSubmit = async () => {
         package_ids: [...form.package_ids],
         description: form.description,
         sort: Number(form.sort ?? 0),
-        is_show: Number(form.is_show ?? 1)
+        is_show: Number(form.is_show ?? 1),
+        is_recommend: Number(form.is_recommend ?? 0)
     }
     if (props.mode === 'admin') {
         payload.staff_id = form.staff_id

@@ -119,8 +119,32 @@
                 <el-form-item label="自主挑选婚礼管家">
                     <el-switch v-model="formData.booking_butler_self_pick" :active-value="1" :inactive-value="0" />
                 </el-form-item>
+                <el-form-item v-if="formData.booking_butler_self_pick === 0" label="婚礼管家统一价">
+                    <div class="trade-rules__unit-field">
+                        <el-input-number
+                            v-model="formData.booking_butler_uniform_price"
+                            :min="0"
+                            :max="999999"
+                            :precision="2"
+                            controls-position="right"
+                        />
+                        <span class="trade-rules__unit">元</span>
+                    </div>
+                </el-form-item>
                 <el-form-item label="自主挑选婚礼督导">
                     <el-switch v-model="formData.booking_director_self_pick" :active-value="1" :inactive-value="0" />
+                </el-form-item>
+                <el-form-item v-if="formData.booking_director_self_pick === 0" label="婚礼督导统一价">
+                    <div class="trade-rules__unit-field">
+                        <el-input-number
+                            v-model="formData.booking_director_uniform_price"
+                            :min="0"
+                            :max="999999"
+                            :precision="2"
+                            controls-position="right"
+                        />
+                        <span class="trade-rules__unit">元</span>
+                    </div>
                 </el-form-item>
             </el-card>
 
@@ -232,6 +256,8 @@ const createDefault = () => ({
     order_complete_by_staff: 0,
     booking_butler_self_pick: 1,
     booking_director_self_pick: 1,
+    booking_butler_uniform_price: 0,
+    booking_director_uniform_price: 0,
     cancel_unpaid_orders: 1,
     cancel_unpaid_orders_times: 30,
     staff_confirm_timeout_enabled: 0,
@@ -283,6 +309,8 @@ const getData = async () => {
         order_complete_by_staff: Number(featureData?.order_complete_by_staff ?? 0),
         booking_butler_self_pick: Number(featureData?.booking_butler_self_pick ?? 1),
         booking_director_self_pick: Number(featureData?.booking_director_self_pick ?? 1),
+        booking_butler_uniform_price: Number(featureData?.booking_butler_uniform_price ?? 0),
+        booking_director_uniform_price: Number(featureData?.booking_director_uniform_price ?? 0),
         cancel_unpaid_orders: Number(transactionData?.cancel_unpaid_orders ?? 1),
         cancel_unpaid_orders_times: Number(transactionData?.cancel_unpaid_orders_times ?? 30),
         staff_confirm_timeout_enabled: Number(transactionData?.staff_confirm_timeout_enabled ?? 0),
@@ -312,7 +340,9 @@ const handleSave = async () => {
                 order_complete_by_user: formData.order_complete_by_user,
                 order_complete_by_staff: formData.order_complete_by_staff,
                 booking_butler_self_pick: formData.booking_butler_self_pick,
-                booking_director_self_pick: formData.booking_director_self_pick
+                booking_director_self_pick: formData.booking_director_self_pick,
+                booking_butler_uniform_price: Number(formData.booking_butler_uniform_price ?? 0),
+                booking_director_uniform_price: Number(formData.booking_director_uniform_price ?? 0)
             }),
             setTransactionSettingsConfig({
                 cancel_unpaid_orders: formData.cancel_unpaid_orders,

@@ -11,6 +11,9 @@
                             <h1 class="admin-edit-title">
                                 {{ isEditing ? formData.name || '未命名人员' : '新建服务人员' }}
                             </h1>
+                            <el-tag v-if="isEditing && Number(formData.is_top) === 1" type="danger" effect="dark" class="staff-top-tag">
+                                置顶
+                            </el-tag>
                             <el-tag v-if="isEditing && Number(formData.is_recommend) === 1" type="warning" effect="plain">
                                 推荐
                             </el-tag>
@@ -156,6 +159,15 @@
                                 <el-form-item label="排序" prop="sort">
                                     <el-input-number v-model="formData.sort" :min="0" :max="9999" class="w-full" />
                                 </el-form-item>
+                                <el-form-item label="是否置顶" prop="is_top">
+                                    <el-radio-group v-model="formData.is_top">
+                                        <el-radio :value="1">是</el-radio>
+                                        <el-radio :value="0">否</el-radio>
+                                    </el-radio-group>
+                                </el-form-item>
+                                <el-form-item v-if="Number(formData.is_top) === 1" label="置顶权重" prop="top_sort">
+                                    <el-input-number v-model="formData.top_sort" :min="0" :max="9999" class="w-full" />
+                                </el-form-item>
                                 <el-form-item label="是否推荐" prop="is_recommend">
                                     <el-radio-group v-model="formData.is_recommend">
                                         <el-radio :value="1">是</el-radio>
@@ -192,6 +204,15 @@
                                         <div class="staff-list-intro-preview__main">
                                             <div class="staff-list-intro-preview__name">
                                                 {{ formData.name || '服务人员姓名' }}
+                                                <el-tag
+                                                    v-if="Number(formData.is_top) === 1"
+                                                    size="small"
+                                                    type="danger"
+                                                    effect="dark"
+                                                    class="staff-top-tag"
+                                                >
+                                                    置顶
+                                                </el-tag>
                                                 <el-tag
                                                     v-if="Number(formData.is_recommend) === 1"
                                                     size="small"
@@ -270,9 +291,77 @@
                     </el-tab-pane>
 
                     <el-tab-pane label="标签设置" name="tags">
+                        <div class="admin-edit-section mb-4">
+                            <div class="admin-edit-section__header flex items-center justify-between gap-2">
+                                <div class="admin-edit-section__title">官方头衔标签</div>
+                                <el-button
+                                    v-if="canAssignAdminBadges && formData.badge_ids.length"
+                                    type="primary"
+                                    link
+                                    @click="clearFormBadges"
+                                >
+                                    清空
+                                </el-button>
+                            </div>
+                            <div v-if="canAssignAdminBadges" class="staff-badge-options">
+                                <button
+                                    v-for="badge in availableBadges"
+                                    :key="badge.id"
+                                    type="button"
+                                    class="staff-badge-option"
+                                    :class="{ 'is-active': formData.badge_ids.includes(badge.id) }"
+                                    :aria-pressed="formData.badge_ids.includes(badge.id)"
+                                    @click="toggleFormBadge(badge.id)"
+                                >
+                                    <StaffBadgePill
+                                        :label="badge.name"
+                                        :style-key="badge.style_key"
+                                        :icon-key="badge.icon_key"
+                                        size="md"
+                                    />
+                                </button>
+                                <span v-if="!availableBadges.length" class="admin-edit-muted">暂无可选头衔</span>
+                            </div>
+                            <div v-else class="staff-badge-options">
+                                <StaffBadgePill
+                                    v-for="badge in detailAdminBadges"
+                                    :key="badge.id"
+                                    :label="badge.name"
+                                    :style-key="badge.style_key"
+                                    :icon-key="badge.icon_key"
+                                    size="md"
+                                />
+                                <span v-if="!detailAdminBadges.length" class="admin-edit-muted">暂无官方头衔</span>
+                            </div>
+                        </div>
+
+                        <div v-if="isEditing" class="admin-edit-section mb-4">
+                            <div class="admin-edit-section__header flex items-center justify-between gap-2">
+                                <div class="admin-edit-section__title">服务团队身份</div>
+                                <el-button
+                                    v-perms="['ops.staffTeam/lists']"
+                                    type="primary"
+                                    link
+                                    @click="router.push({ path: staffTeamPath })"
+                                >
+                                    管理团队
+                                </el-button>
+                            </div>
+                            <div class="staff-team-badge-row">
+                                <StaffBadgePill
+                                    v-if="detailTeamBadge"
+                                    kind="team"
+                                    :team-role="detailTeamBadge.role"
+                                    :label="detailTeamBadge.label"
+                                    size="md"
+                                />
+                                <span v-else class="admin-edit-muted">未加入服务团队</span>
+                            </div>
+                        </div>
+
                         <div class="admin-edit-section">
                             <div class="admin-edit-section__header">
-                                <div class="admin-edit-section__title">标签分组</div>
+                                <div class="admin-edit-section__title">风格特长标签</div>
                             </div>
                             <el-form-item class="staff-tag-form-item !mb-0" label="风格标签">
                                 <el-checkbox-group v-model="formData.tag_ids" class="staff-tag-groups">
@@ -401,7 +490,17 @@
                                     </el-table-column>
                                     <el-table-column label="附加项名称" min-width="200">
                                         <template #default="{ row }">
-                                            <div class="staff-entity__name">{{ row.name }}</div>
+                                            <div class="staff-entity__title">
+                                                <span class="staff-entity__name">{{ row.name }}</span>
+                                                <el-tag
+                                                    v-if="Number(row.is_recommend) === 1"
+                                                    type="warning"
+                                                    size="small"
+                                                    effect="plain"
+                                                >
+                                                    推荐
+                                                </el-tag>
+                                            </div>
                                             <div v-if="row.description" class="staff-entity__desc">
                                                 {{ row.description }}
                                             </div>
@@ -882,6 +981,7 @@ import type { FormInstance } from 'element-plus'
 import { getUserDetail,getUserList } from '@/api/consumer'
 import {
     staffAdd,
+    staffBadgeAll,
     staffBannerAdd,
     staffBannerDelete,
     staffBannerEdit,
@@ -921,10 +1021,13 @@ import { categoryTree, styleTagAll } from '@/api/service'
 import AddonFormDrawer from '@/components/service/addon-form-drawer.vue'
 import PackageFormDrawer from '@/components/service/package-form-drawer.vue'
 import PackageRegionPriceSummary from '@/components/service/package-region-price-summary.vue'
+import StaffBadgePill from '@/components/staff-badge-pill/index.vue'
 import LongDetailEditor from '@/components/staff/long-detail-editor.vue'
 import ScheduleConfirmLetterDesigner from '@/components/staff/schedule-confirm-letter-designer.vue'
 import { useDictOptions } from '@/hooks/useDictOptions'
 import useMultipleTabs from '@/hooks/useMultipleTabs'
+import { getRoutePath } from '@/router'
+import useUserStore from '@/stores/modules/user'
 import feedback from '@/utils/feedback'
 
 const route = useRoute()
@@ -950,6 +1053,20 @@ const editingAddon = ref<Record<string, any> | null>(null)
 const staffSn = ref('')
 const displayPriceText = ref('')
 const groupedTags = ref<Record<string, any[]>>({})
+const availableBadges = ref<any[]>([])
+const detailAdminBadges = ref<any[]>([])
+const detailTeamBadge = ref<any>(null)
+const userStore = useUserStore()
+const staffTeamPath = computed(() => getRoutePath('ops.staffTeam/lists') || '/service/team')
+const canAssignAdminBadges = computed(() => {
+    const perms = userStore.perms || []
+    const permitted =
+        perms.includes('*') ||
+        perms.includes('ops.staff/batchAssignBadges') ||
+        perms.includes('ops.staffBadge/edit')
+    const isStaffAccount = Number(userStore.userInfo?.staff_id || 0) > 0
+    return permitted && !isStaffAccount
+})
 const staffPackages = ref<any[]>([])  // 专属套餐列表
 const staffAddons = ref<any[]>([])  // 附加项列表
 const bannerList = ref<any[]>([])  // 轮播图列表
@@ -983,9 +1100,12 @@ const formData = reactive({
     service_desc: '',
     long_detail: '',
     sort: 0,
+    is_top: 0,
+    top_sort: 0,
     is_recommend: 0,
     status: 1,
     tag_ids: [] as number[],
+    badge_ids: [] as number[],
     packages: [] as any[],
     monthly_report_material: {
         id: 0,
@@ -1269,6 +1389,37 @@ const getTags = async () => {
     syncSelectedTags(groupedTags.value)
 }
 
+// 获取官方头衔列表
+const loadBadges = async () => {
+    if (!canAssignAdminBadges.value) {
+        availableBadges.value = []
+        return
+    }
+    try {
+        const res = await staffBadgeAll({ category_id: Number(formData.category_id) || 0 })
+        availableBadges.value = Array.isArray(res) ? res : []
+    } catch {
+        availableBadges.value = []
+    }
+    const allowedIds = new Set(availableBadges.value.map((item) => Number(item.id)))
+    if (formData.badge_ids.length) {
+        formData.badge_ids = formData.badge_ids.filter((id) => allowedIds.has(Number(id)))
+    }
+}
+
+const toggleFormBadge = (id: number) => {
+    const index = formData.badge_ids.indexOf(id)
+    if (index > -1) {
+        formData.badge_ids.splice(index, 1)
+    } else {
+        formData.badge_ids.push(id)
+    }
+}
+
+const clearFormBadges = () => {
+    formData.badge_ids = []
+}
+
 // 获取轮播图列表
 const getBannerList = async () => {
     if (!route.query.id) return
@@ -1501,12 +1652,18 @@ const getDetails = async () => {
         }
     })
     formData.monthly_report_material = normalizeMonthlyReportMaterial(data.monthly_report_material)
+    formData.is_top = Number(data?.is_top || 0)
+    formData.top_sort = Number(data?.top_sort || 0)
+    formData.badge_ids = Array.isArray(data.badge_ids) ? data.badge_ids.map(Number) : []
+    detailAdminBadges.value = Array.isArray(data.admin_badges) ? data.admin_badges : []
+    detailTeamBadge.value = data.team_badge || null
     staffSn.value = String(data.sn || '')
     displayPriceText.value = String(data.price_text || '')
     adminInfo.account = data.admin_account || ''
     adminInfo.disable = Number(data.admin_disable || 0)
     await loadCurrentUserOption()
     await getTags()
+    await loadBadges()
     formData.packages = []
     // 获取专属套餐
     await getStaffPackages()
@@ -1707,6 +1864,9 @@ const handleSave = async () => {
         ...formData,
         packages: []
     }
+    if (!canAssignAdminBadges.value) {
+        delete (params as any).badge_ids
+    }
     if (route.query.id) {
         await staffEdit(params)
         removeTab()
@@ -1741,12 +1901,15 @@ const handleResetAdminPassword = async () => {
 
 if (route.query.id) {
     getDetails()
+} else {
+    loadBadges()
 }
 
 watch(
     () => formData.category_id,
     () => {
         getTags()
+        loadBadges()
     }
 )
 
@@ -1879,6 +2042,12 @@ const saveBannerConfig = async () => {
 </script>
 
 <style lang="scss" scoped>
+.staff-top-tag {
+    --el-tag-bg-color: #8a5a12;
+    --el-tag-border-color: #8a5a12;
+    --el-tag-text-color: #fff7e6;
+}
+
 .staff-edit {
     .form-label {
         display: inline-flex;
@@ -2046,6 +2215,41 @@ const saveBannerConfig = async () => {
 
     .staff-table-card {
         @apply rounded-lg border border-[#E8ECF3] overflow-hidden;
+    }
+
+    .staff-badge-options {
+        @apply flex flex-wrap items-center gap-2;
+    }
+
+    .staff-badge-option {
+        display: inline-flex;
+        align-items: center;
+        padding: 5px 8px;
+        border: 1px solid var(--admin-color-border);
+        border-radius: var(--admin-radius-sm);
+        background: var(--admin-surface-card);
+        cursor: pointer;
+        transition:
+            border-color 0.2s ease,
+            background-color 0.2s ease;
+
+        &:hover {
+            border-color: var(--el-color-primary-light-5);
+        }
+
+        &.is-active {
+            border-color: var(--el-color-primary);
+            background: var(--el-color-primary-light-9);
+        }
+
+        &:focus-visible {
+            outline: 2px solid var(--el-color-primary);
+            outline-offset: 2px;
+        }
+    }
+
+    .staff-team-badge-row {
+        @apply flex flex-wrap items-center gap-2;
     }
 
     .staff-tag-groups {
@@ -2217,8 +2421,16 @@ const saveBannerConfig = async () => {
         gap: 6px;
     }
 
+    .staff-entity__title {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+    }
+
     .staff-entity__name {
         overflow: hidden;
+        min-width: 0;
         font-size: 14px;
         font-weight: 500;
         color: var(--admin-color-title);

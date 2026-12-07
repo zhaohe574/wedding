@@ -1,5 +1,8 @@
 <template>
     <div class="pv-home">
+        <div v-if="!heroImageVisible" class="pv-home__nav">
+            <span class="pv-home__nav-title">{{ brand.name }}</span>
+        </div>
         <!-- ============ 首屏（banner） ============ -->
         <div
             class="pv-block"
@@ -7,16 +10,23 @@
             @click="select('banner')"
         >
             <span class="pv-block__tag">首屏主图</span>
-            <div class="hero" :style="heroStyle">
-                <img v-if="heroImage" class="hero__media" :src="heroImage" alt="" />
-                <div v-else class="hero__media hero__media--empty">
-                    <el-icon :size="28"><Picture /></el-icon>
-                    <span>未上传首屏图，真机回落到内置主图</span>
-                </div>
-                <div class="hero__scrim" />
+            <div
+                v-if="heroImageVisible || hasHeroCopy"
+                class="hero"
+                :class="{ 'hero--plain': !heroImageVisible }"
+                :style="heroStyle"
+            >
+                <template v-if="heroImageVisible">
+                    <img v-if="heroImage" class="hero__media" :src="heroImage" alt="" />
+                    <div v-else class="hero__media hero__media--empty">
+                        <el-icon :size="28"><Picture /></el-icon>
+                        <span>未上传首屏图，真机回落到内置主图</span>
+                    </div>
+                    <div class="hero__scrim" />
+                </template>
 
                 <!-- 左上角不设品牌位：与真机一致，主图铺满到状态栏下，只留系统胶囊 -->
-                <div class="hero__copy">
+                <div v-if="hasHeroCopy" class="hero__copy">
                     <div v-if="heroText.showSlogan" class="hero__eyebrow" :style="sloganStyle">
                         {{ heroText.slogan }}
                     </div>
@@ -24,7 +34,8 @@
                         <span v-for="(line, i) in heroText.titleLines" :key="i" :style="heroTitleStyle">
                             {{ line }}
                         </span>
-                    </div>                    <div
+                    </div>
+                    <div
                         v-if="heroText.showSubtitle"
                         class="hero__scope"
                         :style="heroSubtitleStyle"
@@ -49,15 +60,14 @@
                             v-if="heroText.showSecondary"
                             class="hero__ghost"
                             :class="{ 'hero__ghost--centered': heroText.showPrimary && heroPrimaryFull }"
+                            :style="heroSecondaryStyle"
                         >
                             {{ heroText.secondaryText }}
                         </div>
                     </div>
                 </div>
             </div>
-            <div v-if="isHidden('banner')" class="pv-hidden-mask">
-                已关闭自定义首屏，真机显示内置主图与默认文案
-            </div>
+            <div v-else class="hero-hidden">首屏主图与文案均已隐藏（点击配置）</div>
         </div>
 
         <!-- ============ 数据条（home-brand） ============ -->
@@ -67,7 +77,11 @@
             @click="select('home-brand')"
         >
             <span class="pv-block__tag">数据条</span>
-            <div v-if="stats.length" class="stats" :class="`stats--${brandStyle}`">
+            <div
+                v-if="stats.length"
+                class="stats"
+                :class="[`stats--${brandStyle}`, { 'stats--standalone': !heroImageVisible }]"
+            >
                 <div v-for="(s, i) in stats" :key="i" class="stats__item">
                     <span class="stats__value">{{ s.value }}</span>
                     <span class="stats__label">{{ s.label }}</span>
@@ -344,11 +358,13 @@ function toUrl(url?: string): string {
 }
 
 /* ---------------- banner ---------------- */
+const heroImageVisible = computed(() => !isHidden('banner'))
+
 const bannerItem = computed<any>(() => {
     const content = contentOf('banner')
-    if (!content || Number(content.enabled) !== 1) return null
+    if (!content) return null
     const list = Array.isArray(content.data) ? content.data : []
-    // 首屏只有一张图；旧的 is_show 字段已删除
+    // 首屏只有一张图；关闭主图时仍要读取文案与配色，不能整块置空
     return list[0] || null
 })
 
@@ -359,6 +375,15 @@ const heroText = computed(() =>
         brandName: props.brand?.name,
         brandSlogan: props.brand?.slogan
     })
+)
+/** 关闭首屏主图后，只要有任一文案/按钮可见，就保留纯底排版区块 */
+const hasHeroCopy = computed(
+    () =>
+        heroText.value.showSlogan ||
+        heroText.value.showTitle ||
+        heroText.value.showSubtitle ||
+        heroText.value.showPrimary ||
+        heroText.value.showSecondary
 )
 /** 主标题：字号来自装修 title_font_size，颜色非空时一并覆盖 */
 const heroTitleStyle = computed(() => {
@@ -371,10 +396,9 @@ const heroTitleStyle = computed(() => {
 const heroSubtitleStyle = computed(() =>
     heroText.value.style.subtitle_color ? { color: heroText.value.style.subtitle_color } : undefined
 )
-const sloganStyle = computed(() => {
-    const color = String(bannerItem.value?.slogan_color || '').trim()
-    return color ? { color } : undefined
-})
+const sloganStyle = computed(() =>
+    heroText.value.style.slogan_color ? { color: heroText.value.style.slogan_color } : undefined
+)
 
 /** 主按钮：三档几何与真机同源（resolveHomeHeroPrimarySpec），经 --pv-rpx 换算 */
 const heroPrimarySpec = computed(() =>
@@ -383,7 +407,7 @@ const heroPrimarySpec = computed(() =>
 const heroPrimaryFull = computed(() => heroText.value.style.primary_width === 'full')
 const heroPrimaryStyle = computed(() => {
     const spec = heroPrimarySpec.value
-    return {
+    const style: Record<string, string> = {
         height: `calc(${spec.height} * var(--pv-rpx, 0.5px))`,
         padding: heroPrimaryFull.value
             ? `0 calc(${spec.paddingRight} * var(--pv-rpx, 0.5px))`
@@ -391,17 +415,33 @@ const heroPrimaryStyle = computed(() => {
         gap: `calc(${spec.gap} * var(--pv-rpx, 0.5px))`,
         fontSize: `calc(${spec.fontSize} * var(--pv-rpx, 0.5px))`
     }
+    if (heroText.value.style.primary_bg_color) {
+        style.backgroundColor = heroText.value.style.primary_bg_color
+    }
+    if (heroText.value.style.primary_text_color) {
+        style.color = heroText.value.style.primary_text_color
+    }
+    return style
 })
 const heroPrimaryIconSize = computed(() => Math.round(heroPrimarySpec.value.iconSize * 0.5))
+const heroSecondaryStyle = computed(() => {
+    const color = heroText.value.style.secondary_color
+    return color ? { color, borderBottomColor: color } : undefined
+})
 
 /**
- * 首屏高度（rpx）：与真机共用 resolveHomeHeroHeight，
- * 经 --pv-rpx 换算，与 preview-tokens.scss 的 rpx() 完全同源；CSS 里 rpx(1054) 保留作默认兜底。
+ * 首屏高度：有图时与真机共用 resolveHomeHeroHeight；
+ * 无图时按内容自适应，仅铺装修配置的背景色（留空跟随页面底色）。
  */
 const heroHeight = computed(() => resolveHomeHeroHeight(contentOf('banner')))
-const heroStyle = computed(() => ({
-    height: `calc(${heroHeight.value} * var(--pv-rpx, 0.5px))`
-}))
+const heroStyle = computed(() => {
+    if (heroImageVisible.value) {
+        return { height: `calc(${heroHeight.value} * var(--pv-rpx, 0.5px))` }
+    }
+    return heroText.value.style.bg_color
+        ? { backgroundColor: heroText.value.style.bg_color }
+        : undefined
+})
 
 /* ---------------- home-brand ---------------- */
 /** 数据条材质：glass 磨砂浮层 / card 暖白卡片，与真机同字段 */
@@ -541,6 +581,29 @@ const popupEnabled = computed(() => Number(contentOf('home-popup-ad')?.enabled) 
     -webkit-font-smoothing: antialiased;
 }
 
+/* 关闭首屏主图时的顶栏：与真机 nav-bar 居中常规形态同源 */
+.pv-home__nav {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 88px;
+    padding: 44px 94px 0;
+    background: $bg;
+    border-bottom: 1px solid $line;
+    box-sizing: border-box;
+}
+
+.pv-home__nav-title {
+    font-size: $fs-lg;
+    font-weight: 600;
+    line-height: 1.25;
+    color: $ink;
+    text-align: center;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
 /* ---------------- 选中态（不参与排版，只是覆盖一层描边） ---------------- */
 .pv-block {
     position: relative;
@@ -598,6 +661,19 @@ const popupEnabled = computed(() => Number(contentOf('home-popup-ad')?.enabled) 
 }
 
 /* ---------------- 首屏 ---------------- */
+.hero-hidden {
+    margin: rpx(20) rpx(38) 0;
+    height: 36px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: $r-sm;
+    border: 1px dashed $line-strong;
+    background: rgba(24, 22, 20, 0.03);
+    color: $ink-3;
+    font-size: 12px;
+}
+
 .hero {
     position: relative;
     height: rpx(1054);
@@ -722,6 +798,53 @@ const popupEnabled = computed(() => Number(contentOf('home-popup-ad')?.enabled) 
             height: rpx(64);
         }
     }
+
+    /* 无主图模式：与小程序 1:1 对齐，纯底自适应排版 */
+    &--plain {
+        height: auto;
+        padding: rpx(40) rpx(42) rpx(36);
+        justify-content: flex-start;
+        overflow: visible;
+        background: $bg;
+
+        .hero__copy {
+            padding-bottom: 0;
+        }
+
+        .hero__eyebrow {
+            color: $brand-text;
+        }
+
+        .hero__title {
+            margin-top: 0;
+        }
+
+        .hero__eyebrow + .hero__title {
+            margin-top: rpx(20);
+        }
+
+        .hero__title span {
+            color: $ink;
+        }
+
+        .hero__scope {
+            color: $ink-2;
+        }
+
+        .hero__cta {
+            margin-top: rpx(40);
+        }
+
+        .hero__primary {
+            background: $ink;
+            color: #ffffff;
+        }
+
+        .hero__ghost {
+            color: $ink;
+            border-bottom-color: $line-strong;
+        }
+    }
 }
 
 /* ---------------- 数据条 ---------------- */
@@ -742,6 +865,10 @@ const popupEnabled = computed(() => Number(contentOf('home-popup-ad')?.enabled) 
         background: $surface;
         backdrop-filter: none;
         box-shadow: $shadow-card;
+    }
+
+    &--standalone {
+        margin-top: rpx(24);
     }
 
     &__item {

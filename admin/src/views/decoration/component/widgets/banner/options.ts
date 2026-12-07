@@ -3,9 +3,12 @@ import { HOME_HERO_DEFAULTS, HOME_WIDGET_TITLES, type HomeHeroContent } from '@s
 /**
  * 首屏主图（banner）。
  *
- * 真机消费 `content.enabled`、`content.hero_height`（首屏高度 rpx）与 `data[0]` 的 19 个字段：
- * 主图、5 组文案与显隐开关、3 个颜色、主标题字号（title_font_size）、主按钮大小（primary_size）
- * 与主按钮宽度（primary_width）。
+ * `content.enabled` 控制是否显示首屏主图：关闭后隐藏大图与遮罩，但保留宣传语、
+ * 主标题、服务范围与主次按钮，切换为纯底自适应排版。
+ * 真机消费 `content.hero_height`（有图时首屏高度 rpx）与 `data[0]` 的 23 个字段：
+ * 主图、5 组文案与显隐开关、7 个颜色（bg_color / slogan_color / title_color /
+ * subtitle_color / primary_bg_color / primary_text_color / secondary_color）、
+ * 主标题字号（title_font_size）、主按钮大小（primary_size）与主按钮宽度（primary_width）。
  * 旧版轮播图的 style / bg_style / height / overlap_height / bg / link / is_show 等
  * 已从数据形状中删除，不要再加回来；高度字段叫 `hero_height` 而不是 `height`，
  * 避免与老数据里已废弃的旧版轮播图 `content.height` 脏字段撞名。
