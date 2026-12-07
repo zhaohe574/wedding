@@ -363,6 +363,7 @@ import { useAppStore } from '@/stores/app'
 import { useUserStore } from '@/stores/user'
 import { resolveBookingContext, saveBookingContext } from '@/utils/booking-context'
 import { navigate } from '@/utils/link'
+import { sortStaffPackages } from '@/utils/package-sort'
 import { EMPTY_REGION, hasRegionContext, regionParams, type RegionContext } from '@/utils/region'
 import { resolveErrorView } from '@/utils/resolveErrorView'
 import {
@@ -855,7 +856,7 @@ const quoteRoleRows = computed(() => {
             rows.push({
                 role_key: key,
                 role_label: String(role.role_label || label),
-                text: price > 0 ? `¥${money(price)}` : '已选'
+                text: price > 0 ? `¥${money(price)}` : '免费加选'
             })
         }
     }
@@ -1132,14 +1133,12 @@ function nextStep() {
     if (role && activeRoleSlot.value && !activeRoleIncluded.value) {
         const wanted = !!roleWanted[role.role_key]
         const picked = rolePicked[role.role_key]
+        // 关闭自主挑选时按统一价自动安排，不因档期拦截下一步
         if (activeRoleSelfPick.value) {
             if (wanted && (!picked || !picked.staff_id || !picked.package_id)) {
                 toast.info(`请选择${role.role_label}人员`)
                 return
             }
-        } else if (wanted && role.schedule_available === false) {
-            toast.info('当前日期暂无可安排人员，可换个日期或选择不需要')
-            return
         }
     }
     step.value = Math.min(step.value + 1, confirmStep.value)
@@ -1267,7 +1266,7 @@ async function load(options: { silent?: boolean } = {}) {
         staffOrderCount.value = Number(detail.order_count || 0)
         staffRole.value = String(detail.category_name || detail.role_name || '主持人')
         city.value = region.value.city_name || detail.city || detail.city_name || ''
-        packages.value = Array.isArray(detail.packages) ? detail.packages : []
+        packages.value = Array.isArray(detail.packages) ? sortStaffPackages(detail.packages) : []
         addons.value = Array.isArray(detail.addons) ? detail.addons : []
         roleConfigs.value = Array.isArray(detail.related_role_configs)
             ? detail.related_role_configs

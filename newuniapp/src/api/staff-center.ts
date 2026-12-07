@@ -409,6 +409,7 @@ export interface StaffAddonListItem {
     image?: string
     sort?: number
     is_show?: number
+    is_recommend?: number
     category_name?: string
     /** 适用套餐 id（后端 attachPackageIds 回数组；历史数据亦可能是逗号串） */
     package_ids?: number[] | string
@@ -477,6 +478,7 @@ export interface StaffAddonSaveParams {
     image?: string
     sort?: number
     is_show?: 0 | 1
+    is_recommend?: 0 | 1
     /** 适用套餐 id 集合；不传时后端保留原有关联（局部更新） */
     package_ids?: number[]
 }

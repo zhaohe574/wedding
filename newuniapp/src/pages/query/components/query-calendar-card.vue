@@ -1,22 +1,28 @@
 <template>
     <view class="cal">
         <view class="cal__head">
-            <!-- 年月快切：点月份标题打开原生「年-月」选择器，替代原来的全部/吉日/周末筛选 -->
-            <picker
-                class="cal__month-picker"
-                mode="date"
-                fields="month"
-                :value="monthValue"
-                :start="minSelectable"
-                :end="maxDate"
-                @change="onMonthChange"
-            >
-                <view class="cal__month" hover-class="is-pressed">
+            <view class="cal__head-left">
+                <view
+                    class="cal__month"
+                    hover-class="is-pressed"
+                    aria-role="button"
+                    aria-label="切换年月"
+                    @tap="emit('open-date-picker', 'solar')"
+                >
                     <text class="cal__year">{{ year }}</text>
                     <text class="cal__month-text">{{ month }}月</text>
                     <tn-icon name="down-arrow" :size="20" class="cal__month-arrow" />
                 </view>
-            </picker>
+                <view
+                    class="cal__lunar-trigger"
+                    hover-class="is-pressed"
+                    aria-role="button"
+                    aria-label="按农历选日期"
+                    @tap="emit('open-date-picker', 'lunar')"
+                >
+                    <text class="cal__lunar-trigger-text">农历</text>
+                </view>
+            </view>
             <view class="cal__nav">
                 <view
                     class="cal__nav-btn"
@@ -77,8 +83,15 @@
                     <template v-if="cell.date">
                         <view class="cal__day">
                             <text class="cal__day-num">{{ cell.day }}</text>
+                            <text
+                                v-if="cell.lunarText"
+                                class="cal__lunar"
+                                :class="{ 'is-month': cell.isLunarMonth }"
+                            >
+                                {{ cell.lunarText }}
+                            </text>
+                            <view v-if="cell.isLucky" class="cal__lucky" />
                         </view>
-                        <view v-if="cell.isLucky" class="cal__lucky" />
                         <view v-if="cell.isToday || cell.dot" class="cal__sub">
                             <text v-if="cell.isToday" class="cal__today-tag">今</text>
                             <view v-if="cell.dot" class="cal__dot" :class="`cal__dot--${cell.dot}`" />
@@ -116,9 +129,10 @@
  *     其余日期没有点就是「未知」，不能用 0 或已满补。
  *
  * 今天到 minSelectable 之前为提前期：不可点、无状态点；今天格显示「今」。
- * 月历不显示农历小字，农历只在已选日期行出现（35 个农历字会让网格密度翻倍）。
+ * 每格双行：公历数字 + 纯农历短标（初一显示月份名），农历由本地 lunar.ts 换算，不依赖接口。
  */
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
+import { solarToLunar } from '@/utils/lunar'
 import type { CalendarMeta, DayAvailability, DayStatus } from './types'
 
 const props = withDefaults(
@@ -131,8 +145,6 @@ const props = withDefaults(
         today: string
         /** YYYY-MM-DD，最早可订日 */
         minSelectable: string
-        /** YYYY-MM-DD，最晚可查日（年月快切的 end） */
-        maxDate: string
         metas: Record<string, CalendarMeta>
         availability?: Record<string, DayAvailability>
         loading: boolean
@@ -154,7 +166,7 @@ const emit = defineEmits<{
     (e: 'next'): void
     (e: 'today'): void
     (e: 'select', date: string): void
-    (e: 'jump', year: number, month: number): void
+    (e: 'open-date-picker', mode: 'solar' | 'lunar'): void
     (e: 'retry'): void
 }>()
 
@@ -169,6 +181,8 @@ interface Cell {
     disabled: boolean
     isToday: boolean
     isLucky: boolean
+    lunarText: string
+    isLunarMonth: boolean
     dot: '' | DayStatus
 }
 
@@ -176,20 +190,7 @@ function pad(n: number) {
     return String(n).padStart(2, '0')
 }
 
-function onMonthChange(e: any) {
-    const value = String(e?.detail?.value || '')
-    const hit = /^(\d{4})-(\d{2})/.exec(value)
-    if (!hit) return
-    const year = Number(hit[1])
-    const month = Number(hit[2])
-    if (!year || month < 1 || month > 12) return
-    if (year === props.year && month === props.month) return
-    emit('jump', year, month)
-}
-
 const hasData = computed(() => Object.keys(props.metas).length > 0)
-
-const monthValue = computed(() => `${props.year}-${pad(props.month)}`)
 
 const firstWeekday = computed(() => new Date(props.year, props.month - 1, 1).getDay())
 const daysInMonth = computed(() => new Date(props.year, props.month, 0).getDate())
@@ -211,6 +212,8 @@ const cells = computed<Cell[]>(() => {
                 disabled: true,
                 isToday: false,
                 isLucky: false,
+                lunarText: '',
+                isLunarMonth: false,
                 dot: ''
             })
             continue
@@ -219,6 +222,9 @@ const cells = computed<Cell[]>(() => {
         const date = `${props.year}-${pad(props.month)}-${pad(day)}`
         const meta = props.metas[date]
         const known = props.availability[date]
+        const lunar = solarToLunar(props.year, props.month, day)
+        const lunarText = lunar?.shortLabel || ''
+        const isLunarMonth = lunar?.day === 1
         const isPast = date < props.today
         const isLocked = date >= props.today && date < props.minSelectable
         const isToday = date === props.today
@@ -241,6 +247,7 @@ const cells = computed<Cell[]>(() => {
         }
 
         const bits = [`${props.month}月${day}日 周${WEEK[weekday]}`]
+        if (lunar) bits.push(`农历${lunar.fullLabel}`)
         if (isPast) bits.push('已过，不可选')
         else if (isLocked) bits.push('提前预订期内，不可选')
         else if (dot === 'full') bits.push('当日已满')
@@ -258,6 +265,8 @@ const cells = computed<Cell[]>(() => {
             disabled,
             isToday,
             isLucky,
+            lunarText,
+            isLunarMonth,
             dot
         })
     }
@@ -320,10 +329,10 @@ function onCell(cell: Cell) {
         height: 88rpx;
     }
 
-    &__month-picker {
+    &__head-left {
         display: flex;
         align-items: center;
-        flex: none;
+        gap: 14rpx;
     }
 
     &__month {
@@ -350,6 +359,23 @@ function onCell(cell: Cell) {
         font-size: var(--fs-33);
         font-weight: var(--fw-semibold);
         color: var(--c-ink);
+        line-height: var(--lh-none);
+    }
+
+    &__lunar-trigger {
+        height: 44rpx;
+        padding: 0 16rpx;
+        border-radius: var(--r-pill);
+        background: var(--c-surface-2);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    &__lunar-trigger-text {
+        font-size: var(--fs-20);
+        font-weight: var(--fw-medium);
+        color: var(--c-brand-text);
         line-height: var(--lh-none);
     }
 
@@ -424,8 +450,8 @@ function onCell(cell: Cell) {
     &__cell {
         width: 14.2857%;
         flex: 0 0 14.2857%;
-        height: 92rpx;
-        padding-top: 6rpx;
+        height: 104rpx;
+        padding-top: 4rpx;
         position: relative;
         display: flex;
         flex-direction: column;
@@ -440,8 +466,7 @@ function onCell(cell: Cell) {
             opacity: 0.35;
         }
 
-        &.is-locked .cal__day,
-        &.is-locked .cal__lucky {
+        &.is-locked .cal__day {
             opacity: 0.45;
         }
 
@@ -469,6 +494,25 @@ function onCell(cell: Cell) {
             text-decoration: line-through;
         }
 
+        &.is-selected .cal__lunar {
+            color: var(--c-active-fg);
+            opacity: 0.78;
+        }
+
+        &.is-selected .cal__lunar.is-month {
+            color: var(--c-active-fg);
+            opacity: 0.92;
+        }
+
+        &.is-full .cal__lunar {
+            color: var(--c-ink-3);
+        }
+
+        &.is-selected.is-full .cal__lunar {
+            color: var(--c-ink-3);
+            opacity: 1;
+        }
+
         &.is-selected.is-full .cal__day {
             background: transparent;
             box-shadow: inset 0 0 0 1rpx var(--c-ink);
@@ -481,26 +525,41 @@ function onCell(cell: Cell) {
     }
 
     &__day {
-        width: 62rpx;
-        height: 62rpx;
+        width: 80rpx;
+        height: 74rpx;
+        border-radius: var(--r-16);
+        position: relative;
         flex: none;
         display: flex;
+        flex-direction: column;
         align-items: center;
         justify-content: center;
-        border-radius: var(--r-pill);
+        gap: 4rpx;
         color: var(--c-ink);
     }
 
     &__day-num {
         font-family: var(--font-serif);
-        font-size: var(--fs-29);
+        font-size: var(--fs-27);
         font-weight: var(--fw-medium);
         line-height: var(--lh-none);
         color: var(--c-ink);
     }
 
+    &__lunar {
+        font-size: var(--fs-17);
+        line-height: var(--lh-none);
+        color: var(--c-ink-3);
+        white-space: nowrap;
+
+        &.is-month {
+            color: var(--c-brand-text);
+            font-weight: var(--fw-medium);
+        }
+    }
+
     &__sub {
-        height: 20rpx;
+        height: 18rpx;
         margin-top: 4rpx;
         flex: none;
         display: flex;
@@ -518,7 +577,7 @@ function onCell(cell: Cell) {
     &__lucky {
         position: absolute;
         top: 6rpx;
-        right: 10rpx;
+        right: 8rpx;
         width: 8rpx;
         height: 8rpx;
         border-radius: var(--r-pill);
@@ -543,10 +602,10 @@ function onCell(cell: Cell) {
     }
 
     &__sk {
-        width: 48rpx;
-        height: 28rpx;
-        margin-top: 17rpx;
-        border-radius: var(--r-xs);
+        width: 56rpx;
+        height: 52rpx;
+        margin-top: 10rpx;
+        border-radius: var(--r-sm);
         background: var(--c-surface-2);
         animation: calShimmer 1.2s ease-in-out infinite;
     }

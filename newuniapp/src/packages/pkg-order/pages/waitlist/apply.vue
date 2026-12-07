@@ -229,6 +229,7 @@ import { getStaffDetailV2, getStaffDetail, getStaffPackages } from '@/api/catalo
 import { joinWaitlist } from '@/api/catalog'
 import { getMe } from '@/api/user'
 import { navigate } from '@/utils/link'
+import { sortStaffPackages } from '@/utils/package-sort'
 import { haptic } from '@/utils/haptics'
 import { resolveBookingContext } from '@/utils/booking-context'
 import {
@@ -333,7 +334,7 @@ async function load() {
             })
             staffName.value = v2?.staff?.name || ''
             staffAvatar.value = v2?.staff?.avatar || ''
-            packages.value = (v2?.packages || []).map(normalizePkg)
+            packages.value = sortStaffPackages(v2?.packages || []).map(normalizePkg)
             if (typeof v2?.availability?.is_available === 'boolean') {
                 isFull.value = !v2.availability.is_available
                 fullMessage.value = v2.availability.message || ''
@@ -352,7 +353,7 @@ async function load() {
             const d: any = detail || {}
             staffName.value = d?.name || d?.staff?.name || ''
             staffAvatar.value = d?.avatar || d?.staff?.avatar || ''
-            packages.value = (Array.isArray(pkgs) ? pkgs : []).map(normalizePkg)
+            packages.value = sortStaffPackages(Array.isArray(pkgs) ? pkgs : []).map(normalizePkg)
         }
 
         // 预置套餐若在上游传了 packageId 且确实存在，就直接选中

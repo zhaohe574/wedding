@@ -78,6 +78,25 @@
                             <view class="fcard__nm">
                                 <text class="fcard__name">{{ item.name || '未命名' }}</text>
                             </view>
+                            <view
+                                v-if="item.admin_badges?.[0] || item.team_badge?.label"
+                                class="fcard__badges"
+                            >
+                                <staff-badge-pill
+                                    v-if="item.admin_badges?.[0]"
+                                    :label="item.admin_badges[0].name"
+                                    :style-key="item.admin_badges[0].style_key"
+                                    :icon-key="item.admin_badges[0].icon_key"
+                                    size="xs"
+                                />
+                                <staff-badge-pill
+                                    v-if="item.team_badge?.label"
+                                    kind="team"
+                                    :team-role="item.team_badge.role"
+                                    :label="item.team_badge.label"
+                                    size="xs"
+                                />
+                            </view>
                             <view v-if="item.rating" class="fcard__rate">
                                 <tn-icon name="star-fill" :size="20" />
                                 <text class="fcard__rate-num t-num">{{ item.rating }}</text>
@@ -385,6 +404,13 @@ onShow(() => load())
         font-weight: var(--fw-semibold);
         color: var(--c-ink);
         letter-spacing: 0.02em;
+    }
+
+    &__badges {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--sp-1);
+        margin-top: 8rpx;
     }
 
     &__rate {

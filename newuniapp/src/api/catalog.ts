@@ -1,6 +1,6 @@
 import request from '@/request'
 import type { StaffCard, StaffDetailResponse, StaffActiveOrder, PackageItem, AddonItem, AvailabilityInfo } from '@shared/contracts'
-import type { ServiceTagVO, RegionProvinceVO } from './types/catalog'
+import type { ServiceTagVO, RegionProvinceVO, StaffAdminBadgeVO, StaffTeamRosterVO } from './types/catalog'
 
 /**
  * 目录域：服务分类 / 地区 / 人员 / 档期。
@@ -34,6 +34,10 @@ export interface StaffListParams {
     sort?: string
     /** 服务日期 YYYY-MM-DD。后端只认 `date`（不存在 service_date） */
     date?: string
+    badge_id?: number
+    team_id?: number
+    /** 同梯队公平轮换种子：翻页原样透传，防止推荐排序下重复/漏人 */
+    rank_seed?: string
     [k: string]: any
 }
 
@@ -69,6 +73,22 @@ export function getStaffList(params: StaffListParams) {
 /** 推荐人员 @endpoint staff.recommend */
 export function getStaffRecommend(params?: { limit?: number }) {
     return request.get<StaffCard[]>('/staff/recommend', params ?? {}, { silent: true })
+}
+
+/** 列表快捷筛选官方头衔 @endpoint staff.badges */
+export function getStaffFilterBadges(params?: { category_id?: number }) {
+    return request.get<StaffAdminBadgeVO[]>('/staff/badges', params ?? {}, { silent: true })
+}
+
+/** 服务团队公开成员阵容 @endpoint staff.teamRoster */
+export function getStaffTeamRoster(params: {
+    team_id: number
+    date?: string
+    province_code?: string
+    city_code?: string
+    district_code?: string
+}) {
+    return request.get<StaffTeamRosterVO>('/staff/teamRoster', params, { silent: true })
 }
 
 /** 人员详情聚合（v2，1 次请求替代 6 次） @endpoint v2.staff */

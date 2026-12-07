@@ -1,4 +1,4 @@
-import { computed, ref, watch, type Ref } from 'vue'
+import { computed, ref, type Ref } from 'vue'
 import {
     getScheduleRule,
     getStaffActiveOrder,
@@ -14,6 +14,7 @@ import { useAppStore } from '@/stores/app'
 import { useUserStore } from '@/stores/user'
 import { haptic } from '@/utils/haptics'
 import { navigate } from '@/utils/link'
+import { sortStaffPackages } from '@/utils/package-sort'
 import { hasRegionContext, regionCodeParams, regionParams, type RegionContext } from '@/utils/region'
 import { resolveErrorView } from '@/utils/resolveErrorView'
 import {
@@ -36,35 +37,6 @@ export function dateKeyOf(year: number, month: number, day: number) {
 /** 套餐主键：详情与预约页同口径，兼容 package_id / id 两种下发 */
 export function staffPackageId(p: any) {
     return Number(p?.package_id || p?.id || 0)
-}
-
-export interface StaffPackageCard {
-    id: number
-    name: string
-    price: number | string
-    originalPrice: number
-    duration: string
-    addonCount: number
-    description: string
-    recommended: boolean
-}
-
-/** 套餐卡字段归一：顶层与 .package 两种结构都收（Batch 1 契约） */
-export function toStaffPackageCard(p: any): StaffPackageCard {
-    const original = Number(p?.original_price ?? p?.package?.original_price ?? 0)
-    const addonIds = p?.addon_ids ?? p?.package?.addon_ids
-    return {
-        id: staffPackageId(p),
-        name: String(p?.package?.name || p?.name || '服务套餐'),
-        price: p?.price ?? p?.package?.price ?? 0,
-        originalPrice: Number.isFinite(original) ? original : 0,
-        duration: String(p?.duration_desc || p?.package?.duration_desc || ''),
-        addonCount: Array.isArray(addonIds)
-            ? addonIds.filter((n: any) => Number(n) > 0).length
-            : 0,
-        description: String(p?.description || p?.package?.description || ''),
-        recommended: Number(p?.is_recommend ?? p?.package?.is_recommend ?? 0) === 1
-    }
 }
 
 export function useStaffDetail(options: {
@@ -115,44 +87,6 @@ export function useStaffDetail(options: {
 
     const scheduleAvailable = computed(() => staff.value.schedule_available !== false)
 
-    /* ---------------- 套餐选购：详情页与预约页共用同一选中项 ---------------- */
-
-    const selectedPackageId = ref(0)
-
-    const selectedPackage = computed(() => {
-        const list = packages.value
-        if (!list.length) return null
-        const hit = list.find((p) => staffPackageId(p) === Number(selectedPackageId.value || 0))
-        return hit || list[0] || null
-    })
-
-    const selectedPackageName = computed(() => {
-        const p = selectedPackage.value
-        return p ? String(p?.package?.name || p?.name || '') : ''
-    })
-
-    function selectPackage(id: number) {
-        const next = Number(id || 0)
-        if (next > 0) selectedPackageId.value = next
-    }
-
-    /** 套餐随地区/日期重拉后校正：仍可售则保留，否则优先推荐款，再退第一项 */
-    function calibrateSelectedPackage() {
-        const list = packages.value
-        if (!list.length) {
-            selectedPackageId.value = 0
-            return
-        }
-        const current = Number(selectedPackageId.value || 0)
-        if (current > 0 && list.some((p) => staffPackageId(p) === current)) return
-        const recommended = list.find(
-            (p) => Number(p?.is_recommend ?? p?.package?.is_recommend ?? 0) === 1
-        )
-        selectedPackageId.value = staffPackageId(recommended || list[0])
-    }
-
-    watch(packages, calibrateSelectedPackage)
-
     /**
      * 当前用户在该人员「当前日期」的有效订单。
      * 后端已按「本人 + 该人员 + 当前服务日期 + 有效状态」过滤。
@@ -194,7 +128,15 @@ export function useStaffDetail(options: {
             )
     })
 
-    const rankName = computed(() => staff.value.rank_name || staff.value.rank || '')
+    const adminBadges = computed<any[]>(() =>
+        Array.isArray(staff.value.admin_badges) ? staff.value.admin_badges : []
+    )
+    const teamBadge = computed<any>(() => staff.value.team_badge || null)
+
+    /** 官方头衔已接管展示：无头衔时才回退历史 rank 字段，避免首枚头衔出现两次 */
+    const rankName = computed(() =>
+        adminBadges.value.length ? '' : String(staff.value.rank_name || staff.value.rank || '')
+    )
 
     const eyebrow = computed(() => {
         const role = String(staff.value.role_name || staff.value.category_name || '主持人')
@@ -297,12 +239,12 @@ export function useStaffDetail(options: {
             .filter(Boolean)
     })
 
+    /** 服务起价：取当前地区可售套餐里的最低有效价格，无套餐价时回退人员底价 */
     const startPrice = computed(() => {
-        const p = selectedPackage.value
-        const pkgValue = p?.price ?? p?.package?.price
-        if (pkgValue !== undefined && pkgValue !== null && pkgValue !== '') {
-            return pkgValue as number | string
-        }
+        const prices = packages.value
+            .map((p) => Number(p?.price ?? p?.package?.price))
+            .filter((n) => Number.isFinite(n) && n > 0)
+        if (prices.length) return Math.min(...prices)
         if (
             staff.value.price !== undefined &&
             staff.value.price !== null &&
@@ -433,7 +375,7 @@ export function useStaffDetail(options: {
         banners.value = Array.isArray(v2?.banner?.list) ? v2.banner.list : []
         longDetail.value = String(v2?.long_detail || '')
         applyBanner(v2?.banner || {})
-        packages.value = Array.isArray(v2?.packages) ? v2.packages : []
+        packages.value = Array.isArray(v2?.packages) ? sortStaffPackages(v2.packages) : []
         reviewStats.value = v2?.review?.stats || {}
         applyWorks(v2?.works, true)
         applyReviews(v2?.review, true)
@@ -483,7 +425,7 @@ export function useStaffDetail(options: {
             banners.value = Array.isArray(detail.banners) ? detail.banners : []
             longDetail.value = String(detail.long_detail || '')
             applyBanner(detail)
-            packages.value = Array.isArray(detail.packages) ? detail.packages : []
+            packages.value = Array.isArray(detail.packages) ? sortStaffPackages(detail.packages) : []
 
             const [worksRes, reviewRes, pkgRes] = await Promise.allSettled([
                 getStaffWorks({ staff_id: staffId.value, page: 1, page_size: 8 }),
@@ -494,7 +436,7 @@ export function useStaffDetail(options: {
             if (reviewRes.status === 'fulfilled') applyReviews(reviewRes.value as any, true)
             if (pkgRes.status === 'fulfilled' && !packages.value.length) {
                 const raw: any = pkgRes.value
-                packages.value = Array.isArray(raw) ? raw : raw?.lists || raw?.data || []
+                packages.value = sortStaffPackages(Array.isArray(raw) ? raw : raw?.lists || raw?.data || [])
             }
             loadReviewTags()
         } catch (e) {
@@ -609,10 +551,6 @@ export function useStaffDetail(options: {
         minSelectableDate,
         maxSelectableDate,
         scheduleAvailable,
-        selectedPackageId,
-        selectedPackage,
-        selectedPackageName,
-        selectPackage,
         myOrder,
         hasActiveOrder,
         isFavorite,
@@ -620,6 +558,8 @@ export function useStaffDetail(options: {
         fallbackImage,
         fallbackKind,
         rankName,
+        adminBadges,
+        teamBadge,
         eyebrow,
         dateLabel,
         availabilityText,

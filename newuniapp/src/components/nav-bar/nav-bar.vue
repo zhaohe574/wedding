@@ -102,6 +102,8 @@ const props = withDefaults(
         background?: 'surface' | 'page'
         /** scroll-solid 的切实底阈值（px） */
         solidThreshold?: number
+        /** 首帧即实底深色页（pages.json 写死白字）强制同步状态栏前景色 */
+        forceStatusBarSync?: boolean
     }>(),
     {
         title: '',
@@ -118,7 +120,8 @@ const props = withDefaults(
         titleVariant: 'nav',
         titleAlign: 'center',
         background: 'surface',
-        solidThreshold: 8
+        solidThreshold: 8,
+        forceStatusBarSync: false
     }
 )
 
@@ -186,6 +189,7 @@ function syncStatusBarColor(force = false, animate = true) {
     // 直接走 pages.json + theme.json 的原生默认值，0 原生调用 —— 这类页面占大多数。
     // 用户手动选过模式后必须接管，否则状态栏会停在系统值上。
     const needsSync =
+        props.forceStatusBarSync ||
         tone === 'light' ||
         lastAppliedTone !== null ||
         props.variant === 'scroll-solid' ||

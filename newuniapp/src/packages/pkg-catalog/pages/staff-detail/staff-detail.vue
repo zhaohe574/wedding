@@ -94,6 +94,26 @@
                     <!-- 无 rank 不显示职级徽章（03 §A 组降级规则） -->
                     <text v-if="rankName" class="idcard__badge">{{ rankName }}</text>
                 </view>
+                <!-- 身份卡完整展示全部有效官方头衔 + 团队胶囊；团队胶囊仅在安全场景可点 -->
+                <view v-if="adminBadges.length || teamBadge?.label" class="idcard__honors">
+                    <staff-badge-pill
+                        v-for="b in adminBadges"
+                        :key="b.id"
+                        :label="b.name"
+                        :style-key="b.style_key"
+                        :icon-key="b.icon_key"
+                        size="sm"
+                    />
+                    <staff-badge-pill
+                        v-if="teamBadge?.label"
+                        kind="team"
+                        :team-role="teamBadge.role"
+                        :label="teamBadge.label"
+                        size="sm"
+                        :clickable="canOpenTeamSheet"
+                        @tap="openTeamSheet"
+                    />
+                </view>
                 <view v-if="heroMeta.length" class="idcard__meta">
                     <template v-for="(m, i) in heroMeta" :key="i">
                         <text v-if="i > 0" class="idcard__meta-sep" aria-hidden="true" />
@@ -209,79 +229,13 @@
                 <long-detail
                     v-if="longDetail"
                     :content="longDetail"
+                    :scroll-top="bannerScrollTop"
                     @works="switchTab('works')"
                 />
 
-                <view
-                    v-if="packages.length || regionReady || serviceParagraphs.length"
-                    class="panel__inner panel__inner--after"
-                >
-                    <!-- 服务套餐：详情页直接选购，选中项与吸底栏、预约页同源 -->
-                    <view v-if="packages.length" class="pkgpick">
-                        <view class="pkgpick__head">
-                            <text class="pkgpick__title">服务套餐</text>
-                            <text class="pkgpick__count t-num">{{ packages.length }} 档</text>
-                        </view>
-                        <view class="pkglist">
-                            <view
-                                v-for="c in packageCards"
-                                :key="c.id"
-                                class="pkgcard"
-                                :class="{ 'is-on': c.id === selectedPackageId }"
-                                hover-class="is-pressed"
-                                aria-role="radio"
-                                :aria-checked="c.id === selectedPackageId"
-                                @tap="onSelectPackage(c.id)"
-                            >
-                                <view class="pkgcard__top">
-                                    <view class="pkgcard__namewrap">
-                                        <text class="pkgcard__name ellipsis">{{ c.name }}</text>
-                                        <text v-if="c.recommended" class="pkgcard__rec">推荐</text>
-                                    </view>
-                                    <view class="pkgcard__tick" aria-hidden="true">
-                                        <tn-icon name="check" :size="16" />
-                                    </view>
-                                </view>
-                                <view v-if="c.duration || c.addonCount" class="pkgcard__tags">
-                                    <text v-if="c.duration" class="pkgcard__tag">{{
-                                        c.duration
-                                    }}</text>
-                                    <text v-if="c.addonCount" class="pkgcard__tag pkgcard__tag--addon"
-                                        >{{ c.addonCount }} 项加购</text
-                                    >
-                                </view>
-                                <text v-if="c.description" class="pkgcard__desc ellipsis">{{
-                                    c.description
-                                }}</text>
-                                <view class="pkgcard__price">
-                                    <price size="sm" :content="c.price" />
-                                    <text class="pkgcard__unit">/ 场</text>
-                                    <price
-                                        v-if="c.originalPrice > Number(c.price)"
-                                        size="sm"
-                                        :content="c.originalPrice"
-                                        line-through
-                                    />
-                                </view>
-                            </view>
-                        </view>
-                    </view>
-                    <view v-else-if="regionReady" class="pkgempty">
-                        <text class="pkgempty__text">当前地区暂无可约套餐</text>
-                        <view
-                            v-if="!pickMode"
-                            class="pkgempty__btn"
-                            hover-class="is-pressed"
-                            aria-role="button"
-                            @tap="openScheduleSheet"
-                        >
-                            <text class="pkgempty__btn-text">切换服务地区</text>
-                            <tn-icon name="right" :size="18" class="pkgempty__btn-ic" />
-                        </view>
-                    </view>
-
+                <view v-if="serviceParagraphs.length" class="panel__inner panel__inner--after">
                     <!-- 服务说明：取后台人员资料里的 service_desc（不再从套餐 desc 拼条目） -->
-                    <view v-if="serviceParagraphs.length" class="inc">
+                    <view class="inc">
                         <text class="inc__title">服务说明</text>
                         <text v-for="(p, i) in serviceParagraphs" :key="i" class="inc__para">{{
                             p
@@ -325,7 +279,7 @@
                         <text class="abp__note">{{ pickHint }}</text>
                     </template>
                     <template v-else>
-                        <text class="abp__label">{{ selectedPackage ? '当前套餐' : '服务起价' }}</text>
+                        <text class="abp__label">服务起价</text>
                         <price v-if="startPrice != null" size="md" :content="startPrice" />
                         <text v-else class="abp__na">面议</text>
                         <text v-if="barNote" class="abp__note">{{ barNote }}</text>
@@ -394,6 +348,16 @@
                 @confirm="onScheduleConfirm"
             />
 
+            <staff-team-sheet
+                v-if="canOpenTeamSheet && teamBadge?.team_id"
+                v-model="teamSheetVisible"
+                :team-id="Number(teamBadge.team_id)"
+                :team-label="teamBadge.display_name || teamBadge.team_name"
+                :current-staff-id="staffId"
+                :date="date"
+                :region="region"
+            />
+
             <app-toast />
         </template>
     </page-shell>
@@ -420,6 +384,7 @@ import { getNavBarHeight } from '@/platform/device'
 import { useAppStore } from '@/stores/app'
 import { resolveBookingContext, saveBookingContext } from '@/utils/booking-context'
 import cache from '@/utils/cache'
+import { haptic } from '@/utils/haptics'
 import { navigate } from '@/utils/link'
 import { EMPTY_REGION, regionParams, type RegionContext } from '@/utils/region'
 import {
@@ -442,13 +407,9 @@ import LongDetail from './components/long-detail.vue'
 import StaffBanner from './components/staff-banner.vue'
 import StaffReviewsPanel from './components/staff-reviews-panel.vue'
 import StaffScheduleSheet from './components/staff-schedule-sheet.vue'
+import StaffTeamSheet from './components/staff-team-sheet.vue'
 import StaffWorksPanel from './components/staff-works-panel.vue'
-import {
-    staffPackageId,
-    toStaffPackageCard,
-    useStaffDetail,
-    type StaffDetailTabKey
-} from './useStaffDetail'
+import { staffPackageId, useStaffDetail, type StaffDetailTabKey } from './useStaffDetail'
 
 const navTotalPx = getNavBarHeight()
 const appStore = useAppStore()
@@ -465,6 +426,7 @@ const pickRole = ref('')
 const pickPackageId = ref(0)
 const region = ref<RegionContext>({ ...EMPTY_REGION })
 const schedVisible = ref(false)
+const teamSheetVisible = ref(false)
 const tab = ref<StaffDetailTabKey>('about')
 const scrollTop = ref(0)
 /** 视差专用：节流后的滚动值，避免每个 scroll 事件都穿透到 banner 触发重排 */
@@ -500,10 +462,6 @@ const {
     minSelectableDate,
     maxSelectableDate,
     scheduleAvailable,
-    selectedPackageId,
-    selectedPackage,
-    selectedPackageName,
-    selectPackage,
     myOrder,
     hasActiveOrder,
     isFavorite,
@@ -511,6 +469,8 @@ const {
     fallbackImage,
     fallbackKind,
     rankName,
+    adminBadges,
+    teamBadge,
     eyebrow,
     dateLabel,
     availabilityText,
@@ -570,7 +530,9 @@ const pickLabel = computed(() => {
 })
 const pickPackage = computed(
     () =>
-        packages.value.find((p) => staffPackageId(p) === Number(pickPackageId.value)) || null
+        packages.value.find((p) => staffPackageId(p) === Number(pickPackageId.value)) ||
+        packages.value[0] ||
+        null
 )
 const pickPrice = computed(() => {
     const raw = pickPackage.value
@@ -584,13 +546,11 @@ const pickHint = computed(() => {
     return name ? String(name) : '按所选人员服务计价'
 })
 const fullNote = computed(() => '该日不可约')
-const packageCards = computed(() => packages.value.map(toStaffPackageCard))
-/** 吸底栏副文案：订单/可约状态优先，其次是当前选中套餐名 */
 const barNote = computed(() => {
     if (!scheduleConditionReady.value) return '请先选择日期与地区'
     if (hasActiveOrder.value) return '该日已有你的预约'
     if (!scheduleAvailable.value) return fullNote.value
-    return selectedPackageName.value
+    return ''
 })
 
 function goBack() {
@@ -623,12 +583,6 @@ function confirmPick() {
         ts: Date.now()
     })
     backFromPick()
-}
-
-/** 套餐卡点击：选人模式同步 pick_package_id，避免下方「选择 TA」沿用旧套餐价 */
-function onSelectPackage(id: number) {
-    selectPackage(id)
-    if (pickMode.value) pickPackageId.value = Number(id || 0)
 }
 
 function switchTab(key: StaffDetailTabKey) {
@@ -687,6 +641,24 @@ function openScheduleSheet() {
     if (!minSelectableDate.value) loadScheduleRule()
 }
 
+/**
+ * 同队成员抽屉的准入：私域分享独占锁 / 选人模式 / 朋友圈单页模式一律不可点，
+ * 防止把私域流量导去其他人员的公开页。
+ */
+const canOpenTeamSheet = computed(
+    () =>
+        Boolean(teamBadge.value?.team_id) &&
+        !pickMode.value &&
+        !isShareLocked.value &&
+        !isSinglePageMode()
+)
+
+function openTeamSheet() {
+    if (!canOpenTeamSheet.value) return
+    haptic('light', 'staff-team-sheet')
+    teamSheetVisible.value = true
+}
+
 function onScheduleConfirm(payload: { date: string; region: RegionContext }) {
     date.value = payload.date
     region.value = { ...payload.region }
@@ -715,7 +687,6 @@ function handlePrimaryAction() {
     }
     const shared = {
         staff_id: staffId.value,
-        package_id: selectedPackageId.value > 0 ? selectedPackageId.value : '',
         date: date.value,
         ...regionParams(region.value)
     }
@@ -776,7 +747,9 @@ function staffShareOptions() {
 
     const role = String(staff.value.role_name || staff.value.category_name || '').trim()
     const name = String(staff.value.name || '').trim()
-    const title = name ? (role ? `${name} · ${role}` : name) : ''
+    // 首选官方头衔进标题（姓名 · 头衔 · 角色）；无头衔时退回「姓名 · 角色」
+    const topBadge = String(adminBadges.value[0]?.name || '').trim()
+    const title = name ? [name, topBadge, role].filter(Boolean).join(' · ') : ''
     const suffix = role ? ` · ${role}` : ' · 婚礼服务'
     return {
         title,
@@ -800,8 +773,6 @@ onLoad((options: any) => {
     staffId.value = Number(options?.id || options?.staff_id || options?.staffId || 0)
     pickRole.value = String(options?.pick_role || '')
     pickPackageId.value = Number(options?.pick_package_id || 0)
-    // 入口带了套餐就先生效，列表回来后再按「是否仍可售」校准
-    selectedPackageId.value = Number(options?.package_id || options?.pick_package_id || 0)
     if (!staffId.value) {
         rawError.value = new Error('missing-staff-id')
         error.value = true
@@ -985,6 +956,15 @@ onLoad((options: any) => {
         color: var(--c-brand-text);
         font-size: var(--fs-18);
         line-height: 32rpx;
+    }
+
+    /* 荣誉行：全量头衔 + 团队胶囊，换行排列；团队胶囊可点击时才带右箭头 */
+    &__honors {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10rpx;
+        margin-top: 14rpx;
     }
 
     &__meta {
@@ -1225,193 +1205,6 @@ onLoad((options: any) => {
         font-size: var(--fs-22);
         color: var(--c-ink);
         line-height: var(--lh-body);
-    }
-}
-
-/* ========== 服务套餐：详情页内选购预览 ========== */
-.pkgpick {
-    margin-top: 31rpx;
-    padding-top: 27rpx;
-    border-top: 1rpx solid var(--c-line);
-
-    &__head {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: var(--sp-2);
-    }
-
-    &__title {
-        font-size: var(--fs-22);
-        font-weight: var(--fw-semibold);
-        color: var(--c-ink);
-    }
-
-    &__count {
-        font-size: var(--fs-18);
-        color: var(--c-ink-3);
-    }
-}
-
-.pkglist {
-    display: flex;
-    flex-direction: column;
-    gap: 14rpx;
-    margin-top: 18rpx;
-}
-
-.pkgcard {
-    padding: 20rpx;
-    /* 同心圆角：外 32rpx − 内边距 20rpx ≈ 12rpx（--r-sm）→ 外卡统一 --r-md */
-    border-radius: var(--r-md);
-    border: 1rpx solid var(--c-card-border);
-    background: var(--c-surface);
-    box-shadow: var(--shadow-card);
-    transition:
-        border-color var(--dur-fast) var(--ease-out),
-        box-shadow var(--dur-base) var(--ease-out);
-
-    &.is-on {
-        border-color: var(--c-active-border);
-        box-shadow: var(--shadow-card-hover);
-
-        .pkgcard__tick {
-            opacity: 1;
-            transform: scale(1);
-        }
-    }
-
-    &__top {
-        display: flex;
-        align-items: flex-start;
-        gap: var(--sp-2);
-    }
-
-    &__namewrap {
-        flex: 1;
-        min-width: 0;
-        display: flex;
-        align-items: center;
-        gap: 8rpx;
-    }
-
-    &__name {
-        min-width: 0;
-        font-size: var(--fs-25);
-        font-weight: var(--fw-semibold);
-        color: var(--c-ink);
-        line-height: var(--lh-tight);
-    }
-
-    &__rec {
-        flex: none;
-        display: inline-flex;
-        align-items: center;
-        height: 30rpx;
-        padding: 0 10rpx;
-        border-radius: var(--r-xs);
-        background: var(--c-brand);
-        color: var(--c-on-brand);
-        font-size: var(--fs-18);
-        line-height: var(--lh-none);
-    }
-
-    &__tick {
-        flex: none;
-        width: 30rpx;
-        height: 30rpx;
-        border-radius: var(--r-pill);
-        background: var(--c-active-bg);
-        color: var(--c-active-fg);
-        border: 1rpx solid var(--c-active-border);
-        box-sizing: border-box;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        opacity: 0;
-        transform: scale(0.7);
-        transition: opacity var(--dur-fast) var(--ease-out),
-            transform var(--dur-fast) var(--ease-out);
-    }
-
-    &__tags {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8rpx;
-        margin-top: 10rpx;
-    }
-
-    &__tag {
-        display: inline-flex;
-        align-items: center;
-        height: 34rpx;
-        padding: 0 10rpx;
-        border-radius: var(--r-xs);
-        background: var(--c-surface-2);
-        font-size: var(--fs-18);
-        line-height: var(--lh-none);
-        color: var(--c-ink-2);
-    }
-
-    &__tag--addon {
-        background: var(--c-brand-bg);
-        color: var(--c-brand-text);
-    }
-
-    &__desc {
-        display: block;
-        margin-top: 8rpx;
-        font-size: var(--fs-20);
-        line-height: var(--lh-body);
-        color: var(--c-ink-3);
-    }
-
-    &__price {
-        display: flex;
-        align-items: baseline;
-        gap: 8rpx;
-        margin-top: 10rpx;
-    }
-
-    &__unit {
-        font-size: var(--fs-18);
-        color: var(--c-ink-3);
-    }
-}
-
-.pkgempty {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--sp-2);
-    margin-top: 27rpx;
-    padding: 22rpx 24rpx;
-    border: 1rpx dashed var(--c-line-strong);
-    border-radius: var(--r-sm);
-
-    &__text {
-        flex: 1;
-        min-width: 0;
-        font-size: var(--fs-20);
-        color: var(--c-ink-2);
-    }
-
-    &__btn {
-        flex: none;
-        display: inline-flex;
-        align-items: center;
-        gap: 2rpx;
-        padding: 12rpx 0;
-        margin: -12rpx 0;
-    }
-
-    &__btn-text {
-        font-size: var(--fs-20);
-        color: var(--c-brand-text);
-    }
-
-    &__btn-ic {
-        color: var(--c-brand-text);
     }
 }
 

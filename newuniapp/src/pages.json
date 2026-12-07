@@ -1045,7 +1045,9 @@
         "navigationBarTextStyle": "@navTxtStyle",
         // 构建期兜底标题：运行时由 App.vue 的 syncBrandTitle() 用后台品牌名覆盖
         //（H5 标签页标题 / 微信默认转发卡片标题）。这里只是构建产物缺省值，不是品牌真源。
-        "navigationBarTitleText": "婚庆服务",
+        // 同时是微信小程序「朋友圈单页模式」（scene=1154）的顶部标题：该模式由系统强制
+        // 显示原生顶部标题栏，会忽略页面的 navigationStyle: "custom"，只能取自这里。
+        "navigationBarTitleText": "圆满世界·总有格林社",
         "navigationBarBackgroundColor": "@navBgColor",
         "backgroundColor": "@bgColor",
         "backgroundColorTop": "@bgColor",

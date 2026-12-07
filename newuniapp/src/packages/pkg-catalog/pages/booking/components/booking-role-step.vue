@@ -40,7 +40,7 @@
                     class="rolechoice__card"
                     :class="{
                         'is-on': needed,
-                        'is-disabled': role.schedule_available === false
+                        'is-disabled': selfPickEnabled && role.schedule_available === false
                     }"
                     hover-class="is-pressed"
                     aria-role="radio"

@@ -85,7 +85,7 @@ export function useBookingRoles(options: {
         if (activeRoleIncluded.value) return '套餐已包含'
         if (!activeRoleSelfPick.value) {
             const price = Number(role.default_price || 0)
-            return price > 0 ? `¥${shortMoney(price)}` : ''
+            return price > 0 ? `+¥${shortMoney(price)}` : '免费加选'
         }
         if (activeRolePicked.value) {
             return `${activeRolePicked.value.name} · ¥${shortMoney(activeRolePicked.value.price)}`
@@ -100,11 +100,7 @@ export function useBookingRoles(options: {
     const activeRoleFootText = computed(() => {
         const role = activeRole.value
         if (!role || activeRoleIncluded.value) return ''
-        if (!activeRoleSelfPick.value) {
-            return activeRoleNeeded.value && role.schedule_available === false
-                ? '当前日期暂无可安排人员，可换个日期'
-                : ''
-        }
+        if (!activeRoleSelfPick.value) return ''
         if (!activeRoleNeeded.value) return '未加入该项服务，不产生费用。'
         if (activeRoleLoading.value) return '正在加载可安排人员…'
         if (!activeRoleCandidates.value.length) return '当前日期暂无可安排人员，可换个日期。'
@@ -166,9 +162,6 @@ export function useBookingRoles(options: {
         if (!activeRoleSelfPick.value) {
             delete rolePicked[key]
             if (!wasWanted) onInvalidateQuote()
-            if (role.schedule_available === false) {
-                toast.info('当前日期暂无可安排人员，可换个日期')
-            }
             return
         }
         loadRoleCandidates(key)

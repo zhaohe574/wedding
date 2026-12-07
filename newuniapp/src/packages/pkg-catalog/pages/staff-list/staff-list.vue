@@ -96,6 +96,19 @@
                                 <!-- v1 u-icon → v2 tn-icon：arrow-down → down-arrow -->
                                 <tn-icon name="down-arrow" :size="24" class="ic-ink-3" />
                             </view>
+
+                            <!-- 官方头衔快捷筛选：单选开关，与下方团队预设条件互不重复 -->
+                            <view
+                                v-for="b in filterBadges"
+                                :key="`fb-${b.id}`"
+                                hover-class="is-pressed"
+                                class="filters__chip hit-88"
+                                :class="{ 'is-active': badgeId === b.id }"
+                                aria-role="button"
+                                @tap="toggleBadgeChip(b)"
+                            >
+                                <text class="filters__text">{{ b.name }}</text>
+                            </view>
                         </view>
                     </scroll-view>
 
@@ -113,6 +126,12 @@
                         </text>
                         <text v-if="tagIds.length" class="filters__extra-pill">
                             风格标签 ×{{ tagIds.length }}
+                        </text>
+                        <text v-if="teamFilterText" class="filters__extra-pill">
+                            团队：{{ teamFilterText }}
+                        </text>
+                        <text v-if="extraBadgeText" class="filters__extra-pill">
+                            头衔：{{ extraBadgeText }}
                         </text>
                     </view>
                     <view
@@ -200,10 +219,35 @@
                                 <tn-icon name="star-fill" :size="16" class="qcard__rec-ic" />
                                 <text class="qcard__rec-text">推荐</text>
                             </view>
+                            <!-- 置顶独立于推荐：推荐在左上，置顶固定在右上，两者可同时出现 -->
+                            <view v-if="item.is_top" class="qcard__top">
+                                <tn-icon name="up-arrow" :size="16" class="qcard__top-ic" />
+                                <text class="qcard__top-text">置顶</text>
+                            </view>
+                            <!-- 照片左下角：Top 1 官方头衔 + 队标紧跟其后，超出宽度自动折行 -->
+                            <view
+                                v-if="topAdminBadgeOf(item) || item.team_badge?.label"
+                                class="qcard__badges"
+                            >
+                                <staff-badge-pill
+                                    v-if="topAdminBadgeOf(item)"
+                                    :label="topAdminBadgeOf(item).name"
+                                    :style-key="topAdminBadgeOf(item).style_key"
+                                    :icon-key="topAdminBadgeOf(item).icon_key"
+                                    size="xs"
+                                />
+                                <staff-badge-pill
+                                    v-if="item.team_badge?.label"
+                                    kind="team"
+                                    :team-role="item.team_badge.role"
+                                    :label="item.team_badge.label"
+                                    size="xs"
+                                />
+                            </view>
                             <!-- 收藏：和详情页同一接口，状态直接读列表下发的 is_favorite -->
                             <view
                                 class="qcard__fav hit-88"
-                                :class="{ 'is-on': item.is_favorite }"
+                                :class="{ 'is-on': item.is_favorite, 'is-under-top': !!item.is_top }"
                                 hover-class="is-pressed"
                                 aria-role="button"
                                 :aria-label="item.is_favorite ? '取消收藏' : '收藏'"
@@ -253,7 +297,7 @@
                     v-for="item in list"
                     :key="item.id"
                     class="card"
-                    :class="{ 'card--featured': item.is_recommend }"
+                    :class="{ 'card--featured': item.is_recommend || item.is_top }"
                     @tap="goDetail(item)"
                 >
                     <view class="card__top">
@@ -275,6 +319,9 @@
                                 <view v-if="item.is_recommend" class="card__badge">
                                     <text class="card__badge-text">推荐</text>
                                 </view>
+                                <view v-if="item.is_top" class="card__top-badge">
+                                    <text class="card__top-badge-text">置顶</text>
+                                </view>
                                 <!-- 档期角标：形状(dot)+颜色(tone)+文字三重编码；满档的人不会出现在列表里 -->
                                 <status-tag
                                     v-if="scheduleBadge(item)"
@@ -282,6 +329,28 @@
                                     :tone="scheduleBadge(item)!.tone"
                                     :label="scheduleBadge(item)!.label"
                                     :dot="true"
+                                />
+                            </view>
+
+                            <!-- 通栏卡信息更宽：最多 2 枚官方头衔 + 团队胶囊，同一行换行不挤压 -->
+                            <view
+                                v-if="cardAdminBadgesOf(item).length || item.team_badge?.label"
+                                class="card__honors"
+                            >
+                                <staff-badge-pill
+                                    v-for="b in cardAdminBadgesOf(item)"
+                                    :key="b.id"
+                                    :label="b.name"
+                                    :style-key="b.style_key"
+                                    :icon-key="b.icon_key"
+                                    size="xs"
+                                />
+                                <staff-badge-pill
+                                    v-if="item.team_badge?.label"
+                                    kind="team"
+                                    :team-role="item.team_badge.role"
+                                    :label="item.team_badge.label"
+                                    size="xs"
                                 />
                             </view>
 
@@ -353,6 +422,12 @@
                 <load-more :status="loadMoreStatus" @retry="fetchPage(false)" />
             </view>
         </view>
+        <staff-sort-sheet
+            v-model="sortSheetVisible"
+            :current="sort"
+            :options="SORTS"
+            @select="changeSort"
+        />
         <app-toast />
     </page-shell>
 </template>
@@ -366,7 +441,13 @@
  */
 import { computed, ref } from 'vue'
 import { onLoad, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
-import { getStaffList, toggleStaffFavorite, getCategoryTree } from '@/api/catalog'
+import {
+    getStaffList,
+    toggleStaffFavorite,
+    getCategoryTree,
+    getStaffFilterBadges
+} from '@/api/catalog'
+import type { StaffAdminBadgeVO } from '@/api/types/catalog'
 import { normalizePage } from '@/request'
 import { useAppStore } from '@/stores/app'
 import { useUserStore } from '@/stores/user'
@@ -377,15 +458,17 @@ import { saveBookingContext } from '@/utils/booking-context'
 import { resolveErrorView } from '@/utils/resolveErrorView'
 import { buildShare, buildTimelineShare, enableShareMenu } from '@/utils/share'
 import { FB } from '@/constants/feedback'
+import StaffSortSheet from './components/staff-sort-sheet.vue'
 
 // 排序值必须与后端 StaffLists（price_asc / price_desc 走价格内存排序，其余走 getOrderRaw）一致，
 // 传错会静默落到 default（综合），用户会以为排序坏了。
 const SORTS = [
-    { key: 'default', label: '综合' },
-    { key: 'rating', label: '好评' },
-    { key: 'order_count', label: '热门' },
+    { key: 'default', label: '推荐排序' },
+    { key: 'rating', label: '口碑优先' },
+    { key: 'order_count', label: '接单最多' },
     { key: 'price_asc', label: '价格从低到高' },
-    { key: 'price_desc', label: '价格从高到低' }
+    { key: 'price_desc', label: '价格从高到低' },
+    { key: 'experience', label: '从业年限' }
 ]
 
 const appStore = useAppStore()
@@ -395,6 +478,15 @@ const date = ref('')
 const categoryId = ref(0)
 const keyword = ref('')
 const sort = ref('default')
+/** 排序抽屉显隐（暖白纸张底部抽屉，替代系统 ActionSheet） */
+const sortSheetVisible = ref(false)
+/** 快捷头衔筛选：badgeId 走接口，filterBadges 是当前分类下的可选头衔 */
+const badgeId = ref(0)
+const badgeNameRaw = ref('')
+const filterBadges = ref<StaffAdminBadgeVO[]>([])
+/** 服务团队筛选：从同队抽屉「查看全队可约人员」带入，无 UI 入口，仅做预设条件 */
+const teamId = ref(0)
+const teamNameRaw = ref('')
 
 /**
  * 双模式：
@@ -421,24 +513,39 @@ const categoryName = computed(() => {
     const hit = categories.value.find((c: any) => Number(c.id) === Number(categoryId.value))
     return hit ? hit.name : '分类'
 })
-// 可约人员页把「综合」叫「推荐排序」；全量人员页保持原「综合」文案
-const sortLabel = computed(() => {
-    if (fromQuery.value && sort.value === 'default') return '推荐排序'
-    return SORTS.find((s) => s.key === sort.value)?.label || '排序'
-})
+// 排序文案统一走 SORTS，fromQuery 与全量入口不再各写一套
+const sortLabel = computed(() => SORTS.find((s) => s.key === sort.value)?.label || '推荐排序')
 
 /** 计数口径：有 date 才叫「可约」（date 是真过滤，见 StaffLists.php:453），无 date 只能叫「老师」 */
 const countLabel = computed(() => (date.value ? `${total.value} 位可约` : `${total.value} 位老师`))
 const countUnit = computed(() => (date.value ? '位可约' : '位老师'))
 
+/** 已在上方胶囊高亮的头衔不重复堆到 extra 条；只在胶囊撑不下时才补一条 */
+const extraBadgeText = computed(() =>
+    badgeId.value > 0 && !filterBadges.value.some((b) => Number(b.id) === badgeId.value)
+        ? badgeNameRaw.value || '指定头衔'
+        : ''
+)
+const teamFilterText = computed(() => (teamId.value > 0 ? teamNameRaw.value || '指定团队' : ''))
+
 /** 空态文案：区分「筛得太窄」与「这天就是没人」，两种恢复路径不同 */
 const hasNarrowFilters = computed(
-    () => !!categoryId.value || tagIds.value.length > 0 || !!keyword.value.trim()
+    () =>
+        !!categoryId.value ||
+        tagIds.value.length > 0 ||
+        !!keyword.value.trim() ||
+        badgeId.value > 0 ||
+        teamId.value > 0
 )
 const hasPresetExtraFilters = computed(
     () =>
         !fromQuery.value &&
-        (!!keyword.value.trim() || !!districtName.value || !!cityName.value || tagIds.value.length > 0)
+        (!!keyword.value.trim() ||
+            !!districtName.value ||
+            !!cityName.value ||
+            tagIds.value.length > 0 ||
+            !!teamFilterText.value ||
+            !!extraBadgeText.value)
 )
 const emptyTitle = computed(() =>
     hasNarrowFilters.value ? '当前条件下没有可约人员' : '这天暂时没有可约人员'
@@ -458,6 +565,11 @@ const hasMore = ref(true)
 const loadingMore = ref(false)
 const firstLoading = ref(true)
 const error = ref(false)
+/**
+ * 同梯队公平轮换种子：第一页由后端生成，翻页原样透传保证不重不漏；
+ * 下拉刷新换一批曝光（forceNewSeed）时由前端发新种子。
+ */
+const rankSeed = ref('')
 /** 头像加载失败：按 staff id 记，失败后退回姓氏占位，不出现破图 */
 const imgError = ref<Record<number, boolean>>({})
 
@@ -561,6 +673,18 @@ function categoryNameOf(item: any) {
     return hit?.name ? String(hit.name) : ''
 }
 
+/** 双列卡照片角标最多展示 Top 1 官方头衔：列表是扫读场景，多枚会盖住人像 */
+function topAdminBadgeOf(item: any) {
+    return Array.isArray(item?.admin_badges) && item.admin_badges.length
+        ? item.admin_badges[0]
+        : null
+}
+
+/** 通栏卡最多 2 枚头衔：给团队胶囊留出同行空间 */
+function cardAdminBadgesOf(item: any) {
+    return Array.isArray(item?.admin_badges) ? item.admin_badges.slice(0, 2) : []
+}
+
 function roleText(item: any) {
     const name = categoryNameOf(item) || '服务人员'
     const years = Number(item?.experience_years)
@@ -613,7 +737,7 @@ function cardAria(item: any) {
     return bits.join('，')
 }
 
-async function fetchPage(reset = false) {
+async function fetchPage(reset = false, forceNewSeed = false) {
     if (reset) {
         page.value = 1
         hasMore.value = true
@@ -621,6 +745,8 @@ async function fetchPage(reset = false) {
         loadMoreFailed.value = false
         // 重新拉第一页时清空头像失败记录，换图后能重新尝试
         imgError.value = {}
+        // 首屏沿用后端种子；下拉刷新主动换一批曝光
+        rankSeed.value = forceNewSeed ? `r${Date.now()}` : ''
     }
     if (!hasMore.value && !reset) return
 
@@ -642,9 +768,18 @@ async function fetchPage(reset = false) {
             city_code: cityCode.value || undefined,
             district_code: districtCode.value || undefined,
             tag_ids: tagIds.value.length ? tagIds.value.join(',') : undefined,
+            badge_id: badgeId.value || undefined,
+            team_id: teamId.value || undefined,
+            rank_seed: rankSeed.value || undefined,
             sort: sort.value
         })
         const paged = normalizePage<any>(res, page.value, pageSize.value)
+        // 后端可能回填/重算种子：以响应为准，后续翻页沿用同一批
+        const nextSeed = String((res as any)?.extend?.rank_seed || '').trim()
+        if (nextSeed) rankSeed.value = nextSeed
+        if (teamId.value > 0 && !teamNameRaw.value && paged.list.length) {
+            teamNameRaw.value = String(paged.list[0]?.team_badge?.display_name || '')
+        }
         list.value = reset ? paged.list : [...list.value, ...paged.list]
         total.value = paged.total
         pageSize.value = paged.pageSize
@@ -662,7 +797,7 @@ async function fetchPage(reset = false) {
 
 function reload() {
     firstLoading.value = true
-    fetchPage(true)
+    fetchPage(true, false)
 }
 
 /** 条件变化：清空旧列表、回到顶部、重新拉第一页 */
@@ -679,15 +814,7 @@ function changeSort(key: string) {
 }
 
 function openSort() {
-    uni.showActionSheet({
-        itemList: SORTS.map((s) =>
-            fromQuery.value && s.key === 'default' ? '推荐排序' : s.label
-        ),
-        success: (res) => {
-            const target = SORTS[res.tapIndex]
-            if (target) changeSort(target.key)
-        }
-    })
+    sortSheetVisible.value = true
 }
 
 function onDateChange(e: any) {
@@ -699,6 +826,39 @@ function onDateChange(e: any) {
 function onCategoryChange(e: any) {
     const idx = Number(e?.detail?.value || 0)
     categoryId.value = idx === 0 ? 0 : Number(categories.value[idx - 1]?.id || 0)
+    loadFilterBadges()
+    reloadFromTop()
+}
+
+/** 切换分类后重拉头衔胶囊；当前头衔在新分类下不存在（且新列表非空）时回到「全部」 */
+async function loadFilterBadges() {
+    try {
+        const res = await getStaffFilterBadges({
+            category_id: categoryId.value || undefined
+        })
+        filterBadges.value = Array.isArray(res) ? res : []
+    } catch {
+        filterBadges.value = []
+    }
+    if (
+        badgeId.value > 0 &&
+        filterBadges.value.length > 0 &&
+        !filterBadges.value.some((b) => Number(b.id) === badgeId.value)
+    ) {
+        badgeId.value = 0
+        badgeNameRaw.value = ''
+    }
+}
+
+/** 头衔胶囊是单选开关：再点一次回到「全部头衔」 */
+function toggleBadgeChip(b: StaffAdminBadgeVO) {
+    if (badgeId.value === b.id) {
+        badgeId.value = 0
+        badgeNameRaw.value = ''
+    } else {
+        badgeId.value = b.id
+        badgeNameRaw.value = b.name
+    }
     reloadFromTop()
 }
 
@@ -711,6 +871,12 @@ function clearExtraFilters() {
     districtCode.value = ''
     districtName.value = ''
     tagIds.value = []
+    teamId.value = 0
+    teamNameRaw.value = ''
+    if (extraBadgeText.value) {
+        badgeId.value = 0
+        badgeNameRaw.value = ''
+    }
     reloadFromTop()
 }
 
@@ -830,6 +996,10 @@ onLoad((options: any) => {
     categoryId.value = Number(options?.category_id || 0)
     keyword.value = options?.keyword ? safeDecode(String(options.keyword)) : ''
     categoryNameRaw.value = options?.category_name ? safeDecode(String(options.category_name)) : ''
+    badgeId.value = Number(options?.badge_id || 0) > 0 ? Number(options.badge_id) : 0
+    badgeNameRaw.value = options?.badge_name ? safeDecode(String(options.badge_name)) : ''
+    teamId.value = Number(options?.team_id || 0) > 0 ? Number(options.team_id) : 0
+    teamNameRaw.value = options?.team_name ? safeDecode(String(options.team_name)) : ''
     const incomingSort = options?.sort ? String(options.sort) : ''
     if (SORTS.some((s) => s.key === incomingSort)) {
         sort.value = incomingSort
@@ -855,12 +1025,13 @@ onLoad((options: any) => {
     loadCategories().then(() => {
         if (fromQuery.value) buildSummary()
     })
+    loadFilterBadges()
     fetchPage(true)
 })
 
-/** page-shell 内置下拉刷新：无论同步/异步成功或异常，都必定调 done 收起刷新态 */
+/** page-shell 内置下拉刷新：换一批种子重新曝光，无论同步/异步成功或异常都必定调 done */
 function onRefresh(done: () => void) {
-    Promise.resolve(fetchPage(true)).finally(done)
+    Promise.resolve(fetchPage(true, true)).finally(done)
 }
 
 /** page-shell 内置触底加载 */
@@ -901,6 +1072,10 @@ function staffListShareOptions() {
         ...(catText ? { category_name: catText } : {}),
         ...(keyword.value.trim() ? { keyword: keyword.value.trim() } : {}),
         ...(tagIds.value.length ? { tag_ids: tagIds.value.join(',') } : {}),
+        ...(badgeId.value > 0 ? { badge_id: badgeId.value } : {}),
+        ...(badgeNameRaw.value ? { badge_name: badgeNameRaw.value } : {}),
+        ...(teamId.value > 0 ? { team_id: teamId.value } : {}),
+        ...(teamNameRaw.value ? { team_name: teamNameRaw.value } : {}),
         ...(sort.value !== 'default' ? { sort: sort.value } : {}),
         ...regionParams(region)
     }
@@ -908,7 +1083,9 @@ function staffListShareOptions() {
         date.value,
         districtName.value || cityName.value,
         catText,
-        keyword.value.trim()
+        keyword.value.trim(),
+        teamFilterText.value,
+        badgeNameRaw.value
     ]
         .filter(Boolean)
         .join(' · ')
@@ -1129,6 +1306,15 @@ onShareTimeline(() => buildTimelineShare(staffListShareOptions()))
         flex-shrink: 0;
     }
 
+    /* 通栏卡荣誉行：头衔与团队胶囊同行换行，不把姓名/评分行挤掉 */
+    &__honors {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--sp-1);
+        margin-top: 10rpx;
+    }
+
     &__name {
         font-size: var(--fs-31);
         font-weight: var(--fw-semibold);
@@ -1146,6 +1332,19 @@ onShareTimeline(() => buildTimelineShare(staffListShareOptions()))
     &__badge-text {
         font-size: var(--fs-18);
         color: var(--c-ink);
+    }
+
+    /* 置顶角标：深墨底 + 香槟金字，与推荐（金底墨字）一眼区分 */
+    &__top-badge {
+        padding: 2rpx 10rpx;
+        border-radius: var(--r-xs);
+        background: var(--c-ink);
+        flex-shrink: 0;
+    }
+
+    &__top-badge-text {
+        font-size: var(--fs-18);
+        color: var(--c-brand);
     }
 
     &__meta {
@@ -1469,6 +1668,44 @@ onShareTimeline(() => buildTimelineShare(staffListShareOptions()))
         color: var(--c-ink);
     }
 
+    /* 置顶角标：右上角，深墨底香槟金字，与左上推荐位互不遮挡 */
+    &__top {
+        position: absolute;
+        top: 14rpx;
+        right: 14rpx;
+        z-index: 2;
+        display: inline-flex;
+        align-items: center;
+        gap: 4rpx;
+        height: 34rpx;
+        padding: 0 10rpx;
+        border-radius: var(--r-xs);
+        background: var(--c-ink);
+        font-size: var(--fs-18);
+        line-height: var(--lh-none);
+    }
+
+    &__top-ic {
+        color: var(--c-brand);
+    }
+
+    &__top-text {
+        color: var(--c-brand);
+    }
+
+    /* 头衔与队标角标压在照片左下角：Top 1 头衔在前，队标紧跟其后，超出宽度自动换行 */
+    &__badges {
+        position: absolute;
+        left: 16rpx;
+        right: 16rpx;
+        bottom: 16rpx;
+        z-index: 2;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8rpx;
+    }
+
     /* 收藏：图像右上角的独立热区，不参与卡片点击域 */
     &__fav {
         position: absolute;
@@ -1482,6 +1719,11 @@ onShareTimeline(() => buildTimelineShare(staffListShareOptions()))
         height: 56rpx;
         border-radius: var(--r-pill);
         background: rgba(var(--c-surface-rgb), 0.92);
+
+        /* 有置顶标时让出右上角：收藏下移一行，绝对不重叠 */
+        &.is-under-top {
+            top: 58rpx;
+        }
     }
 
     &__fav-ic {

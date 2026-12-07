@@ -201,6 +201,26 @@
                             </view>
                         </view>
                     </form-field>
+                    <form-field label="推荐展示">
+                        <view class="pills">
+                            <view
+                                class="pill"
+                                :class="{ 'is-on': form.is_recommend === 1 }"
+                                hover-class="is-pressed"
+                                @tap="setRecommend(1)"
+                            >
+                                <text class="pill__text">推荐展示</text>
+                            </view>
+                            <view
+                                class="pill"
+                                :class="{ 'is-on': form.is_recommend === 0 }"
+                                hover-class="is-pressed"
+                                @tap="setRecommend(0)"
+                            >
+                                <text class="pill__text">普通展示</text>
+                            </view>
+                        </view>
+                    </form-field>
                 </base-card>
 
                 <view v-if="isEdit && canWrite" class="danger-zone">
@@ -284,6 +304,7 @@ const form = reactive({
     sort: '0',
     description: '',
     is_show: 1 as 0 | 1,
+    is_recommend: 0 as 0 | 1,
     package_ids: [] as number[]
 })
 const imageList = ref<string[]>([])
@@ -329,6 +350,11 @@ function clearPackages() {
 function setShow(val: 0 | 1) {
     if (!canWrite.value || form.is_show === val) return
     form.is_show = val
+}
+
+function setRecommend(val: 0 | 1) {
+    if (!canWrite.value || form.is_recommend === val) return
+    form.is_recommend = val
 }
 
 function goCreatePackage() {
@@ -403,6 +429,7 @@ async function submit() {
             description: form.description.trim(),
             image: imageList.value[0] || '',
             is_show: form.is_show,
+            is_recommend: form.is_recommend,
             package_ids: form.package_ids
         }
         if (isEdit.value) {
@@ -479,6 +506,7 @@ async function init(forceGuard = false) {
             form.sort = String(detail.sort ?? 0)
             form.description = String(detail.description || '')
             form.is_show = Number(detail.is_show ?? 1) === 1 ? 1 : 0
+            form.is_recommend = Number(detail.is_recommend ?? 0) === 1 ? 1 : 0
             form.package_ids = toIdList(detail.package_ids)
             imageList.value = detail.image ? [String(detail.image)] : []
         } else if (prefillPackageId.value > 0) {

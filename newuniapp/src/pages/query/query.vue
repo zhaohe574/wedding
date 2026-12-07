@@ -16,7 +16,6 @@
                     :selected="form.date"
                     :today="todayStr"
                     :min-selectable="minSelectable"
-                    :max-date="maxDate"
                     :metas="calendarMetas"
                     :availability="availabilityMap"
                     :loading="calLoading"
@@ -26,7 +25,7 @@
                     @next="shiftMonth(1)"
                     @today="goCurrentMonth"
                     @select="onDatePick"
-                    @jump="jumpToMonth"
+                    @open-date-picker="openDateJump"
                     @retry="loadCalendar"
                 />
             </view>
@@ -89,8 +88,8 @@
             </view>
         </view>
 
-        <!-- 三个弹窗：地区/类型/风格；日期已内联，不再有日期弹窗。
-             首次打开前不实例化，避免首切 Tab 时同时创建 3 个 tn-popup 全屏层。
+        <!-- 四个弹窗：地区/类型/风格/日期定位；日期跳转复用同一套懒挂载。
+             首次打开前不实例化，避免首切 Tab 时同时创建 4 个 tn-popup 全屏层。
              打开过之后保持挂载，关闭动画与草稿状态沿用原有行为。 -->
         <query-region-sheet
             v-if="sheetMounted.region"
@@ -124,6 +123,15 @@
             @commit="onStyleCommit"
             @retry="loadTags"
             @change-category="switchToCategory"
+        />
+        <query-date-jump-sheet
+            v-if="sheetMounted.dateJump"
+            v-model:open="sheets.dateJump"
+            :initial-mode="dateJumpMode"
+            :selected="form.date"
+            :min-selectable="minSelectable"
+            :max-date="maxDate"
+            @pick="onDateJumpPick"
         />
     </page-shell>
     <app-toast />
@@ -166,6 +174,7 @@ import { buildShare, buildTimelineShare, enableShareMenu } from '@/utils/share'
 import { useTabQueryStore } from '@/stores/tabQuery'
 import { useBadgeStore } from '@/stores/badge'
 import { normalizePage } from '@/request'
+import { solarStrToLunar } from '@/utils/lunar'
 import {
     SCHEDULE_LEAD_DAYS_FALLBACK,
     SCHEDULE_MAX_YEARS_FALLBACK
@@ -177,6 +186,7 @@ import QueryConditionChips from './components/query-condition-chips.vue'
 import QueryRegionSheet from './components/query-region-sheet.vue'
 import QueryCategorySheet from './components/query-category-sheet.vue'
 import QueryStyleSheet from './components/query-style-sheet.vue'
+import QueryDateJumpSheet from './components/query-date-jump-sheet.vue'
 import type { CalendarMeta, DayAvailability, NeighborDay } from './components/types'
 
 interface QueryForm {
@@ -187,7 +197,7 @@ interface QueryForm {
     keyword: string
 }
 
-type SheetKey = 'region' | 'category' | 'style'
+type SheetKey = 'region' | 'category' | 'style' | 'dateJump'
 
 const CACHE_KEY = 'query_filters'
 const CACHE_VER = 2
@@ -292,20 +302,25 @@ const overviewLoading = ref(false)
 const sheets = reactive<Record<SheetKey, boolean>>({
     region: false,
     category: false,
-    style: false
+    style: false,
+    dateJump: false
 })
 
 /**
  * 弹窗是否已经创建过。
- * 三个 sheet 内部都是 tn-popup（关闭时也会渲染全屏 fixed 容器），
+ * 四个 sheet 内部都是 tn-popup（关闭时也会渲染全屏 fixed 容器），
  * 首切「查档期」时不创建它们，只有用户真的点开某个筛选才挂载。
  * 打开过之后保持挂载，关闭动画和草稿状态不受影响。
  */
 const sheetMounted = reactive<Record<SheetKey, boolean>>({
     region: false,
     category: false,
-    style: false
+    style: false,
+    dateJump: false
 })
+
+/** 日期定位抽屉的初始历法：点「农历」胶囊直接进农历滚轮 */
+const dateJumpMode = ref<'solar' | 'lunar'>('solar')
 
 const categories = ref<{ id: number; name: string }[]>([])
 const catLoading = ref(false)
@@ -377,7 +392,11 @@ const selectedMeta = computed<CalendarMeta | null>(
     () => calendarMetas.value[form.value.date] || null
 )
 const selectedWeekday = computed(() => weekdayOf(form.value.date))
-const selectedLunar = computed(() => selectedMeta.value?.lunar || '')
+const selectedLunar = computed(() => {
+    const fromApi = (selectedMeta.value?.lunar || '').trim().replace(/^农历/, '')
+    if (fromApi) return fromApi
+    return solarStrToLunar(form.value.date)?.fullLabel || ''
+})
 const selectedIsLucky = computed(() => !!selectedMeta.value?.isLucky)
 
 /**
@@ -844,6 +863,15 @@ function openSheet(key: SheetKey) {
     if (key === 'region') loadRegion()
     sheetMounted[key] = true
     sheets[key] = true
+}
+
+function openDateJump(mode: 'solar' | 'lunar' = 'solar') {
+    dateJumpMode.value = mode
+    openSheet('dateJump')
+}
+
+function onDateJumpPick(date: string) {
+    onDatePick(date)
 }
 
 /** 风格弹窗空态里的「换一个服务类型」：先关风格再开类型，避免两个 popup 同时挂载 */

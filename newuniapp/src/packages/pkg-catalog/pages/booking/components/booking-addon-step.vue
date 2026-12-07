@@ -14,7 +14,13 @@
                 @tap="emit('toggle')"
             >
                 <view class="optcard__top">
-                    <text class="optcard__name ellipsis">{{ addon.name }}</text>
+                    <view class="optcard__namewrap">
+                        <text class="optcard__name ellipsis">{{ addon.name }}</text>
+                        <view v-if="isRecommended" class="optcard__rec">
+                            <tn-icon name="star-fill" :size="14" class="optcard__rec-ic" />
+                            <text class="optcard__rec-text">推荐</text>
+                        </view>
+                    </view>
                     <view class="optcard__tick" aria-hidden="true">
                         <tn-icon v-if="selected" name="check" :size="18" />
                     </view>
@@ -42,7 +48,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { addonDesc, addonOriginalPrice, addonPrice } from '../booking-helpers'
+import { addonDesc, addonOriginalPrice, addonPrice, addonRecommend } from '../booking-helpers'
 
 const props = defineProps<{
     addon: any
@@ -55,6 +61,7 @@ const emit = defineEmits<{
 
 const descText = computed(() => addonDesc(props.addon))
 const origPrice = computed(() => addonOriginalPrice(props.addon))
+const isRecommended = computed(() => addonRecommend(props.addon))
 </script>
 
 <style lang="scss" scoped>
@@ -109,13 +116,39 @@ const origPrice = computed(() => addonOriginalPrice(props.addon))
         gap: var(--sp-2);
     }
 
-    &__name {
+    &__namewrap {
         flex: 1;
+        min-width: 0;
+        display: flex;
+        align-items: center;
+        gap: 10rpx;
+    }
+
+    &__name {
         min-width: 0;
         font-size: var(--fs-md);
         font-weight: var(--fw-semibold);
         color: var(--c-ink);
         line-height: var(--lh-tight);
+    }
+
+    &__rec {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 4rpx;
+        height: 34rpx;
+        padding: 0 10rpx;
+        border-radius: var(--r-xs);
+        background: var(--c-brand);
+        color: var(--c-on-brand);
+    }
+
+    &__rec-ic,
+    &__rec-text {
+        color: var(--c-on-brand);
+        font-size: var(--fs-18);
+        line-height: var(--lh-none);
     }
 
     &__tick {

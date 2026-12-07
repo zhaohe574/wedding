@@ -23,6 +23,7 @@
             :solid-threshold="navSolidThreshold"
             :capsule-avoid="navCapsuleAvoid"
             :back-mode="navBackMode"
+            :force-status-bar-sync="nativeDarkBoot"
             @back="emit('nav-back')"
         >
             <!-- 左侧具名 slot 无条件透传：mp-weixin 下 $slots 恒为空，不能拿它做存在性判断；
@@ -174,6 +175,8 @@ const props = withDefaults(
         lockViewport?: boolean
         /** 内置自定义下拉刷新：容器锁死视口并接管滚动，页面在 @refresh 里拉数据、调 done() 收尾 */
         pullRefresh?: boolean
+        /** 首帧可能是「实底深色导航」的页面（pages.json 写死深色窗口底），需要主动同步原生状态栏/窗口底色 */
+        nativeDarkBoot?: boolean
     }>(),
     {
         title: '',
@@ -195,7 +198,8 @@ const props = withDefaults(
         current: '',
         bottomBar: false,
         lockViewport: false,
-        pullRefresh: false
+        pullRefresh: false,
+        nativeDarkBoot: false
     }
 )
 
@@ -275,10 +279,17 @@ function syncWindowBg(force = false) {
     if (bg === 'transparent') return
     // 跟随系统：首帧由 theme.json + @media 决定；只有在用户手动选过、
     // 或本组件已经接管过一次（切换回 system 需要复位）时才调用原生 API。
-    if (colorScheme.preference === 'system' && lastAppliedWindowBg === null) return
+    // 例外：nativeDarkBoot 且非深色头图顶（首页关闭首屏）—— pages.json 写死墨黑窗口底，
+    // 必须主动切回正常页面底色。
+    const darkHeroTop = props.navTone === 'light' && props.navVariant !== 'solid'
+    if (
+        colorScheme.preference === 'system' &&
+        lastAppliedWindowBg === null &&
+        !(props.nativeDarkBoot && !darkHeroTop)
+    )
+        return
     // 沉浸深色头图页（透明导航压在深色主图上）：顶部回弹区保持墨黑，
     // 下方仍跟页面底色走，避免暗色下顶部转场闪白
-    const darkHeroTop = props.navTone === 'light' && props.navVariant !== 'solid'
     const bottomHex = colorScheme.getNativeWindowBg(bg)
     const topHex = darkHeroTop ? colorScheme.getNativeWindowBg('darkHero') : bottomHex
     const key = `${topHex}|${bottomHex}`
@@ -317,9 +328,15 @@ onUnload(() => {
     pageActive.value = false
 })
 
-// 手动切换（或系统切换时 systemTheme 变化）→ 重新算一遍窗口底色
+// 手动切换（或系统切换时 systemTheme 变化）→ 重新算一遍窗口底色；
+// navVariant / navTone 动态变化（首页切换首屏显隐）同样即时同步顶部底色
 watch(
-    [() => colorScheme.resolved, () => colorScheme.preference],
+    [
+        () => colorScheme.resolved,
+        () => colorScheme.preference,
+        () => props.navVariant,
+        () => props.navTone
+    ],
     () => syncWindowBg(false)
 )
 

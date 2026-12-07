@@ -74,6 +74,26 @@
                             </view>
                             <view class="business-card__identity">
                                 <text class="business-card__name">{{ card.staff.name }}</text>
+                                <view
+                                    v-if="cardAdminBadges.length || cardTeamBadge"
+                                    class="business-card__badges"
+                                >
+                                    <staff-badge-pill
+                                        v-for="badge in cardAdminBadges"
+                                        :key="badge.id"
+                                        :label="badge.name"
+                                        :style-key="badge.style_key"
+                                        :icon-key="badge.icon_key"
+                                        size="xs"
+                                    />
+                                    <staff-badge-pill
+                                        v-if="cardTeamBadge"
+                                        kind="team"
+                                        :team-role="cardTeamBadge.role"
+                                        :label="cardTeamBadge.label"
+                                        size="xs"
+                                    />
+                                </view>
                                 <text class="business-card__role">
                                     {{ card.staff.category_name || '认证婚礼人' }}
                                     {{
@@ -291,6 +311,18 @@ const {
 const { brand } = useBrand()
 const activeTab = ref<'card' | 'poster'>('card')
 const card = ref<StaffBusinessCard | null>(null)
+
+/** 名片主卡只露前 3 枚官方头衔；接口扩展字段未收进 StaffBusinessCard，按可缺省读取 */
+const cardAdminBadges = computed<any[]>(() => {
+    const staff = card.value?.staff as any
+    return Array.isArray(staff?.admin_badges) ? staff.admin_badges.slice(0, 3) : []
+})
+
+const cardTeamBadge = computed<any>(() => {
+    const staff = card.value?.staff as any
+    return staff?.team_badge || null
+})
+
 const cardLoading = ref(true)
 const cardError = ref(false)
 const exporting = ref(false)
@@ -425,10 +457,11 @@ onShareAppMessage(() => {
                 card.value.share_path ||
                 `/packages/pkg-catalog/pages/staff-detail/staff-detail?id=${card.value.staff.id}`,
             query: { share: '1' },
-            imageUrls
+            imageUrls,
+            pageKey: 'card_poster'
         })
     }
-    return buildShare({ path: '/pages/index/index', suffix: ' · 婚礼服务预约' })
+    return buildShare({ path: '/pages/index/index', suffix: ' · 婚礼服务预约', pageKey: 'index' })
 })
 
 async function init(forceGuard = false): Promise<void> {
@@ -590,6 +623,13 @@ onShow(() => {
         font-size: var(--fs-xl);
         font-weight: var(--fw-semibold);
         color: var(--c-on-dark);
+    }
+
+    &__badges {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--sp-1);
+        margin-top: 8rpx;
     }
 
     &__role {

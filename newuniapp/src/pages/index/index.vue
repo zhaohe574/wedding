@@ -2,12 +2,15 @@
     <page-shell
         nav
         :title="navTitle"
-        nav-variant="scroll-solid"
-        nav-tone="light"
+        :nav-variant="heroImageVisible ? 'scroll-solid' : 'solid'"
+        :nav-tone="heroImageVisible ? 'light' : 'dark'"
+        nav-title-align="center"
+        nav-title-variant="nav"
         nav-background="page"
         :scroll-top="navScrollTop"
         :nav-solid-threshold="navSolidThreshold"
         :nav-capsule-avoid="true"
+        :native-dark-boot="true"
         bg="page"
         :show-back="false"
         tabbar
@@ -20,22 +23,29 @@
         <!-- 底色分工：顶部由 .hero 与 pull-refresh 铺 --c-dark-2 常暗底；
              .shell--page 承载下方数据条 / 四宫格 / 推荐位 / 服务承诺 / 页脚与
              底部 tabbar 留白的 --c-bg，保证手动切换深浅色时全屏底色随 .scheme-* 翻转 -->
-        <view class="hero" :style="{ height: `${heroHeight}rpx` }">
-            <!-- 首屏主图来自装修 banner；未配置时回落到内置主图，保证不白屏。
-                 视差只改 transform，位移上限锁在放大后的裁剪余量内，不会露出底下的常暗底。 -->
-            <image
-                class="hero__media"
-                :src="heroImage"
-                mode="aspectFill"
-                :style="heroMediaStyle"
-            />
-            <!-- 渐变遮罩承载文字层级：上深（压状态栏文字）、下更深（压 CTA） -->
-            <view class="hero__scrim" />
-            <!-- 顶部暖墨渐变：压在遮罩之上，让状态栏与页面底色自然融合，不再是一刀切的硬边 -->
-            <view class="hero__fade" aria-hidden="true" />
+        <view
+            v-if="showHeroBlock"
+            class="hero"
+            :class="{ 'hero--plain': !heroImageVisible }"
+            :style="heroStyle"
+        >
+            <template v-if="heroImageVisible">
+                <!-- 首屏主图来自装修 banner；未配置时回落到内置主图，保证不白屏。
+                     视差只改 transform，位移上限锁在放大后的裁剪余量内，不会露出底下的常暗底。 -->
+                <image
+                    class="hero__media"
+                    :src="heroImage"
+                    mode="aspectFill"
+                    :style="heroMediaStyle"
+                />
+                <!-- 渐变遮罩承载文字层级：上深（压状态栏文字）、下更深（压 CTA） -->
+                <view class="hero__scrim" />
+                <!-- 顶部暖墨渐变：压在遮罩之上，让状态栏与页面底色自然融合，不再是一刀切的硬边 -->
+                <view class="hero__fade" aria-hidden="true" />
+            </template>
 
             <!-- 左上角不设品牌位：主图铺满到状态栏下，避免与系统胶囊争抢视觉重心 -->
-            <view class="hero__copy" :style="heroCopyStyle">
+            <view v-if="hasHeroCopy" class="hero__copy" :style="heroCopyStyle">
                 <!-- 宣传语回退链：装修 → 站点 Slogan → 不显示；开关关掉同样不显示 -->
                 <text
                     v-if="heroText.showSlogan"
@@ -117,6 +127,7 @@
                             hover-class="is-pressed"
                             class="hero__ghost hero__ghost--btn"
                             :class="{ 'hero__ghost--centered': heroText.showPrimary && heroPrimaryFull }"
+                            :style="heroSecondaryStyle"
                         >
                             {{ heroText.secondaryText }}
                         </button>
@@ -125,6 +136,7 @@
                             hover-class="is-pressed"
                             class="hero__ghost"
                             :class="{ 'hero__ghost--centered': heroText.showPrimary && heroPrimaryFull }"
+                            :style="heroSecondaryStyle"
                             @tap="goAbout"
                             >{{ heroText.secondaryText }}</text
                         >
@@ -134,6 +146,7 @@
                             hover-class="is-pressed"
                             class="hero__ghost"
                             :class="{ 'hero__ghost--centered': heroText.showPrimary && heroPrimaryFull }"
+                            :style="heroSecondaryStyle"
                             @tap="goAbout"
                             >{{ heroText.secondaryText }}</text
                         >
@@ -148,7 +161,10 @@
         <view
             v-if="stats.length || loadingHome"
             class="stats"
-            :class="brandContent.style === 'glass' ? 'stats--glass' : 'stats--solid'"
+            :class="[
+                brandContent.style === 'glass' ? 'stats--glass' : 'stats--solid',
+                { 'stats--standalone': !heroImageVisible }
+            ]"
         >
             <view v-for="(s, i) in statsToShow" :key="i" class="stats__item">
                 <view class="stats__value">
@@ -344,8 +360,29 @@
                             <tn-icon name="star-fill" :size="18" class="host__rec-ic" />
                             <text class="host__rec-text">推荐</text>
                         </view>
-                        <!-- 职级徽章：接口无 rank 字段，不渲染，不猜 -->
-                        <view v-if="item.rank" class="host__rank">
+                        <!-- 置顶独立于推荐：推荐在左上，置顶固定在右上，两者可同时出现 -->
+                        <view v-if="item.is_top" class="host__top">
+                            <tn-icon name="up-arrow" :size="18" class="host__top-ic" />
+                            <text class="host__top-text">置顶</text>
+                        </view>
+                        <!-- 头衔角标：只露 Top 1，无官方头衔时保留旧 rank 文本兼容；有置顶标时下移让位 -->
+                        <view
+                            v-if="topBadgeOf(item)"
+                            class="host__badge"
+                            :class="{ 'is-under-top': item.is_top }"
+                        >
+                            <staff-badge-pill
+                                :label="topBadgeOf(item).name"
+                                :style-key="topBadgeOf(item).style_key"
+                                :icon-key="topBadgeOf(item).icon_key"
+                                size="xs"
+                            />
+                        </view>
+                        <view
+                            v-else-if="item.rank"
+                            class="host__rank"
+                            :class="{ 'is-under-top': item.is_top }"
+                        >
                             <text class="host__rank-text">{{ item.rank }}</text>
                         </view>
                     </view>
@@ -356,6 +393,14 @@
                             <text v-if="styleTag(item)" class="host__style">{{ styleTag(item) }}</text>
                         </view>
                         <text v-if="metaText(item)" class="host__meta">{{ metaText(item) }}</text>
+                        <view v-if="item.team_badge?.label" class="host__team">
+                            <staff-badge-pill
+                                kind="team"
+                                :team-role="item.team_badge.role"
+                                :label="item.team_badge.label"
+                                size="xs"
+                            />
+                        </view>
                         <view class="host__price">
                             <text class="host__price-value t-num">{{ priceText(item.price) }}</text>
                             <text
@@ -480,6 +525,7 @@ import {
     HOME_FLOW_DEFAULTS,
     HOME_SERVICE_CATEGORIES_DEFAULTS,
     findWidget,
+    isHomeHeroEnabled,
     isHomeMediaShowcaseItemValid,
     normalizeHomeBrandContent,
     normalizeHomeFlowContent,
@@ -505,7 +551,7 @@ import { useBrand } from '@/composables/useBrand'
 import { useTabQueryStore } from '@/stores/tabQuery'
 import { useBadgeStore } from '@/stores/badge'
 import { isDecorateLinkConfigured, isWechatContactLink, navigate } from '@/utils/link'
-import { buildShare, buildTimelineShare, enableShareMenu } from '@/utils/share'
+import { buildShare, buildTimelineShare, enableShareMenu, isSinglePageMode } from '@/utils/share'
 import { report } from '@/platform/report'
 import { getDeviceInfo, getNavBarHeight } from '@/platform/device'
 import { bootTrace } from '@/utils/boot-trace'
@@ -607,17 +653,48 @@ const stats = computed<Array<{ value: string; label: string }>>(() => {
 const popupAd = computed<any>(() => findWidget<any>(page as any, 'home-popup-ad'))
 
 /**
- * 首屏主图 / 文案：装修 banner 的 data[0]（服务端保证只有 1 项）。
- * `resolveHomeHeroItem` 统一处理「组件关闭 / 老数据 is_show='0'」→ null，
- * 页面回落到内置主图与 HOME_HERO_FALLBACK 文案。
+ * 首屏主图显隐的本地缓存：二次启动在装修数据到达前先按上次状态渲染，
+ * 避免「关闭了主图却先闪一下 Hero 再收起」。
  */
-const bannerItem = computed(() => resolveHomeHeroItem(findWidget<any>(page as any, 'banner')))
+const HERO_VISIBLE_CACHE_KEY = 'home_hero_visible'
+
+function readCachedHeroVisible(): boolean {
+    try {
+        const raw = uni.getStorageSync(HERO_VISIBLE_CACHE_KEY)
+        if (raw === '0' || raw === 0 || raw === false) return false
+    } catch {
+        /* 读缓存失败按默认显示 */
+    }
+    return true
+}
+
+const cachedHeroVisible = ref<boolean>(readCachedHeroVisible())
+
+const bannerWidget = computed(() => findWidget<any>(page as any, 'banner'))
+
+/**
+ * 首屏主图显隐：装修数据到达后以 banner.enabled 为准；
+ * 数据未到达（首帧 / 加载中）时用本地缓存，加载失败仍按显示处理。
+ * 关闭（enabled === 0）只隐藏主图，文案与按钮继续按装修配置渲染。
+ */
+const heroImageVisible = computed<boolean>(() => {
+    if (bannerWidget.value) return isHomeHeroEnabled(bannerWidget.value)
+    if (loadingHome.value) return cachedHeroVisible.value
+    return true
+})
+
+/**
+ * 首屏主图 / 文案：装修 banner 的 data[0]（服务端保证只有 1 项）。
+ * `resolveHomeHeroItem` 统一处理「老数据 is_show='0'」→ 空 item，
+ * 页面回落到内置主图与 HOME_HERO_FALLBACK 文案；关闭主图后仍读取运营配置的文案与配色。
+ */
+const bannerItem = computed(() => resolveHomeHeroItem(bannerWidget.value))
 
 /**
  * 首屏主图高度（rpx）：装修可配置（600–1400），缺省 1054 与设计稿一致。
  * 与后台整页预览共用 resolveHomeHeroHeight，组件缺失或关闭时回落默认值。
  */
-const heroHeight = computed(() => resolveHomeHeroHeight(findWidget<any>(page as any, 'banner')))
+const heroHeight = computed(() => resolveHomeHeroHeight(bannerWidget.value))
 
 /**
  * 首页导航「滚过 Hero 即实底」的阈值（px）。
@@ -643,6 +720,10 @@ let rawScrollTop = 0
 
 function syncNavScroll(top: number) {
     rawScrollTop = top
+    if (!heroImageVisible.value) {
+        navScrollTop.value = 0
+        return
+    }
     const next = top > navSolidThreshold.value ? navSolidThreshold.value + 1 : 0
     if (navScrollTop.value !== next) navScrollTop.value = next
 }
@@ -677,13 +758,16 @@ const heroMediaStyle = computed(() => ({
     transform: `translate3d(0, ${heroMediaY.value}px, 0) scale(${parallaxEnabled ? 1.12 : 1})`
 }))
 
-const heroCopyStyle = computed(() => ({
-    transform: `translate3d(0, ${heroCopyY.value}px, 0)`,
-    opacity: String(heroCopyOpacity.value)
-}))
+const heroCopyStyle = computed(() => {
+    if (!heroImageVisible.value) return undefined
+    return {
+        transform: `translate3d(0, ${heroCopyY.value}px, 0)`,
+        opacity: String(heroCopyOpacity.value)
+    }
+})
 
 function applyParallax(top: number) {
-    if (!parallaxEnabled) return
+    if (!parallaxEnabled || !heroImageVisible.value) return
     const clamped = Math.min(Math.max(top, 0), navSolidThreshold.value)
     const step = Math.round(clamped / 4)
     if (step === lastParallaxStep) return
@@ -705,10 +789,24 @@ function onPageScrollTop(top: number) {
 // 否则导航会停在按旧阈值判定的状态（该实底没实底 / 该透明却实底）
 watch(navSolidThreshold, () => syncNavScroll(rawScrollTop))
 
+// 首屏显隐动态切换：恢复时按最后滚动位置重判实底；隐藏主图时导航恒为实底并复位视差
+watch(heroImageVisible, (visible) => {
+    if (visible) {
+        syncNavScroll(rawScrollTop)
+        return
+    }
+    navScrollTop.value = 0
+    heroMediaY.value = 0
+    heroCopyY.value = 0
+    heroCopyOpacity.value = 1
+    lastParallaxStep = -1
+})
+
 /** 仅在滚动切为实底导航时展示站点名称（取自 useBrand 动态配置，首屏 Hero 透明态不展示） */
-const navTitle = computed(() =>
-    navScrollTop.value > navSolidThreshold.value ? brand.value.name : ''
-)
+const navTitle = computed(() => {
+    if (!heroImageVisible.value) return brand.value.name
+    return navScrollTop.value > navSolidThreshold.value ? brand.value.name : ''
+})
 
 /** 内置首屏主图：仅在装修未配置时使用 */
 const HERO_FALLBACK_IMAGE = '/static/images/hero-ceremony.jpg'
@@ -728,8 +826,6 @@ watch(
     { immediate: true }
 )
 
-const heroSloganColor = computed(() => String(bannerItem.value?.slogan_color || ''))
-
 /**
  * 图片上浮文字：开关 + 兜底文案 + 样式一次性解析。
  * 与后台装修预览调用同一个纯函数（resolveHomeHeroText），杜绝"预览一套、真机一套"。
@@ -740,6 +836,29 @@ const heroText = computed(() =>
         brandSlogan: brand.value.slogan
     })
 )
+
+/** 关闭首屏主图后，只要有任一文案/按钮可见，就保留纯底排版区块 */
+const hasHeroCopy = computed(
+    () =>
+        heroText.value.showSlogan ||
+        heroText.value.showTitle ||
+        heroText.value.showSubtitle ||
+        heroText.value.showPrimary ||
+        heroText.value.showSecondary
+)
+
+/** 首屏区块整体显隐：有主图或任一文案都渲染 */
+const showHeroBlock = computed(() => heroImageVisible.value || hasHeroCopy.value)
+
+/** 首屏高度：有图时锁定装修高度；无图时按内容自适应，仅铺背景色 */
+const heroStyle = computed(() => {
+    if (heroImageVisible.value) return { height: `${heroHeight.value}rpx` }
+    return heroText.value.style.bg_color
+        ? { backgroundColor: heroText.value.style.bg_color }
+        : undefined
+})
+
+const heroSloganColor = computed(() => heroText.value.style.slogan_color)
 const heroTitleStyle = computed(() => {
     const style: Record<string, string> = {
         fontSize: `${heroText.value.style.title_font_size}rpx`
@@ -758,17 +877,34 @@ const heroPrimarySpec = computed(() =>
 const heroPrimaryFull = computed(() => heroText.value.style.primary_width === 'full')
 const heroPrimaryStyle = computed(() => {
     const spec = heroPrimarySpec.value
-    return {
+    const style: Record<string, string> = {
         height: `${spec.height}rpx`,
         padding: heroPrimaryFull.value
             ? `0 ${spec.paddingRight}rpx`
             : `0 ${spec.paddingRight}rpx 0 ${spec.paddingLeft}rpx`,
         gap: `${spec.gap}rpx`
     }
+    if (heroText.value.style.primary_bg_color) {
+        style.backgroundColor = heroText.value.style.primary_bg_color
+    }
+    if (heroText.value.style.primary_text_color) {
+        style.color = heroText.value.style.primary_text_color
+    }
+    return style
 })
-const heroPrimaryTextStyle = computed(() => ({
-    fontSize: `${heroPrimarySpec.value.fontSize}rpx`
-}))
+const heroPrimaryTextStyle = computed(() => {
+    const style: Record<string, string> = {
+        fontSize: `${heroPrimarySpec.value.fontSize}rpx`
+    }
+    if (heroText.value.style.primary_text_color) {
+        style.color = heroText.value.style.primary_text_color
+    }
+    return style
+})
+const heroSecondaryStyle = computed(() => {
+    const color = heroText.value.style.secondary_color
+    return color ? { color, borderBottomColor: color } : undefined
+})
 
 const DEFAULT_HERO_PRIMARY_LINK: DecorateLink = {
     path: '/pages/query/query',
@@ -1089,6 +1225,13 @@ function styleTag(item: any) {
     return Array.isArray(item.tags) && item.tags.length ? String(item.tags[0]) : ''
 }
 
+/** 人像卡角标只露 Top 1 官方头衔，列表顺序由后端排定 */
+function topBadgeOf(item: any) {
+    return Array.isArray(item?.admin_badges) && item.admin_badges.length
+        ? item.admin_badges[0]
+        : null
+}
+
 /** 卡片副信息：评分 / 评价数按接口字段拼，缺哪个少哪个，不补假数 */
 function metaText(item: any) {
     const parts: string[] = []
@@ -1132,6 +1275,14 @@ async function loadHome() {
         page.widgets = parsed.widgets
         page.meta = parsed.meta
         page.skipped = parsed.skipped
+
+        const nextHeroVisible = isHomeHeroEnabled(findWidget<any>(parsed as any, 'banner'))
+        cachedHeroVisible.value = nextHeroVisible
+        try {
+            uni.setStorageSync(HERO_VISIBLE_CACHE_KEY, nextHeroVisible ? '1' : '0')
+        } catch {
+            /* 存储异常忽略 */
+        }
     } catch {
         // 首屏静态结构（Hero / 快捷入口 / 服务承诺）不依赖接口，失败只清空接口内容
         staff.value = []
@@ -1233,6 +1384,9 @@ function goAbout() {
  * watch 保证配置晚到 / 下拉刷新换了名称时能再同步一次。
  */
 function syncNavTitle() {
+    // 朋友圈单页模式（scene=1154）顶部标题由系统取 pages.json 的全局值，
+    // 这里再改会把「圆满世界·总有格林社」覆盖成品牌名，直接跳过。
+    if (isSinglePageMode()) return
     const name = brand.value.name
     if (!name) return
     uni.setNavigationBarTitle({ title: name, fail: () => undefined })
@@ -1475,6 +1629,58 @@ onShareTimeline(() => buildTimelineShare(getHomeShareOptions()))
             height: 64rpx;
         }
     }
+
+    /* 无主图模式：隐藏背景图与遮罩，保留文案与按钮，按内容自适应高度纯底排版 */
+    &--plain {
+        height: auto;
+        padding: 40rpx 42rpx 36rpx;
+        justify-content: flex-start;
+        overflow: visible;
+        background: var(--c-bg);
+
+        .hero__copy {
+            padding-bottom: 0;
+            will-change: auto;
+        }
+
+        .hero__eyebrow {
+            color: var(--c-brand-text);
+        }
+
+        .hero__title {
+            margin-top: 0;
+        }
+
+        .hero__eyebrow + .hero__title {
+            margin-top: 20rpx;
+        }
+
+        .hero__title-line {
+            color: var(--c-ink);
+        }
+
+        .hero__scope {
+            color: var(--c-ink-2);
+        }
+
+        .hero__cta {
+            margin-top: 40rpx;
+        }
+
+        .hero__primary {
+            background: var(--c-action-bg);
+            color: var(--c-action-fg);
+        }
+
+        .hero__primary-text {
+            color: var(--c-action-fg);
+        }
+
+        .hero__ghost {
+            color: var(--c-ink);
+            border-bottom-color: var(--c-line-strong);
+        }
+    }
 }
 
 /* ---------------- 数据条 ---------------- */
@@ -1492,6 +1698,11 @@ onShareTimeline(() => buildTimelineShare(getHomeShareOptions()))
         background: var(--c-surface);
         border: 1rpx solid var(--c-card-border);
         box-shadow: var(--shadow-card);
+    }
+
+    /* 隐藏首屏主图后取消 -65rpx 叠压，改为自然正上边距 */
+    &--standalone {
+        margin-top: 24rpx;
     }
 
     /* 磨砂：契约 style='glass' —— 叠压首屏时默认材质 */
@@ -1799,6 +2010,24 @@ onShareTimeline(() => buildTimelineShare(getHomeShareOptions()))
         background: var(--c-toast-bg);
         display: inline-flex;
         align-items: center;
+
+        /* 有置顶标时让出右上角，角标下移一行 */
+        &.is-under-top {
+            top: 66rpx;
+        }
+    }
+
+    &__badge {
+        position: absolute;
+        top: 19rpx;
+        right: 19rpx;
+        z-index: 2;
+        max-width: calc(100% - 38rpx);
+
+        /* 有置顶标时让出右上角，角标下移一行 */
+        &.is-under-top {
+            top: 66rpx;
+        }
     }
 
     &__rank-text {
@@ -1830,6 +2059,32 @@ onShareTimeline(() => buildTimelineShare(getHomeShareOptions()))
         font-size: var(--fs-xs);
         letter-spacing: 0.08em;
         color: var(--c-ink);
+        line-height: var(--lh-none);
+    }
+
+    /* 置顶标识：右上角深墨底 + 香槟金字，与左上推荐位对称且不互相遮挡 */
+    &__top {
+        position: absolute;
+        top: 19rpx;
+        right: 19rpx;
+        z-index: 2;
+        height: 38rpx;
+        padding: 0 14rpx;
+        border-radius: var(--r-xs);
+        background: var(--c-ink);
+        display: inline-flex;
+        align-items: center;
+        gap: 6rpx;
+    }
+
+    &__top-ic {
+        color: var(--c-brand);
+    }
+
+    &__top-text {
+        font-size: var(--fs-xs);
+        letter-spacing: 0.08em;
+        color: var(--c-brand);
         line-height: var(--lh-none);
     }
 
@@ -1881,6 +2136,11 @@ onShareTimeline(() => buildTimelineShare(getHomeShareOptions()))
         overflow: hidden;
         white-space: nowrap;
         text-overflow: ellipsis;
+    }
+
+    &__team {
+        display: flex;
+        margin-top: 10rpx;
     }
 
     &__price {

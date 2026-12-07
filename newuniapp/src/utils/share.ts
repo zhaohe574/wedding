@@ -1,4 +1,4 @@
-import { useAppStore } from '@/stores/app'
+import { useAppStore, type PageShareImageConfig } from '@/stores/app'
 
 /**
  * 分享卡片统一出口。
@@ -48,6 +48,8 @@ export interface SharePayload {
     title: string
     path: string
     imageUrl?: string
+    /** 异步补全封面后的完整载荷（微信转发卡片等宽图裁剪完成后回填） */
+    promise?: Promise<Omit<SharePayload, 'promise'>>
 }
 
 export interface TimelineSharePayload {
@@ -75,6 +77,8 @@ export interface ShareOptions {
     suffix?: string
     /** 标题长度上限（按 Unicode 码点），超出截断并补省略号 */
     maxTitleLength?: number
+    /** 显式指定后台配置页标识（如电子名片页传 'card_poster'），不传则按 path 推导 */
+    pageKey?: string
 }
 
 /** 朋友圈分享没有落地页 path，只带 title / query / imageUrl */
@@ -95,6 +99,29 @@ export function sanitizeShareText(raw?: string, maxLen = 36): string {
     const chars = [...text]
     if (chars.length <= maxLen) return text
     return `${chars.slice(0, Math.max(1, maxLen - 1)).join('')}…`
+}
+
+/**
+ * 居中裁剪的纯计算：按目标宽高比在图片中心裁出最大区域。
+ *
+ * 微信转发卡片固定 5:4，默认从图片顶部 / 左上角裁剪，竖图只剩头、宽图丢两侧，
+ * 这里先算好居中裁剪矩形，再配合 canvas 的 drawImage 精确输出 5:4。
+ */
+export function computeCenterCropRect(
+    imgW: number,
+    imgH: number,
+    targetRatio: number
+): { sx: number; sy: number; sw: number; sh: number } {
+    if (imgW / imgH > targetRatio) {
+        // 偏宽：高度取满，横向居中裁切
+        const sh = imgH
+        const sw = imgH * targetRatio
+        return { sx: (imgW - sw) / 2, sy: 0, sw, sh }
+    }
+    // 偏高 / 竖图 / 方图：宽度取满，纵向居中裁切
+    const sw = imgW
+    const sh = imgW / targetRatio
+    return { sx: 0, sy: (imgH - sh) / 2, sw, sh }
 }
 
 /**
@@ -126,6 +153,23 @@ function isValidShareImageCandidate(value: string): boolean {
 }
 
 /**
+ * 单张候选图归一化：校验可用性并补全域名。
+ * 分享卡片只认完整 URL；域名为空时相对路径直接判为不可用。
+ */
+function resolveShareImageUrl(value: string): string | undefined {
+    const appStore = useAppStore()
+    const domain = String(appStore.config?.domain || '')
+        .trim()
+        .replace(/\/+$/, '')
+    if (!isValidShareImageCandidate(value)) return undefined
+    if (/^https?:\/\//.test(value) || value.startsWith('/static/')) return value
+    if (value.startsWith('/')) {
+        return domain ? `${domain}${value}` : undefined
+    }
+    return domain ? `${domain}/${value}` : undefined
+}
+
+/**
  * 分享封面解析：候选图 → 品牌首屏横图 → 内置横图 → 品牌图标，逐个校验可用性。
  *
  * 后台下发的图片多是 `/storage/...` 这类相对路径，微信分享卡片只认完整 URL；
@@ -140,9 +184,6 @@ export function resolveShareImage(
     channel: ShareChannel = 'appMessage'
 ): string | undefined {
     const appStore = useAppStore()
-    const domain = String(appStore.config?.domain || '')
-        .trim()
-        .replace(/\/+$/, '')
     const shareCover = appStore.shareCoverUrl
     const brandLogo = appStore.brand.logo
 
@@ -154,13 +195,8 @@ export function resolveShareImage(
 
     for (const candidate of candidates) {
         const value = String(candidate ?? '').trim()
-        if (!isValidShareImageCandidate(value)) continue
-        if (/^https?:\/\//.test(value) || value.startsWith('/static/')) return value
-        if (value.startsWith('/')) {
-            if (domain) return `${domain}${value}`
-            continue
-        }
-        if (domain) return `${domain}/${value}`
+        const resolved = resolveShareImageUrl(value)
+        if (resolved) return resolved
     }
     return undefined
 }
@@ -184,6 +220,34 @@ function splitSharePath(path?: string): { pathname: string; rawQuery: string } {
     const qIndex = raw.indexOf('?')
     if (qIndex < 0) return { pathname: raw, rawQuery: '' }
     return { pathname: raw.slice(0, qIndex), rawQuery: raw.slice(qIndex + 1) }
+}
+
+/**
+ * 页面路径 → 后台分享配置页标识（与 MiniappShareConfigService::PAGE_DEFINITIONS 一一对应）。
+ * 详情页会带 id 等 query，匹配前统一去掉 query、补前导 `/`。
+ */
+export const PATH_TO_SHARE_PAGE_KEY: Record<string, string> = {
+    '/pages/index/index': 'index',
+    '/pages/feed/feed': 'feed',
+    '/pages/query/query': 'query',
+    '/pages/search/search': 'search',
+    '/pages/about/about': 'about',
+    '/pages/customer-service/customer-service': 'customer_service',
+    '/packages/pkg-catalog/pages/staff-list/staff-list': 'staff_list',
+    '/packages/pkg-catalog/pages/case-list/case-list': 'case_list',
+    '/packages/pkg-catalog/pages/staff-detail/staff-detail': 'staff_detail',
+    '/packages/pkg-catalog/pages/work-detail/work-detail': 'work_detail',
+    '/packages/pkg-catalog/pages/article-detail/article-detail': 'article_detail',
+    '/packages/pkg-catalog/pages/feed-detail/feed-detail': 'feed_detail',
+    '/packages/pkg-staff/pages/card-poster/card-poster': 'card_poster'
+}
+
+/** 按分享落地页推导后台配置页标识；未收录的页面返回空串 */
+function inferSharePageKey(path?: string): string {
+    const pathname = splitSharePath(path).pathname.trim()
+    if (!pathname) return ''
+    const normalized = `/${pathname.replace(/^\/+/, '')}`
+    return PATH_TO_SHARE_PAGE_KEY[normalized] || ''
 }
 
 /** decodeURIComponent 遇到非法百分号编码会抛错，此时保留原值而不是让整条分享链路崩掉 */
@@ -244,11 +308,19 @@ export function buildSharePath(path: string, query?: ShareQuery): string {
 function resolveShareMeta(
     options: Pick<
         ShareOptions,
-        'title' | 'suffix' | 'maxTitleLength' | 'imageUrl' | 'imageUrls' | 'timelineImageUrl' | 'timelineImageUrls'
-    >,
+        | 'title'
+        | 'suffix'
+        | 'maxTitleLength'
+        | 'imageUrl'
+        | 'imageUrls'
+        | 'timelineImageUrl'
+        | 'timelineImageUrls'
+        | 'pageKey'
+    > & { path?: string },
     channel: ShareChannel
-): { title: string; imageUrl?: string } {
-    const brand = useAppStore().brand
+): { title: string; imageUrl?: string; preFramed: boolean } {
+    const appStore = useAppStore()
+    const brand = appStore.brand
     const title =
         sanitizeShareText(options.title, options.maxTitleLength) ||
         sanitizeShareText(`${brand.name}${options.suffix || ''}`, options.maxTitleLength)
@@ -261,20 +333,296 @@ function resolveShareMeta(
         options.timelineImageUrl,
         ...(options.timelineImageUrls || [])
     ]
-    const candidates =
+    const contentCandidates =
         channel === 'timeline' &&
         (Boolean(options.timelineImageUrl) || (options.timelineImageUrls || []).length > 0)
             ? [...timelineCandidates, ...sharedCandidates]
             : sharedCandidates
 
-    return { title, imageUrl: resolveShareImage(candidates, channel) }
+    // 后台分享图：override 覆盖页面内容图，fallback 只在页面无图时兜底；全局默认图再退一层
+    const pageKey = options.pageKey || inferSharePageKey(options.path)
+    const pageCfg = pageKey ? appStore.getPageShareImage(pageKey) : null
+    const defaultCfg = appStore.getPageShareImage('default')
+    const channelImage = (config: PageShareImageConfig | null): string => {
+        if (!config) return ''
+        return channel === 'timeline' ? config.timeline : config.app_message
+    }
+    const pageImage = channelImage(pageCfg)
+    const defaultImage = channelImage(defaultCfg)
+
+    const candidates: ShareImageCandidate[] = []
+    const overrideImage =
+        pageCfg && pageCfg.priority === 'override' && pageImage ? pageImage : ''
+    if (overrideImage) candidates.push(overrideImage)
+    candidates.push(...contentCandidates)
+    if (pageImage && pageImage !== overrideImage) candidates.push(pageImage)
+    if (defaultImage) candidates.push(defaultImage)
+
+    const imageUrl = resolveShareImage(candidates, channel)
+    // 后台成品图（覆盖 / 兜底 / 全站默认）均已按 5:4 / 1:1 渲染好，命中后跳过客户端离屏 Canvas 二次裁剪
+    const preFramedUrls = [pageImage, defaultImage]
+        .map((url) => (url ? resolveShareImageUrl(url) : undefined))
+        .filter((url): url is string => Boolean(url))
+    const preFramed = Boolean(imageUrl && preFramedUrls.includes(imageUrl))
+
+    return { title, imageUrl, preFramed }
 }
 
+// #ifdef MP-WEIXIN
+/* 微信小程序转发卡片居中裁剪：离屏 Canvas 2D 输出精确 5:4，规避默认从顶部裁剪 */
+declare const wx: any
+
+const SHARE_CARD_WIDTH = 600
+const SHARE_CARD_HEIGHT = 480
+/** 精确 5:4 */
+const SHARE_CARD_RATIO = SHARE_CARD_WIDTH / SHARE_CARD_HEIGHT
+/** 原图比例落在这个容差内就不重编码，直接用原图 */
+const RATIO_TOLERANCE = 0.02
+/** 透明 PNG 转 JPEG 会变黑底，先铺白底 */
+const SHARE_CARD_BACKGROUND = 'rgb(255, 255, 255)'
+const SHARE_CARD_QUALITY = 0.85
+/** 固定 6 个槽位循环覆盖，避免缓存目录无限膨胀 */
+const SHARE_SLOT_COUNT = 6
+/** 早于微信 3 秒上限的超时保护 */
+const SHARE_CROP_TIMEOUT = 2400
+
+const croppedShareCache = new Map<string, string>()
+const slotOwners: Array<string | null> = new Array(SHARE_SLOT_COUNT).fill(null)
+const croppedShareInflight = new Map<string, Promise<string>>()
+let shareSlotCursor = 0
+
+function shareUserDataPath(): string {
+    try {
+        return String(wx?.env?.USER_DATA_PATH || '')
+    } catch {
+        return ''
+    }
+}
+
+function shareSlotFilePath(slot: number): string {
+    const dir = shareUserDataPath()
+    return dir ? `${dir}/share_center_54_${slot}.jpg` : ''
+}
+
+/** 命中缓存：文件被系统清理过就失效重来 */
+function getCachedCenteredShareImage(sourceUrl: string): string | undefined {
+    const cached = croppedShareCache.get(sourceUrl)
+    if (!cached) return undefined
+    if (cached === sourceUrl) return cached
+    try {
+        uni.getFileSystemManager().accessSync(cached)
+        return cached
+    } catch {
+        croppedShareCache.delete(sourceUrl)
+        const slot = slotOwners.indexOf(sourceUrl)
+        if (slot >= 0) slotOwners[slot] = null
+        return undefined
+    }
+}
+
+/** 领取槽位：优先空槽，占满后从 cursor 起循环覆盖，并清理旧 URL 的缓存映射 */
+function claimShareSlot(sourceUrl: string): number {
+    const owned = slotOwners.indexOf(sourceUrl)
+    if (owned >= 0) return owned
+    let slot = slotOwners.indexOf(null)
+    if (slot < 0) {
+        slot = shareSlotCursor % SHARE_SLOT_COUNT
+        shareSlotCursor += 1
+    }
+    const previous = slotOwners[slot]
+    if (previous && previous !== sourceUrl) croppedShareCache.delete(previous)
+    slotOwners[slot] = sourceUrl
+    return slot
+}
+
+/** 裁剪并写入槽位文件；任何失败都安静回退 sourceUrl */
+function cropShareImageToCenter(sourceUrl: string): Promise<string> {
+    return new Promise<string>((resolve) => {
+        const finish = (value: string) => resolve(value || sourceUrl)
+        try {
+            const cached = getCachedCenteredShareImage(sourceUrl)
+            if (cached) {
+                finish(cached)
+                return
+            }
+            if (typeof wx === 'undefined' || typeof wx.createOffscreenCanvas !== 'function') {
+                finish(sourceUrl)
+                return
+            }
+            if (!shareUserDataPath()) {
+                finish(sourceUrl)
+                return
+            }
+            uni.getImageInfo({
+                src: sourceUrl,
+                fail: () => finish(sourceUrl),
+                success: (info) => {
+                    try {
+                        const imgW = Number(info.width)
+                        const imgH = Number(info.height)
+                        if (!Number.isFinite(imgW) || !Number.isFinite(imgH) || imgW <= 0 || imgH <= 0) {
+                            finish(sourceUrl)
+                            return
+                        }
+                        if (Math.abs(imgW / imgH - SHARE_CARD_RATIO) <= RATIO_TOLERANCE) {
+                            croppedShareCache.set(sourceUrl, sourceUrl)
+                            finish(sourceUrl)
+                            return
+                        }
+                        const canvas = wx.createOffscreenCanvas({
+                            type: '2d',
+                            width: SHARE_CARD_WIDTH,
+                            height: SHARE_CARD_HEIGHT
+                        })
+                        const ctx = canvas?.getContext?.('2d')
+                        if (!canvas || !ctx) {
+                            finish(sourceUrl)
+                            return
+                        }
+                        const image = canvas.createImage()
+                        const drawAndExport = () => {
+                            try {
+                                const drawW = Number(image.width) || imgW
+                                const drawH = Number(image.height) || imgH
+                                if (!Number.isFinite(drawW) || !Number.isFinite(drawH) || drawW <= 0 || drawH <= 0) {
+                                    finish(sourceUrl)
+                                    return
+                                }
+                                const rect = computeCenterCropRect(drawW, drawH, SHARE_CARD_RATIO)
+                                ctx.fillStyle = SHARE_CARD_BACKGROUND
+                                ctx.fillRect(0, 0, SHARE_CARD_WIDTH, SHARE_CARD_HEIGHT)
+                                ctx.drawImage(
+                                    image,
+                                    rect.sx,
+                                    rect.sy,
+                                    rect.sw,
+                                    rect.sh,
+                                    0,
+                                    0,
+                                    SHARE_CARD_WIDTH,
+                                    SHARE_CARD_HEIGHT
+                                )
+                                const dataUrl = String(
+                                    canvas.toDataURL('image/jpeg', SHARE_CARD_QUALITY) || ''
+                                )
+                                const base64 = dataUrl.replace(/^data:image\/[^;]+;base64,/, '')
+                                if (!base64 || base64 === dataUrl) {
+                                    finish(sourceUrl)
+                                    return
+                                }
+                                const slot = claimShareSlot(sourceUrl)
+                                const filePath = shareSlotFilePath(slot)
+                                if (!filePath) {
+                                    slotOwners[slot] = null
+                                    finish(sourceUrl)
+                                    return
+                                }
+                                uni.getFileSystemManager().writeFile({
+                                    filePath,
+                                    data: base64,
+                                    encoding: 'base64',
+                                    success: () => {
+                                        croppedShareCache.set(sourceUrl, filePath)
+                                        finish(filePath)
+                                    },
+                                    fail: () => {
+                                        if (slotOwners[slot] === sourceUrl) slotOwners[slot] = null
+                                        finish(sourceUrl)
+                                    }
+                                })
+                            } catch {
+                                finish(sourceUrl)
+                            }
+                        }
+                        image.onload = drawAndExport
+                        image.onerror = () => {
+                            // 代码包图片经 getImageInfo 拿到的路径偶尔不可读，再试一次原始地址
+                            if (sourceUrl.startsWith('/static/') && info.path !== sourceUrl) {
+                                image.onload = drawAndExport
+                                image.onerror = () => finish(sourceUrl)
+                                image.src = sourceUrl
+                                return
+                            }
+                            finish(sourceUrl)
+                        }
+                        image.src = info.path || sourceUrl
+                    } catch {
+                        finish(sourceUrl)
+                    }
+                }
+            })
+        } catch {
+            finish(sourceUrl)
+        }
+    })
+}
+
+/** 对外入口：同一 URL 只跑一次；2400ms 超时先回退，后台任务仍会写入缓存 */
+function resolveCenteredShareImage(sourceUrl: string): Promise<string> {
+    const cached = getCachedCenteredShareImage(sourceUrl)
+    if (cached) return Promise.resolve(cached)
+
+    let inflight = croppedShareInflight.get(sourceUrl)
+    if (!inflight) {
+        inflight = cropShareImageToCenter(sourceUrl)
+            .catch(() => sourceUrl)
+            .finally(() => {
+                croppedShareInflight.delete(sourceUrl)
+            })
+        croppedShareInflight.set(sourceUrl, inflight)
+    }
+    const task: Promise<string> = inflight
+
+    return new Promise<string>((resolve) => {
+        let settled = false
+        const timer = setTimeout(() => {
+            if (settled) return
+            settled = true
+            resolve(sourceUrl)
+        }, SHARE_CROP_TIMEOUT)
+        task.then((value) => {
+            if (settled) return
+            settled = true
+            clearTimeout(timer)
+            resolve(value || sourceUrl)
+        }).catch(() => {
+            if (settled) return
+            settled = true
+            clearTimeout(timer)
+            resolve(sourceUrl)
+        })
+    })
+}
+// #endif
+
 export function buildShare(options: ShareOptions): SharePayload {
-    const { title, imageUrl } = resolveShareMeta(options, 'appMessage')
+    const { title, imageUrl, preFramed } = resolveShareMeta(options, 'appMessage')
     const payload: SharePayload = { title, path: buildSharePath(options.path, options.query) }
     // imageUrl 传 undefined 时微信会用页面截图，比传空串更稳
-    if (imageUrl) payload.imageUrl = imageUrl
+    if (!imageUrl) return payload
+    // 后台成品图已按 5:4 渲染完成，直接同步返回，不挂 promise、不再做离屏裁剪
+    if (preFramed) {
+        payload.imageUrl = imageUrl
+        return payload
+    }
+    // #ifdef MP-WEIXIN
+    // 已缓存就直接给裁剪结果，共享卡片不需要等待异步
+    const cachedImage = getCachedCenteredShareImage(imageUrl)
+    if (cachedImage) {
+        payload.imageUrl = cachedImage
+        return payload
+    }
+    // 先用原图兜底，裁剪完成后再通过 promise 回填精确 5:4 封面
+    payload.imageUrl = imageUrl
+    payload.promise = resolveCenteredShareImage(imageUrl).then((centeredUrl) => ({
+        title,
+        path: payload.path,
+        imageUrl: centeredUrl || imageUrl
+    }))
+    // #endif
+    // #ifndef MP-WEIXIN
+    payload.imageUrl = imageUrl
+    // #endif
     return payload
 }
 

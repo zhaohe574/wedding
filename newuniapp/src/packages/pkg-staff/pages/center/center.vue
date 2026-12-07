@@ -31,7 +31,24 @@
                 <view class="hero">
                     <view class="hero__top">
                         <view class="hero__badges">
-                            <view class="hero__role">
+                            <template v-if="profile.admin_badges?.length || profile.team_badge">
+                                <staff-badge-pill
+                                    v-for="badge in profile.admin_badges"
+                                    :key="badge.id"
+                                    :label="badge.name"
+                                    :style-key="badge.style_key"
+                                    :icon-key="badge.icon_key"
+                                    size="xs"
+                                />
+                                <staff-badge-pill
+                                    v-if="profile.team_badge"
+                                    kind="team"
+                                    :team-role="profile.team_badge.role"
+                                    :label="profile.team_badge.label"
+                                    size="xs"
+                                />
+                            </template>
+                            <view v-else class="hero__role">
                                 <tn-icon name="medal" :size="24" class="hero__role-icon" />
                                 <text>服务人员</text>
                             </view>

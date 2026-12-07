@@ -140,6 +140,13 @@
                                     </text>
 
                                     <view class="acard__meta">
+                                        <status-tag
+                                            v-if="Number(item.is_recommend) === 1"
+                                            label="推荐"
+                                            tone="warning"
+                                            size="sm"
+                                            :dot="false"
+                                        />
                                         <text
                                             v-if="attachedCount(item) > 0"
                                             class="meta t-num"

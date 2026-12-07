@@ -24,6 +24,54 @@ export interface StaffBadge {
     label: string
 }
 
+export type StaffBadgeStyleKey =
+    | 'obsidian_gold'
+    | 'champagne_filled'
+    | 'champagne_outline'
+    | 'jade_seal'
+    | 'cinnabar_warm'
+    | 'ivory_minimal'
+
+export type StaffBadgeIconKey = '' | 'crown' | 'star' | 'medal' | 'shield' | 'fire' | 'sparkles'
+
+export interface StaffAdminBadgeVO {
+    id: number
+    name: string
+    style_key: StaffBadgeStyleKey | string
+    icon_key?: StaffBadgeIconKey | string
+    category_id?: number
+    sort?: number
+}
+
+export interface StaffTeamBadgeVO {
+    team_id: number
+    team_name: string
+    short_name?: string
+    display_name: string
+    role: 'leader' | 'member'
+    role_label: string
+    label: string
+    show_badge?: number
+}
+
+export interface StaffTeamRosterMemberVO extends StaffCardVO {
+    is_leader?: number
+    team_role?: 'leader' | 'member'
+}
+
+export interface StaffTeamRosterVO {
+    team: {
+        id: number
+        name: string
+        short_name?: string
+        display_name: string
+        remark?: string
+        leader_staff_id: number
+        member_count: number
+    }
+    members: StaffTeamRosterMemberVO[]
+}
+
 /** 卡片级人员信息（01 推荐位、03 列表、14 收藏、22 订单内嵌） */
 export interface StaffCardVO {
     id: number
@@ -46,10 +94,20 @@ export interface StaffCardVO {
     price?: Money
     has_price?: number
     is_favorite?: number
+    /** 推荐位：1 推荐 / 0 否 */
+    is_recommend?: number
+    /** 独立置顶：1 置顶 / 0 否 */
+    is_top?: number
+    /** 置顶排序值，越小越靠前 */
+    top_sort?: number
     category_name?: string
     /** ✔ staff/lists 已返回布尔；日期通过 date 参数传入 */
     schedule_available?: boolean
     schedule_message?: string
+    rank?: string
+    rank_name?: string
+    admin_badges?: StaffAdminBadgeVO[]
+    team_badge?: StaffTeamBadgeVO | null
     /** ✘ G-25 03 屏「仅剩 1 档」需要剩余档位；F-09 14 屏需要下次可约日 */
     availability?: {
         state: AvailabilityState
@@ -118,6 +176,8 @@ export interface AddonVO {
     cover?: string
     /** ✘ F-14 07 屏默认预选前两项需要后端给推荐位 */
     is_default?: BitFlag
+    /** 推荐位：1 推荐 / 0 否，与服务套餐同口径 */
+    is_recommend?: number
     group?: string
 }
 

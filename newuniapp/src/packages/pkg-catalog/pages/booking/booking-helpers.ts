@@ -98,6 +98,11 @@ export function addonOriginalPrice(a: any): number {
     return Number.isFinite(n) ? n : 0
 }
 
+/** 附加项推荐位：与服务套餐 is_recommend 同口径（1 推荐 / 0 否） */
+export function addonRecommend(a: any): boolean {
+    return Number(a?.is_recommend ?? a?.package?.is_recommend ?? 0) === 1
+}
+
 export function money(v: any) {
     return formatMoney(v as any, { thousand: true })
 }

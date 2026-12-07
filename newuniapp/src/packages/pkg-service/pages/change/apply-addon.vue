@@ -178,6 +178,7 @@ import { useAppStore } from '@/stores/app'
 import { preloadSubscribeTemplates, requestSubscribe } from '@/platform/subscribe'
 import { remindBeforeOaAction } from '@/utils/oa-reminder'
 import { haptic } from '@/utils/haptics'
+import { sortStaffPackages } from '@/utils/package-sort'
 
 const appStore = useAppStore()
 
@@ -255,7 +256,7 @@ async function openPackagePicker() {
     packageList.value = []
     try {
         const res = await getStaffPackages({ staff_id: selectedStaff.value.id })
-        packageList.value = Array.isArray(res) ? res : []
+        packageList.value = sortStaffPackages(Array.isArray(res) ? res : [])
     } catch {
         packageList.value = []
     }
