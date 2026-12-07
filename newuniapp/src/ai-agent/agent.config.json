@@ -1,0 +1,32 @@
+{
+  "subPackageRoot": "packages/pkg-ai-skills",
+  "instruction": "AGENTS.md",
+  "pageMetadata": "page-meta.json",
+  "skills": [
+    {
+      "name": "scheduleSkill",
+      "description": "查询婚礼宜嫁娶吉日、指定省市区及日期区间的档期余量、核验某位婚礼服务人员的具体档期，以及在满档时提交档期候补申请。",
+      "dir": "scheduleSkill"
+    },
+    {
+      "name": "catalogSkill",
+      "description": "按婚期、省市区、服务品类（主持人/统筹师/管家/督导/化妆/摄影摄像）和风格标签筛选推荐婚礼服务人员，并查询老师详情与套餐报价。",
+      "dir": "catalogSkill"
+    },
+    {
+      "name": "inspirationSkill",
+      "description": "按婚礼风格或关键词检索真实婚礼案例动态与备婚攻略文章，帮助新人获取灵感与筹备参考。",
+      "dir": "inspirationSkill"
+    },
+    {
+      "name": "myWeddingSkill",
+      "description": "查询当前用户的婚礼订单、订单进度与支付待办，做订单改期资格预检，并查看档期候补与新人问卷待办。",
+      "dir": "myWeddingSkill"
+    },
+    {
+      "name": "consultSkill",
+      "description": "获取专属婚礼顾问或平台客服的联系方式与在线状态，并在用户明确同意后提交顾问回电留资。",
+      "dir": "consultSkill"
+    }
+  ]
+}

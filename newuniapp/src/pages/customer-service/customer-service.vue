@@ -421,6 +421,7 @@ import { useAppStore } from '@/stores/app'
 import { useUserStore } from '@/stores/user'
 import { resolveBookingContext } from '@/utils/booking-context'
 import { navigate } from '@/utils/link'
+import { consumeAgentHandoff } from '@/utils/agent-handoff'
 import { report } from '@/platform/report'
 import { resolveErrorView } from '@/utils/resolveErrorView'
 import { buildShare, buildTimelineShare, enableShareMenu } from '@/utils/share'
@@ -819,6 +820,7 @@ function normalizeConsultScene(raw: string): ConsultScene {
 
 onLoad((options?: Record<string, any>) => {
     enableShareMenu()
+    const handoff = consumeAgentHandoff<any>('/pages/customer-service/customer-service')
     const sceneRaw = String(options?.scene || 'home').trim()
     const staffId = Number(options?.staff_id || options?.staffId || 0)
     const orderId = Number(options?.order_id || options?.orderId || 0)
@@ -827,6 +829,27 @@ onLoad((options?: Record<string, any>) => {
     consultParams.staff_id = staffId > 0 ? staffId : undefined
     consultParams.order_id = orderId > 0 ? orderId : undefined
     consultParams.category_id = categoryId > 0 ? categoryId : undefined
+
+    // AI 接力：预填婚期 / 城市 / 区县；已提交意向时先亮「已预约」态，
+    // 顾问名仅作首帧占位，onShow -> load() 仍会拉真实完整名片。
+    if (handoff?.payload) {
+        const payload = handoff.payload as Record<string, any>
+        if (payload.weddingDate && !intentionForm.wedding_date) {
+            intentionForm.wedding_date = String(payload.weddingDate)
+        }
+        if (payload.city && !intentionForm.city) {
+            intentionForm.city = String(payload.city)
+        }
+        if (payload.district && !intentionForm.district) {
+            intentionForm.district = String(payload.district)
+        }
+        if (payload.submitted === true) {
+            intentionSubmitted.value = true
+            if (!contact.name && payload.advisorName) {
+                contact.name = String(payload.advisorName)
+            }
+        }
+    }
 })
 
 onShow(() => load(loaded.value))

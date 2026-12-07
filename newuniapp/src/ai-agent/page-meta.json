@@ -1,0 +1,52 @@
+{
+  "pages": [
+    {
+      "path": "pages/index/index",
+      "name": "首页",
+      "description": "格林社婚礼服务首页，展示品牌介绍、精选婚礼主持人推荐、近期宜嫁娶吉日、服务承诺与查档期、找老师等快捷入口。"
+    },
+    {
+      "path": "pages/query/query",
+      "name": "查档期",
+      "description": "按婚期、省市区、服务品类和风格标签查询婚礼服务人员档期余量，查看指定日期还能预约的主持人、统筹师、管家、督导、化妆摄影摄像老师。",
+      "query": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "期望的婚礼日期，格式 YYYY-MM-DD"
+          },
+          "keyword": {
+            "type": "string",
+            "description": "老师姓名或搜索关键词"
+          }
+        }
+      }
+    },
+    {
+      "path": "pages/order/order",
+      "name": "我的订单",
+      "description": "查看当前用户的婚礼服务订单列表、订单状态、服务老师、服务日期、套餐金额与支付进度，并可继续支付或查看详情。"
+    },
+    {
+      "path": "pages/customer-service/customer-service",
+      "name": "客服管家",
+      "description": "联系格林社客服管家，咨询婚礼服务、订单问题、售后处理与人工协助。"
+    },
+    {
+      "path": "packages/pkg-user/pages/favorite/favorite",
+      "name": "我的收藏",
+      "description": "查看用户收藏的婚礼服务人员，快速回到老师详情继续了解或预约。"
+    },
+    {
+      "path": "packages/pkg-user/pages/activity/activity",
+      "name": "活动报名",
+      "description": "查看格林社婚礼活动、线下体验与备婚课程，并完成活动报名。"
+    },
+    {
+      "path": "pages/about/about",
+      "name": "关于我们",
+      "description": "了解格林社品牌故事、服务团队、联系方式、服务城市与服务范围。"
+    }
+  ]
+}

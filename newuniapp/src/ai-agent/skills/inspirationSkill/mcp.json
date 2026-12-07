@@ -1,0 +1,114 @@
+{
+  "apis": [
+    {
+      "name": "searchWeddingCases",
+      "description": "按关键词、标签、动态类型和排序检索真实婚礼案例动态。返回案例 ID、标题、摘要、标签、点赞数、作者名和案例详情蓝链。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "keyword": {
+            "type": "string",
+            "description": "搜索关键词，如 户外草坪、中式敬茶、first look"
+          },
+          "tag": {
+            "type": "string",
+            "description": "案例标签，如 户外、中式、极简、森系"
+          },
+          "dynamicType": {
+            "type": "string",
+            "enum": ["all", "image", "video", "activity"],
+            "description": "动态类型：全部、图文、视频、活动"
+          },
+          "orderBy": {
+            "type": "string",
+            "enum": ["create_time", "hot"],
+            "description": "排序：create_time 最新，hot 最热"
+          },
+          "limit": {
+            "type": "number",
+            "description": "返回数量 1-8，默认 6"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "caseId": { "type": "number" },
+                "caseTitle": { "type": "string" },
+                "summary": { "type": "string" },
+                "tags": {
+                  "type": "array",
+                  "items": { "type": "string" }
+                },
+                "likeCount": { "type": "number" },
+                "authorName": { "type": "string" },
+                "casePath": {
+                  "type": "string",
+                  "format": "page-link",
+                  "x-link-text-field": "caseTitle"
+                }
+              }
+            }
+          },
+          "total": { "type": "number" }
+        }
+      },
+      "_meta": {
+        "ui": {
+          "pagePath": "/packages/pkg-catalog/pages/feed-detail/feed-detail"
+        }
+      }
+    },
+    {
+      "name": "searchWeddingGuides",
+      "description": "按关键词检索备婚攻略文章。返回文章 ID、标题、摘要、所属分类、阅读量和文章详情蓝链。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "keyword": {
+            "type": "string",
+            "description": "搜索关键词，如 接亲流程、婚礼预算、敬酒服"
+          },
+          "limit": {
+            "type": "number",
+            "description": "返回数量 1-8，默认 6"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "articleId": { "type": "number" },
+                "articleTitle": { "type": "string" },
+                "summary": { "type": "string" },
+                "cateName": { "type": "string" },
+                "clickCount": { "type": "number" },
+                "articlePath": {
+                  "type": "string",
+                  "format": "page-link",
+                  "x-link-text-field": "articleTitle"
+                }
+              }
+            }
+          },
+          "total": { "type": "number" }
+        }
+      },
+      "_meta": {
+        "ui": {
+          "pagePath": "/packages/pkg-catalog/pages/article-detail/article-detail"
+        }
+      }
+    }
+  ]
+}

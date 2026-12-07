@@ -1,0 +1,197 @@
+{
+  "apis": [
+    {
+      "name": "getMyOrders",
+      "description": "查询当前登录用户的婚礼订单列表或指定订单详情。返回订单号、展示标题、服务日期、状态、金额、支付阶段、团队老师摘要、待办与订单详情蓝链。传 orderId 时只查这一笔订单。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "number",
+            "description": "订单 ID；传入时只查询该订单详情"
+          },
+          "status": {
+            "type": "string",
+            "description": "订单状态筛选，如 2 待服务、3 服务中；不传查全部有效订单"
+          },
+          "limit": {
+            "type": "number",
+            "description": "返回订单数量 1-8，默认 5"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "orders": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "orderId": { "type": "number" },
+                "orderSn": { "type": "string" },
+                "orderTitle": { "type": "string" },
+                "serviceDate": { "type": "string" },
+                "statusText": { "type": "string" },
+                "totalAmount": { "type": "number" },
+                "paidAmount": { "type": "number" },
+                "needPayAmount": { "type": "number" },
+                "payStage": { "type": "string" },
+                "staffSummary": { "type": "string" },
+                "todos": {
+                  "type": "array",
+                  "items": { "type": "string" }
+                },
+                "milestones": {
+                  "type": "array",
+                  "items": { "type": "string" }
+                },
+                "orderDetailPath": {
+                  "type": "string",
+                  "format": "page-link",
+                  "x-link-text-field": "orderTitle"
+                }
+              }
+            }
+          },
+          "total": { "type": "number" }
+        }
+      },
+      "_meta": {
+        "ui": {
+          "pagePath": "/pages/order/order"
+        }
+      }
+    },
+    {
+      "name": "precheckOrderDateChange",
+      "description": "在提交订单改期前做资格预检。未指定订单时先查用户有效订单：0 笔告知无订单，1 笔自动选中，多笔返回候选让用户指定。返回是否可改期、原因、可提交改期页蓝链或人工顾问蓝链。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "number",
+            "description": "要改期的订单 ID；不传时从用户有效订单中自动判断或返回候选"
+          },
+          "newDate": {
+            "type": "string",
+            "description": "拟改到的新日期，格式 YYYY-MM-DD"
+          },
+          "reason": {
+            "type": "string",
+            "description": "改期原因，用于透传给改期申请页"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "orderId": { "type": "number" },
+          "orderSn": { "type": "string" },
+          "currentServiceDate": { "type": "string" },
+          "canChange": { "type": "boolean" },
+          "message": { "type": "string" },
+          "needOrderId": { "type": "boolean" },
+          "orders": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "orderId": { "type": "number" },
+                "orderSn": { "type": "string" },
+                "orderTitle": { "type": "string" },
+                "serviceDate": { "type": "string" },
+                "statusText": { "type": "string" },
+                "orderDetailPath": {
+                  "type": "string",
+                  "format": "page-link",
+                  "x-link-text-field": "orderTitle"
+                }
+              }
+            }
+          },
+          "applyTitle": { "type": "string" },
+          "applyPath": {
+            "type": "string",
+            "format": "page-link",
+            "x-link-text-field": "applyTitle"
+          },
+          "consultTitle": { "type": "string" },
+          "consultPath": {
+            "type": "string",
+            "format": "page-link",
+            "x-link-text-field": "consultTitle"
+          }
+        }
+      },
+      "_meta": {
+        "ui": {
+          "pagePath": "/packages/pkg-service/pages/change/apply-date"
+        }
+      }
+    },
+    {
+      "name": "getMyWaitlistAndTasks",
+      "description": "查询当前用户的档期候补与新人问卷待办。返回候补的老师、套餐、日期、状态提示、是否可立即预约、过期时间，以及问卷的标题、订单号、状态、是否可填写和问卷详情蓝链。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "onlyPending": {
+            "type": "boolean",
+            "description": "是否只看待处理候补和未提交问卷，默认 true"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "waitlists": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "waitlistId": { "type": "number" },
+                "staffName": { "type": "string" },
+                "packageName": { "type": "string" },
+                "scheduleDate": { "type": "string" },
+                "statusHint": { "type": "string" },
+                "canBookNow": { "type": "boolean" },
+                "expireTimeText": { "type": "string" },
+                "bookBlockReason": { "type": "string" }
+              }
+            }
+          },
+          "waitlistTitle": { "type": "string" },
+          "waitlistPath": {
+            "type": "string",
+            "format": "page-link",
+            "x-link-text-field": "waitlistTitle"
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "taskId": { "type": "number" },
+                "questionnaireTitle": { "type": "string" },
+                "orderSn": { "type": "string" },
+                "statusText": { "type": "string" },
+                "canSubmit": { "type": "boolean" },
+                "questionnairePath": {
+                  "type": "string",
+                  "format": "page-link",
+                  "x-link-text-field": "questionnaireTitle"
+                }
+              }
+            }
+          }
+        }
+      },
+      "_meta": {
+        "ui": {
+          "pagePath": "/packages/pkg-order/pages/waitlist/waitlist"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,280 @@
+{
+  "apis": [
+    {
+      "name": "queryLuckyDays",
+      "description": "查询结婚宜嫁娶吉日。可按整年+月份、日期区间查询；都不传时从最早可选日期起查未来 60 天。用于用户问「哪天是吉日」「十月有哪些好日子」「明年五月宜嫁娶的日子」。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "year": {
+            "type": "number",
+            "description": "年份，如 2027；与 month 一起使用"
+          },
+          "month": {
+            "type": "number",
+            "description": "月份 1-12；与 year 一起使用"
+          },
+          "startDate": {
+            "type": "string",
+            "description": "区间开始日期，格式 YYYY-MM-DD；与 endDate 一起使用"
+          },
+          "endDate": {
+            "type": "string",
+            "description": "区间结束日期，格式 YYYY-MM-DD"
+          },
+          "marriageOnly": {
+            "type": "boolean",
+            "description": "是否只看宜嫁娶的吉日，默认 true；用户明确要看全部吉日时传 false"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "luckyDays": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": { "type": "string" },
+                "lunarDate": { "type": "string" },
+                "weekday": { "type": "string" },
+                "holidayName": { "type": "string" },
+                "suit": { "type": "string" }
+              }
+            }
+          },
+          "firstDate": { "type": "string" },
+          "total": { "type": "number" }
+        }
+      },
+      "_meta": {
+        "ui": {
+          "pagePath": "/pages/query/query"
+        }
+      }
+    },
+    {
+      "name": "checkAreaAvailability",
+      "description": "查询指定省市区在日期区间内的婚礼服务档期余量，返回每天可约老师人数。地区必须先落到区县；只给城市时会返回 needDistrict 和 districtOptions，请用户补充区县。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "startDate": {
+            "type": "string",
+            "description": "开始日期，格式 YYYY-MM-DD"
+          },
+          "endDate": {
+            "type": "string",
+            "description": "结束日期，格式 YYYY-MM-DD；不传默认从 startDate 起 14 天"
+          },
+          "province": {
+            "type": "string",
+            "description": "省或直辖市名称，如 浙江省"
+          },
+          "city": {
+            "type": "string",
+            "description": "城市名称，如 杭州市"
+          },
+          "district": {
+            "type": "string",
+            "description": "区县名称，如 西湖区"
+          },
+          "categoryName": {
+            "type": "string",
+            "description": "服务品类，如 主持人、统筹师、管家、督导、化妆、摄影、摄像"
+          },
+          "styleKeywords": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "风格标签关键词，如 中式、户外、简约"
+          }
+        },
+        "required": ["startDate", "city"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "startDate": { "type": "string" },
+          "endDate": { "type": "string" },
+          "needDistrict": { "type": "boolean" },
+          "cityName": { "type": "string" },
+          "districtOptions": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "availableCities": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "bestDate": { "type": "string" },
+          "availabilityDays": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": { "type": "string" },
+                "availableCount": { "type": "number" }
+              }
+            }
+          },
+          "region": {
+            "type": "object",
+            "properties": {
+              "province_code": { "type": "string" },
+              "province_name": { "type": "string" },
+              "city_code": { "type": "string" },
+              "city_name": { "type": "string" },
+              "district_code": { "type": "string" },
+              "district_name": { "type": "string" }
+            }
+          },
+          "categoryId": { "type": "string" },
+          "categoryName": { "type": "string" }
+        }
+      },
+      "_meta": {
+        "ui": {
+          "pagePath": "/pages/query/query"
+        }
+      }
+    },
+    {
+      "name": "checkStaffSchedule",
+      "description": "核验某位婚礼服务人员在指定日期或月份的档期。可传老师 ID 或姓名；只有姓名时先检索老师，重名会返回候选让用户确认。返回是否可约、状态说明、当月附近可约日期和老师详情蓝链。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "staffId": {
+            "type": "number",
+            "description": "老师 ID；与 staffName 至少提供一个"
+          },
+          "staffName": {
+            "type": "string",
+            "description": "老师姓名；没有 ID 时用于检索"
+          },
+          "date": {
+            "type": "string",
+            "description": "要核验的日期，格式 YYYY-MM-DD"
+          },
+          "year": {
+            "type": "number",
+            "description": "查询月份所在年份；与 month 一起使用"
+          },
+          "month": {
+            "type": "number",
+            "description": "查询月份 1-12"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "staffId": { "type": "number" },
+          "staffTitle": { "type": "string" },
+          "date": { "type": "string" },
+          "available": { "type": "boolean" },
+          "statusText": { "type": "string" },
+          "nearbyAvailableDates": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "staffId": { "type": "number" },
+                "staffTitle": { "type": "string" },
+                "detailPath": {
+                  "type": "string",
+                  "format": "page-link",
+                  "x-link-text-field": "staffTitle"
+                }
+              }
+            }
+          },
+          "staffDetailPath": {
+            "type": "string",
+            "format": "page-link",
+            "x-link-text-field": "staffTitle"
+          }
+        }
+      },
+      "_meta": {
+        "ui": {
+          "pagePath": "/packages/pkg-catalog/pages/staff-detail/staff-detail"
+        }
+      }
+    },
+    {
+      "name": "submitWaitlist",
+      "description": "为某位老师在已满档的日期提交档期候补。需要登录。未提供套餐时先返回该老师真实套餐供用户选择；未确认时只返回待提交摘要。用户确认后再以 userConfirmed=true 提交。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "staffId": {
+            "type": "number",
+            "description": "老师 ID，必须大于 0"
+          },
+          "date": {
+            "type": "string",
+            "description": "候补日期，格式 YYYY-MM-DD，必须是未来日期"
+          },
+          "packageId": {
+            "type": "number",
+            "description": "套餐 ID；不传时接口返回可选套餐，不能猜测"
+          },
+          "remark": {
+            "type": "string",
+            "description": "备注，如户外仪式、语言偏好、到场时间"
+          },
+          "mobile": {
+            "type": "string",
+            "description": "联系手机号，用户主动提供时再传"
+          },
+          "userConfirmed": {
+            "type": "boolean",
+            "description": "用户已口头确认候补摘要后传 true；首次调用不要传"
+          }
+        },
+        "required": ["staffId", "date"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "needSelectPackage": { "type": "boolean" },
+          "needConfirm": { "type": "boolean" },
+          "packages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "packageId": { "type": "number" },
+                "name": { "type": "string" },
+                "price": { "type": "number" }
+              }
+            }
+          },
+          "staffId": { "type": "number" },
+          "date": { "type": "string" },
+          "packageId": { "type": "number" },
+          "remark": { "type": "string" },
+          "waitlistId": { "type": "number" },
+          "batchNo": { "type": "string" },
+          "waitlistTitle": { "type": "string" },
+          "waitlistPath": {
+            "type": "string",
+            "format": "page-link",
+            "x-link-text-field": "waitlistTitle"
+          }
+        }
+      },
+      "_meta": {
+        "ui": {
+          "pagePath": "/packages/pkg-order/pages/waitlist/waitlist"
+        }
+      }
+    }
+  ]
+}

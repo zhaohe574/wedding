@@ -1,0 +1,142 @@
+{
+  "apis": [
+    {
+      "name": "getAdvisorContact",
+      "description": "获取当前用户在小程序内的专属婚礼顾问或平台兜底客服信息。返回顾问称呼、角色、电话、服务时段、在线状态、入口类型和客服管家页面蓝链。按咨询场景传入老师、订单、婚期与地区可获得对应分配。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "scene": {
+            "type": "string",
+            "enum": ["home", "staff_detail", "order_detail", "aftersale", "package_detail"],
+            "description": "咨询场景：首页、老师详情、订单详情、售后、套餐详情；默认 home"
+          },
+          "staffId": {
+            "type": "number",
+            "description": "老师 ID；场景为 staff_detail 时必传"
+          },
+          "orderId": {
+            "type": "number",
+            "description": "订单 ID；场景为 order_detail 时必传"
+          },
+          "weddingDate": {
+            "type": "string",
+            "description": "婚期，格式 YYYY-MM-DD，用于补充分配背景"
+          },
+          "city": {
+            "type": "string",
+            "description": "城市，如 杭州市"
+          },
+          "district": {
+            "type": "string",
+            "description": "区县，如 西湖区"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "advisorName": { "type": "string" },
+          "roleLabel": { "type": "string" },
+          "wechat": { "type": "string" },
+          "mobile": { "type": "string" },
+          "serviceTime": { "type": "string" },
+          "isOnline": { "type": "boolean" },
+          "entryType": { "type": "string" },
+          "servicePageTitle": { "type": "string" },
+          "servicePagePath": {
+            "type": "string",
+            "format": "page-link",
+            "x-link-text-field": "servicePageTitle"
+          }
+        }
+      },
+      "_meta": {
+        "ui": {
+          "pagePath": "/pages/customer-service/customer-service"
+        }
+      }
+    },
+    {
+      "name": "submitConsultIntention",
+      "description": "替用户提交专属顾问回电留资（写接口，需要登录）。首次调用只返回待确认的意向摘要；用户明确同意后带 userConfirmed=true 提交。未提供手机号时先读账号绑定手机号，必要时拉起微信手机号授权。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "customerName": {
+            "type": "string",
+            "description": "用户称呼，如 王女士"
+          },
+          "customerMobile": {
+            "type": "string",
+            "description": "11 位联系手机号；不传时自动读取账号绑定手机号或拉起授权"
+          },
+          "customerWechat": {
+            "type": "string",
+            "description": "微信号，用户主动提供时再传"
+          },
+          "weddingDate": {
+            "type": "string",
+            "description": "婚期，格式 YYYY-MM-DD"
+          },
+          "city": {
+            "type": "string",
+            "description": "城市"
+          },
+          "district": {
+            "type": "string",
+            "description": "区县"
+          },
+          "budgetRange": {
+            "type": "string",
+            "description": "预算范围，如 1-2 万"
+          },
+          "serviceNeeds": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "服务需求，如 主持人、统筹师、跟妆"
+          },
+          "remark": {
+            "type": "string",
+            "description": "补充说明；不传时用本轮咨询原文前 200 字"
+          },
+          "userConfirmed": {
+            "type": "boolean",
+            "description": "用户已明确同意提交后传 true；首次调用不要传"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "needConfirm": { "type": "boolean" },
+          "customerName": { "type": "string" },
+          "customerMobile": { "type": "string" },
+          "weddingDate": { "type": "string" },
+          "city": { "type": "string" },
+          "district": { "type": "string" },
+          "budgetRange": { "type": "string" },
+          "serviceNeeds": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "customerId": { "type": "number" },
+          "advisorId": { "type": "number" },
+          "advisorName": { "type": "string" },
+          "servicePageTitle": { "type": "string" },
+          "servicePagePath": {
+            "type": "string",
+            "format": "page-link",
+            "x-link-text-field": "servicePageTitle"
+          }
+        }
+      },
+      "_meta": {
+        "ui": { "pagePath": "/pages/customer-service/customer-service" },
+        "context": {
+          "query": { "desc": "本轮新人备婚咨询原文，用于在未单独提供备注时透传给专属顾问作为回电背景" }
+        }
+      }
+    }
+  ]
+}

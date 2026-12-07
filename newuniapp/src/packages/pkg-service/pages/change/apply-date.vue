@@ -95,6 +95,7 @@ import { getOrderDetail } from '@/api/order'
 import { preloadSubscribeTemplates, requestSubscribe } from '@/platform/subscribe'
 import { remindBeforeOaAction } from '@/utils/oa-reminder'
 import { haptic } from '@/utils/haptics'
+import { consumeAgentHandoff } from '@/utils/agent-handoff'
 
 const orderId = ref(0)
 const orderSn = ref('')
@@ -189,12 +190,33 @@ async function handleSubmit() {
 
 onLoad((options: any) => {
     preloadSubscribeTemplates(['order_update']).catch(() => undefined)
+    const handoff = consumeAgentHandoff<any>('/packages/pkg-service/pages/change/apply-date')
     orderId.value = Number(options?.order_id || 0)
     if (!orderId.value) {
         toast.info('参数缺失')
         setTimeout(() => uni.navigateBack(), 600)
         return
     }
+
+    // AI 接力预填：新日期需合法且不早于今天；原因安全 decode 后截断到 255 字
+    const presetDate = String(handoff?.payload?.newDate || options?.new_date || '').trim()
+    if (/^\d{4}-\d{2}-\d{2}$/.test(presetDate) && presetDate >= today) {
+        form.new_date = presetDate
+    }
+    const rawReason = String(handoff?.payload?.reason || options?.reason || '').trim()
+    let presetReason = rawReason
+    if (/%[0-9A-Fa-f]{2}/.test(rawReason)) {
+        try {
+            presetReason = decodeURIComponent(rawReason)
+        } catch {
+            presetReason = rawReason
+        }
+    }
+    presetReason = presetReason.trim()
+    if (presetReason && !form.reason) {
+        form.reason = presetReason.slice(0, 255)
+    }
+
     loadContext()
 })
 </script>

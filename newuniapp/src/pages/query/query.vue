@@ -174,6 +174,7 @@ import { buildShare, buildTimelineShare, enableShareMenu } from '@/utils/share'
 import { useTabQueryStore } from '@/stores/tabQuery'
 import { useBadgeStore } from '@/stores/badge'
 import { normalizePage } from '@/request'
+import { consumeAgentHandoff } from '@/utils/agent-handoff'
 import { solarStrToLunar } from '@/utils/lunar'
 import {
     SCHEDULE_LEAD_DAYS_FALLBACK,
@@ -1347,16 +1348,58 @@ function reconcile() {
 
 onLoad((options?: Record<string, any>) => {
     enableShareMenu()
+    // AI 接力：先取回小微 handoff，把日期 / 地区 / 品类并入本次入口参数
+    const handoff = consumeAgentHandoff<any>('/pages/query/query')
+    const entryQuery: Record<string, any> = { ...(options || {}) }
+    let handoffRegion: PickedRegion | null = null
+    if (handoff?.payload) {
+        const payload = handoff.payload as Record<string, any>
+        if (payload.date !== undefined && payload.date !== '') {
+            entryQuery.date = payload.date
+        }
+        const region = payload.region
+        if (region && typeof region === 'object') {
+            const picked: PickedRegion = {
+                provinceCode: String(region.province_code || ''),
+                provinceName: String(region.province_name || ''),
+                cityCode: String(region.city_code || ''),
+                cityName: String(region.city_name || ''),
+                districtCode: String(region.district_code || ''),
+                districtName: String(region.district_name || '')
+            }
+            if (picked.cityCode && picked.districtCode) {
+                handoffRegion = picked
+                entryQuery.province_code = picked.provinceCode
+                entryQuery.province_name = picked.provinceName
+                entryQuery.city_code = picked.cityCode
+                entryQuery.city_name = picked.cityName
+                entryQuery.district_code = picked.districtCode
+                entryQuery.district_name = picked.districtName
+            }
+        }
+        if (
+            payload.categoryId !== undefined &&
+            payload.categoryId !== null &&
+            payload.categoryId !== ''
+        ) {
+            entryQuery.category_id = payload.categoryId
+        }
+    }
     // 分享卡片直达 tab 页：带条件时先写进中转，等规则就绪后由 applyPending 统一消费
-    const hasEntryQuery =
-        !!options &&
-        ['date', 'city_code', 'district_code', 'category_id', 'tag_ids', 'keyword'].some((key) => {
-            const value = options[key]
+    const hasEntryQuery = ['date', 'city_code', 'district_code', 'category_id', 'tag_ids', 'keyword'].some(
+        (key) => {
+            const value = entryQuery[key]
             return value !== undefined && value !== ''
-        })
-    if (hasEntryQuery) tabQuery.setQuery('query', options as Record<string, any>)
+        }
+    )
+    if (hasEntryQuery) tabQuery.setQuery('query', entryQuery as Record<string, any>)
 
     restore()
+    // 页面缓存没有地区时，用 AI 带过来的完整省市区直接回填（六字段齐全才回填）
+    if (handoffRegion && !sameRegion(form.value.region, handoffRegion)) {
+        form.value.region = handoffRegion
+        persist()
+    }
     // 规则未就绪时 applyPending 只返回 false，不会消费入口参数
     applyPending()
     clampDate()

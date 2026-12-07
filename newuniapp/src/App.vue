@@ -27,6 +27,7 @@ import { bootTrace } from './utils/boot-trace'
 import { setupPrivacyGuard, promptPrivacyOnLaunch } from './composables/usePrivacyGuard'
 import { isSinglePageMode } from './utils/share'
 import { installShareLockInterceptor, syncShareLockFromLaunch } from './utils/share-lock'
+import { isAiAgentLaunch, setupAgentHandoff } from './utils/agent-handoff'
 
 const appStore = useAppStore()
 const userStore = useUserStore()
@@ -93,6 +94,7 @@ onLaunch((options?: any) => {
     bootTrace('app:onLaunch')
     // 分享单人独占：拦截器必须最先注册（晚于首次跳转就失效），再按启动参数决定是否上锁。
     installShareLockInterceptor()
+    setupAgentHandoff()
     syncShareLockFromLaunch(options)
     // 外观模式：尽早初始化 —— 系统暗色由 CSS @media 首帧生效，这里只负责
     // 读取用户上次的手动选择并同步 H5 DOM / 注册系统明暗变化监听。
@@ -103,7 +105,9 @@ onLaunch((options?: any) => {
     // 用户裁决（P0-1 / P1-8）：首次启动主动展示隐私弹窗，不再只等隐私接口按需触发。
     // 已同意则静默通过；未同意会走 setupPrivacyGuard 注册的队列弹窗。
     // 朋友圈单页模式（scene=1154）例外：弹窗会直接盖住分享内容，且单页下无法完成授权。
-    if (!isSinglePageMode(options?.scene)) {
+    // AI 入口（微信小微接力）例外：AI 会话里用户已单独授权，冷启即弹会打断接力；
+    // 具体隐私能力仍由 setupPrivacyGuard 在按需调用时兜底弹窗。
+    if (!isSinglePageMode(options?.scene) && !isAiAgentLaunch(options)) {
         promptPrivacyOnLaunch()
     }
 

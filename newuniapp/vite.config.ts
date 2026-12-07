@@ -15,6 +15,7 @@ import postcssRemToResponsivePixel from 'postcss-rem-to-responsive-pixel'
 import postcssWeappTailwindcssRename from 'weapp-tailwindcss-webpack-plugin/postcss'
 import vwt from 'weapp-tailwindcss-webpack-plugin/vite'
 import uniRouter from 'unplugin-uni-router/vite'
+import { buildWechatAiMode } from './scripts/vite-plugin-wechat-ai'
 
 const isH5 = process.env.UNI_PLATFORM === 'h5'
 const isApp = process.env.UNI_PLATFORM === 'app'
@@ -429,7 +430,9 @@ export default defineConfig({
         uniRouter(),
         weappTailwindcssDisabled ? undefined : vwt(),
         injectGlobalWxss(),
-        relocateSubpackageJs()
+        relocateSubpackageJs(),
+        // 必须排在 relocateSubpackageJs 之后：避免它把独立分包内的 AI SKILL 产物当主包冗余迁移/删除
+        buildWechatAiMode()
     ],
     resolve: {
         alias: {

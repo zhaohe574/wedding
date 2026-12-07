@@ -455,6 +455,7 @@ import { navigate } from '@/utils/link'
 import { haptic } from '@/utils/haptics'
 import { regionParams, type RegionContext } from '@/utils/region'
 import { saveBookingContext } from '@/utils/booking-context'
+import { consumeAgentHandoff } from '@/utils/agent-handoff'
 import { resolveErrorView } from '@/utils/resolveErrorView'
 import { buildShare, buildTimelineShare, enableShareMenu } from '@/utils/share'
 import { FB } from '@/constants/feedback'
@@ -990,6 +991,8 @@ function goBack() {
 
 onLoad((options: any) => {
     enableShareMenu()
+    // AI 接力：from=ai 入口保持交互式筛选器可用，只补齐 AI 给出的地区条件
+    const handoff = consumeAgentHandoff<any>('/packages/pkg-catalog/pages/staff-list/staff-list')
     fromQuery.value = options?.from === 'query'
 
     date.value = options?.date ? String(options.date) : ''
@@ -1012,6 +1015,29 @@ onLoad((options: any) => {
     cityName.value = options?.city_name ? safeDecode(String(options.city_name)) : ''
     districtCode.value = options?.district_code ? String(options.district_code) : ''
     districtName.value = options?.district_name ? safeDecode(String(options.district_name)) : ''
+
+    // AI 接力补齐地区：仅在入口未带全六字段时，用 handoff.payload.region 补空
+    const payloadRegion = handoff?.payload?.region
+    if (
+        payloadRegion &&
+        typeof payloadRegion === 'object' &&
+        !(provinceCode.value && cityCode.value && districtCode.value)
+    ) {
+        provinceCode.value = payloadRegion.province_code
+            ? String(payloadRegion.province_code)
+            : provinceCode.value
+        provinceName.value = payloadRegion.province_name
+            ? String(payloadRegion.province_name)
+            : provinceName.value
+        cityCode.value = payloadRegion.city_code ? String(payloadRegion.city_code) : cityCode.value
+        cityName.value = payloadRegion.city_name ? String(payloadRegion.city_name) : cityName.value
+        districtCode.value = payloadRegion.district_code
+            ? String(payloadRegion.district_code)
+            : districtCode.value
+        districtName.value = payloadRegion.district_name
+            ? String(payloadRegion.district_name)
+            : districtName.value
+    }
 
     tagIds.value = String(options?.tag_ids || '')
         .split(',')

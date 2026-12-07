@@ -1,0 +1,177 @@
+{
+  "apis": [
+    {
+      "name": "searchWeddingStaff",
+      "description": "按婚期、省市区、服务品类、风格标签和关键词筛选推荐婚礼服务人员。返回老师 ID、展示标题、品类、最低价、评分、标签、徽章、当天是否可约和详情页蓝链。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "weddingDate": {
+            "type": "string",
+            "description": "婚礼日期，格式 YYYY-MM-DD；不传则返回结果不含当天可约状态"
+          },
+          "province": {
+            "type": "string",
+            "description": "省份或直辖市，如 浙江省"
+          },
+          "city": {
+            "type": "string",
+            "description": "城市，如 杭州市"
+          },
+          "district": {
+            "type": "string",
+            "description": "区县，如 西湖区"
+          },
+          "categoryName": {
+            "type": "string",
+            "description": "服务品类：主持人、统筹师、管家、督导、化妆、摄影、摄像"
+          },
+          "styleKeywords": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "风格标签关键词，如 中式、户外、简约、大气"
+          },
+          "keyword": {
+            "type": "string",
+            "description": "老师姓名或自由搜索词"
+          },
+          "sort": {
+            "type": "string",
+            "enum": ["default", "price_asc", "price_desc", "rating"],
+            "description": "排序方式，默认 default"
+          },
+          "limit": {
+            "type": "number",
+            "description": "返回数量 1-8，默认 6"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "staffId": { "type": "number" },
+                "staffTitle": { "type": "string" },
+                "categoryName": { "type": "string" },
+                "minPrice": { "type": ["number", "null"] },
+                "rating": { "type": ["number", "null"] },
+                "tags": {
+                  "type": "array",
+                  "items": { "type": "string" }
+                },
+                "badgeNames": {
+                  "type": "array",
+                  "items": { "type": "string" }
+                },
+                "available": { "type": "boolean" },
+                "detailPath": {
+                  "type": "string",
+                  "format": "page-link",
+                  "x-link-text-field": "staffTitle"
+                }
+              }
+            }
+          },
+          "total": { "type": "number" },
+          "weddingDate": { "type": "string" },
+          "categoryName": { "type": "string" }
+        }
+      },
+      "_meta": {
+        "ui": {
+          "pagePath": "/packages/pkg-catalog/pages/staff-list/staff-list"
+        }
+      }
+    },
+    {
+      "name": "getStaffAndPackages",
+      "description": "查询某位婚礼服务老师的档案、评分、简介、套餐报价与附加项。支持老师 ID 或姓名；可带婚期和地区获取地区价。返回老师详情蓝链、套餐列表与预约蓝链。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "staffId": {
+            "type": "number",
+            "description": "老师 ID；与 staffName 至少提供一个"
+          },
+          "staffName": {
+            "type": "string",
+            "description": "老师姓名；没有 ID 时用于检索"
+          },
+          "weddingDate": {
+            "type": "string",
+            "description": "婚礼日期，格式 YYYY-MM-DD，用于地区价与可约状态"
+          },
+          "province": {
+            "type": "string",
+            "description": "省份或直辖市名称"
+          },
+          "city": {
+            "type": "string",
+            "description": "城市名称"
+          },
+          "district": {
+            "type": "string",
+            "description": "区县名称"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "staffId": { "type": "number" },
+          "staffTitle": { "type": "string" },
+          "categoryName": { "type": "string" },
+          "intro": { "type": "string" },
+          "experienceYears": { "type": "number" },
+          "rating": { "type": ["number", "null"] },
+          "packages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "packageId": { "type": "number" },
+                "packageTitle": { "type": "string" },
+                "price": { "type": "number" },
+                "duration": { "type": "string" },
+                "highlights": {
+                  "type": "array",
+                  "items": { "type": "string" }
+                },
+                "bookingPath": {
+                  "type": "string",
+                  "format": "page-link",
+                  "x-link-text-field": "packageTitle"
+                }
+              }
+            }
+          },
+          "addons": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "addonId": { "type": "number" },
+                "name": { "type": "string" },
+                "price": { "type": "number" }
+              }
+            }
+          },
+          "staffDetailPath": {
+            "type": "string",
+            "format": "page-link",
+            "x-link-text-field": "staffTitle"
+          }
+        }
+      },
+      "_meta": {
+        "ui": {
+          "pagePath": "/packages/pkg-catalog/pages/staff-detail/staff-detail"
+        }
+      }
+    }
+  ]
+}
