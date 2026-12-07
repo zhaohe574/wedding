@@ -162,6 +162,7 @@ class StaffCenterValidate extends BaseValidate
         'original_price.float' => '原价格式不正确',
         'original_price.egt' => '原价不能小于0',
         'region_prices.array' => '地区价格格式错误',
+        'is_recommend.in' => '推荐状态参数错误',
         'include_butler.in' => '包含婚礼管家参数错误',
         'include_director.in' => '包含婚礼督导参数错误',
         'duration.integer' => '服务时长格式不正确',
@@ -347,14 +348,14 @@ class StaffCenterValidate extends BaseValidate
 
     public function sceneAddonAdd(): StaffCenterValidate
     {
-        return $this->only(['name', 'price', 'original_price', 'description', 'image', 'sort', 'is_show', 'package_ids'])
+        return $this->only(['name', 'price', 'original_price', 'description', 'image', 'sort', 'is_show', 'is_recommend', 'package_ids'])
             ->append('name', 'require')
             ->append('price', 'require');
     }
 
     public function sceneAddonUpdate(): StaffCenterValidate
     {
-        return $this->only(['addon_id', 'name', 'price', 'original_price', 'description', 'image', 'sort', 'is_show', 'package_ids'])
+        return $this->only(['addon_id', 'name', 'price', 'original_price', 'description', 'image', 'sort', 'is_show', 'is_recommend', 'package_ids'])
             ->append('name', 'require')
             ->append('price', 'require');
     }

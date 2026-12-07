@@ -27,6 +27,7 @@ class AddonValidate extends BaseValidate
         'description' => 'max:500',
         'sort' => 'integer|egt:0',
         'is_show' => 'in:0,1',
+        'is_recommend' => 'in:0,1',
         'staff_id' => 'require|integer|gt:0|checkStaff',
         'package_ids' => 'array',
     ];
@@ -45,6 +46,7 @@ class AddonValidate extends BaseValidate
         'sort.integer' => '排序必须为整数',
         'sort.egt' => '排序必须大于等于0',
         'is_show.in' => '显示状态值错误',
+        'is_recommend.in' => '推荐状态值错误',
         'staff_id.require' => '请选择所属人员',
         'staff_id.integer' => '所属人员ID必须为整数',
         'staff_id.gt' => '请选择所属人员',
@@ -52,8 +54,8 @@ class AddonValidate extends BaseValidate
     ];
 
     protected $scene = [
-        'add' => ['name', 'price', 'original_price', 'image', 'description', 'sort', 'is_show', 'staff_id', 'package_ids'],
-        'edit' => ['id', 'name', 'price', 'original_price', 'image', 'description', 'sort', 'is_show', 'staff_id', 'package_ids'],
+        'add' => ['name', 'price', 'original_price', 'image', 'description', 'sort', 'is_show', 'is_recommend', 'staff_id', 'package_ids'],
+        'edit' => ['id', 'name', 'price', 'original_price', 'image', 'description', 'sort', 'is_show', 'is_recommend', 'staff_id', 'package_ids'],
         'detail' => ['id'],
         'delete' => ['id'],
         'status' => ['id', 'is_show'],

@@ -19,6 +19,7 @@ use app\adminapi\logic\service\AddonLogic;
 use app\adminapi\logic\service\PackageLogic;
 use app\adminapi\logic\staff\StaffLogic;
 use app\adminapi\validate\service\PackageValidate;
+use app\api\logic\StaffLogic as ApiStaffLogic;
 use app\api\logic\StaffCenterLogic;
 use app\api\validate\StaffCenterValidate;
 use app\common\model\package\PackageBooking;
@@ -68,6 +69,7 @@ final class ServicePackageChainTest
             $this->testAddonSync($fixtures);
             $this->testBookingGuards($fixtures);
             $this->testRecommendedPackageFallback($fixtures);
+            $this->testSelectionPackageSorting($fixtures);
         } finally {
             $this->cleanup();
         }
@@ -389,6 +391,137 @@ final class ServicePackageChainTest
         $this->assertSame(999.0, (float)($base['price'] ?? 0), '无地区上下文时必须使用地区价派生的基础价');
     }
 
+    // 5) 挑选套餐排序：推荐 > 手动排序 > 价格（有地区上下文按解析价，高到低）> id
+    private function testSelectionPackageSorting(array $fixtures): void
+    {
+        $staffId = (int)$fixtures['staff_b'];
+
+        // 默认套餐（is_recommend=0, sort=0）：无地区时按基础价从高到低
+        $baseLowId = $this->createPackage($staffId, '基础价低套餐' . $this->token, [
+            'region_prices' => $this->districtRegionPrice(200.0),
+        ]);
+        $baseHighId = $this->createPackage($staffId, '基础价高套餐' . $this->token, [
+            'region_prices' => $this->districtRegionPrice(300.0),
+        ]);
+
+        $this->assertSame(
+            [$baseHighId, $baseLowId],
+            $this->packageIdsOf(ApiStaffLogic::packages($staffId), [$baseLowId, $baseHighId]),
+            '无地区上下文时必须按基础价从高到低排序'
+        );
+
+        // 低基础价套餐在长安区配置更高区县价：按当前地区解析价应反超
+        $regionLowBaseId = $this->createPackage($staffId, '区县低价基础套餐' . $this->token, [
+            'region_prices' => array_merge(
+                $this->districtRegionPrice(500.0),
+                $this->districtRegionPrice(120.0, '130104', '桥西区')
+            ),
+        ]);
+        $regionHighBaseId = $this->createPackage($staffId, '区县高价基础套餐' . $this->token, [
+            'region_prices' => array_merge(
+                $this->districtRegionPrice(300.0),
+                $this->districtRegionPrice(320.0, '130104', '桥西区')
+            ),
+        ]);
+        $regionIds = [$regionLowBaseId, $regionHighBaseId];
+
+        $this->assertSame(
+            [$regionHighBaseId, $regionLowBaseId],
+            $this->packageIdsOf(ApiStaffLogic::packages($staffId), $regionIds),
+            '无地区时区县套餐仍按地区价派生的基础价从高到低排序'
+        );
+        $this->assertSame(
+            [$regionLowBaseId, $regionHighBaseId],
+            $this->packageIdsOf(ApiStaffLogic::packages($staffId, $this->regionContext()), $regionIds),
+            '套餐列表必须按当前区县解析价从高到低排序'
+        );
+
+        $detail = ApiStaffLogic::detail($staffId, 0, $this->regionContext());
+        $this->assertTrue(!empty($detail['packages']), '人员详情必须返回套餐列表');
+        $this->assertSame(
+            [$regionLowBaseId, $regionHighBaseId],
+            $this->packageIdsOf($detail['packages'], $regionIds),
+            '人员详情套餐必须按当前区县解析价从高到低排序'
+        );
+
+        $qiaoxiContext = array_merge($this->regionContext(), [
+            'district_code' => '130104',
+            'district_name' => '桥西区',
+        ]);
+        $this->assertSame(
+            [$regionHighBaseId, $regionLowBaseId],
+            $this->packageIdsOf(ApiStaffLogic::packages($staffId, $qiaoxiContext), $regionIds),
+            '切换区县后套餐列表必须按新地区解析价重排'
+        );
+        $detailQiaoxi = ApiStaffLogic::detail($staffId, 0, $qiaoxiContext);
+        $this->assertSame(
+            [$regionHighBaseId, $regionLowBaseId],
+            $this->packageIdsOf($detailQiaoxi['packages'] ?? [], $regionIds),
+            '切换区县后人员详情套餐必须按新地区解析价重排'
+        );
+
+        // 手动 sort > 0 的低价套餐必须排在 sort = 0 的高价套餐之前，且 sort 越大越靠前
+        $sortHighId = $this->createPackage($staffId, '手动排序加权套餐' . $this->token, [
+            'sort' => 20,
+            'region_prices' => $this->districtRegionPrice(10.0),
+        ]);
+        $sortMidId = $this->createPackage($staffId, '手动排序套餐' . $this->token, [
+            'sort' => 10,
+            'region_prices' => $this->districtRegionPrice(50.0),
+        ]);
+        $sortNoneId = $this->createPackage($staffId, '无手动排序高价套餐' . $this->token, [
+            'sort' => 0,
+            'region_prices' => $this->districtRegionPrice(400.0),
+        ]);
+        $sortIds = [$sortHighId, $sortMidId, $sortNoneId];
+
+        $this->assertSame(
+            $sortIds,
+            $this->packageIdsOf(ApiStaffLogic::packages($staffId), $sortIds),
+            '手动排序必须优先于价格，且 sort 越大越靠前'
+        );
+
+        // 推荐套餐（is_recommend=1, sort=0）即使价格更低也必须排最前
+        $recommendLowId = $this->createPackage($staffId, '推荐低价套餐' . $this->token, [
+            'is_recommend' => 1,
+            'sort' => 0,
+            'region_prices' => $this->districtRegionPrice(10.0),
+        ]);
+
+        $recommendedList = ApiStaffLogic::packages($staffId);
+        $this->assertSame(
+            $recommendLowId,
+            (int)($recommendedList[0]['package_id'] ?? 0),
+            '推荐套餐即使价格更低也必须排在最前'
+        );
+        $this->assertSame(
+            array_merge([$recommendLowId], $sortIds),
+            $this->packageIdsOf($recommendedList, array_merge([$recommendLowId], $sortIds)),
+            '推荐标记必须优先于手动排序与价格'
+        );
+
+        // 同为推荐套餐：先按手动 sort，再按价格从高到低
+        $recommendSortId = $this->createPackage($staffId, '推荐加权套餐' . $this->token, [
+            'is_recommend' => 1,
+            'sort' => 9,
+            'region_prices' => $this->districtRegionPrice(5.0),
+        ]);
+        $recommendHighPriceId = $this->createPackage($staffId, '推荐高价套餐' . $this->token, [
+            'is_recommend' => 1,
+            'sort' => 0,
+            'region_prices' => $this->districtRegionPrice(800.0),
+        ]);
+
+        $this->assertSame(
+            [$recommendSortId, $recommendHighPriceId, $recommendLowId],
+            $this->packageIdsOf(
+                ApiStaffLogic::packages($staffId),
+                [$recommendSortId, $recommendHighPriceId, $recommendLowId]
+            ),
+            '同为推荐套餐时必须先按手动排序、再按价格从高到低排序'
+        );
+    }
+
     // ------------------------------------------------------------------ fixtures
 
     /**
@@ -560,6 +693,24 @@ final class ServicePackageChainTest
             'district_code' => '130102',
             'district_name' => '长安区',
         ];
+    }
+
+    /**
+     * @param array $packages
+     * @param int[] $onlyIds
+     * @return int[]
+     */
+    private function packageIdsOf(array $packages, array $onlyIds): array
+    {
+        $result = [];
+        foreach ($packages as $package) {
+            $id = (int)($package['package_id'] ?? $package['id'] ?? 0);
+            if (in_array($id, $onlyIds, true)) {
+                $result[] = $id;
+            }
+        }
+
+        return $result;
     }
 
     private function trackPackage(int $packageId): void

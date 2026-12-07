@@ -21,7 +21,10 @@ use app\common\service\ConfigService;
 use app\common\service\MobileImageService;
 use app\common\service\PackageRegionPriceService;
 use app\common\service\StaffActiveOrderService;
+use app\common\service\StaffBadgeService;
 use app\common\service\StaffPriceService;
+use app\common\service\StaffRankService;
+use app\common\service\StaffTeamService;
 use think\facade\Db;
 
 /**
@@ -49,49 +52,49 @@ class StaffLogic extends BaseLogic
      */
     public static function recommend(int $limit = 10): array
     {
+        $hasTopColumns = StaffRankService::hasTopColumns();
+        $field = 'id, sn, name, avatar, category_id, rating, order_count, review_count, experience_years, list_intro, profile, sort, is_recommend';
+        if ($hasTopColumns) {
+            $field .= ', is_top, top_sort';
+        }
+
         $result = Staff::where('delete_time', null)
             ->where('status', Staff::STATUS_ENABLE)
             ->where('is_recommend', 1)
             ->where('audit_status', Staff::AUDIT_PASS)
             ->order('sort desc, id desc')
-            ->field('id, sn, name, avatar, category_id, rating, order_count, review_count, experience_years, list_intro, profile, sort, is_recommend')
+            ->field($field)
             ->append(['category_name', 'tag_names'])
             ->select()
             ->toArray();
 
         Staff::injectServiceStats($result);
-        usort($result, static function (array $a, array $b) {
-            $aSort = (int)($a['sort'] ?? 0);
-            $bSort = (int)($b['sort'] ?? 0);
-            if ($aSort !== $bSort) {
-                return $bSort <=> $aSort;
-            }
+        StaffPriceService::injectDisplayPrice($result);
 
-            $aRating = (float)($a['rating'] ?? 0);
-            $bRating = (float)($b['rating'] ?? 0);
-            if ($aRating != $bRating) {
-                return $bRating <=> $aRating;
-            }
+        // 首页「本期推荐」与人员列表共用同一套推荐排序引擎（置顶优先 + 综合分 + 同梯队轮换）
+        $priceMap = [];
+        foreach ($result as $item) {
+            $priceMap[(int)$item['id']] = [
+                'price' => $item['price'] ?? null,
+                'has_price' => (bool)($item['has_price'] ?? false),
+            ];
+        }
+        $result = StaffRankService::rankStaffRows($result, 'default', ['price_map' => $priceMap]);
 
-            $aOrderCount = (int)($a['order_count'] ?? 0);
-            $bOrderCount = (int)($b['order_count'] ?? 0);
-            if ($aOrderCount !== $bOrderCount) {
-                return $bOrderCount <=> $aOrderCount;
-            }
-
-            return (int)($b['id'] ?? 0) <=> (int)($a['id'] ?? 0);
-        });
         // limit<=0 表示不截断：首页「本期推荐」改为横向平铺全部推荐人员
         if ($limit > 0) {
             $result = array_slice($result, 0, $limit);
         }
 
-        StaffPriceService::injectDisplayPrice($result);
-
         foreach ($result as &$item) {
             $item['tags'] = $item['tag_names'] ?? [];
+            $item['is_top'] = (int)($item['is_top'] ?? 0);
+            $item['top_sort'] = (int)($item['top_sort'] ?? 0);
             unset($item['sort'], $item['tag_names'], $item['status_desc'], $item['audit_status_desc']);
         }
+        unset($item);
+
+        StaffBadgeService::injectBadgesAndTeam($result, 'id', true);
 
         return $result;
     }
@@ -156,7 +159,7 @@ class StaffLogic extends BaseLogic
         $packages = ServicePackage::where('staff_id', $id)
             ->where('delete_time', null)
             ->where('is_show', 1)
-            ->order('sort desc, id desc')
+            ->order('is_recommend desc, sort desc, price desc, id desc')
             ->select()
             ->toArray();
         $data['packages'] = self::transformPackages($packages, $resolvedRegion);
@@ -188,6 +191,8 @@ class StaffLogic extends BaseLogic
 
         // 移除敏感信息
         unset($data['mobile_full']);
+
+        $data = StaffBadgeService::injectBadgesAndTeamToRow($data, 'id', true);
 
         return $data;
     }
@@ -318,7 +323,7 @@ class StaffLogic extends BaseLogic
             ->where('delete_time', null)
             ->where('is_show', 1);
         return self::transformPackages(
-            $packages->order('sort desc, id desc')->select()->toArray(),
+            $packages->order('is_recommend desc, sort desc, price desc, id desc')->select()->toArray(),
             $resolvedRegion
         );
     }
@@ -422,6 +427,8 @@ class StaffLogic extends BaseLogic
             foreach ($result as &$item) {
                 $item['tags'] = $tagsByStaff[$item['id']] ?? [];
             }
+
+            StaffBadgeService::injectBadgesAndTeam($result, 'id', true);
         }
 
         return $result;
@@ -457,6 +464,7 @@ class StaffLogic extends BaseLogic
                 ->toArray();
 
             Staff::injectServiceStats($staffList);
+            StaffBadgeService::injectBadgesAndTeam($staffList, 'id', true);
 
             // 转换为以 ID 为键的映射，方便查找
             $result = [];
@@ -473,6 +481,28 @@ class StaffLogic extends BaseLogic
     }
 
     /**
+     * @notes 获取服务团队公开成员阵容
+     * @param int $teamId
+     * @param string $date
+     * @param array $regionContext
+     * @param int $userId
+     * @return array|null
+     */
+    public static function teamRoster(
+        int $teamId,
+        string $date = '',
+        array $regionContext = [],
+        int $userId = 0
+    ): ?array {
+        try {
+            $resolvedRegion = self::resolveRegionContext($regionContext);
+        } catch (\Throwable $e) {
+            $resolvedRegion = [];
+        }
+        return StaffTeamService::getPublicTeamRoster($teamId, $date, $resolvedRegion, $userId);
+    }
+
+    /**
      * @notes 兼容旧前端结构，统一补齐 package_id 与 package 嵌套
      * @param array $packages
      * @return array
@@ -482,6 +512,8 @@ class StaffLogic extends BaseLogic
         if (PackageRegionPriceService::hasRegionContext($regionContext)) {
             $packages = PackageRegionPriceService::applyResolvedPrices($packages, $regionContext, true);
         }
+
+        $packages = ServicePackage::sortForSelection($packages);
 
         $packages = ServicePackageAddon::attachAddonIds($packages);
 

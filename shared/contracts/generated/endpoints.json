@@ -1,9 +1,9 @@
 {
-  "generated_at": "2026-12-03T07:31:30.327Z",
+  "generated_at": "2026-12-07T00:21:03.250Z",
   "base": "/api",
   "controller_count": 27,
-  "endpoint_count": 269,
-  "client_endpoint_count": 170,
+  "endpoint_count": 271,
+  "client_endpoint_count": 172,
   "endpoints": [
     {
       "id": "after_sale.ticketLists",
@@ -2371,6 +2371,26 @@
       "path": "/api/staff/bookingRoleCandidates",
       "controller": "Staff",
       "action": "bookingRoleCandidates",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/StaffController.php"
+    },
+    {
+      "id": "staff.badges",
+      "method": "ANY",
+      "path": "/api/staff/badges",
+      "controller": "Staff",
+      "action": "badges",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/StaffController.php"
+    },
+    {
+      "id": "staff.teamRoster",
+      "method": "ANY",
+      "path": "/api/staff/teamRoster",
+      "controller": "Staff",
+      "action": "teamRoster",
       "auth": false,
       "client": true,
       "source": "app/api/controller/StaffController.php"

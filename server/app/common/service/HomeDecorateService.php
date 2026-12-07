@@ -236,7 +236,7 @@ class HomeDecorateService
     }
 
     /**
-     * @notes 首屏主图数据项（只保留真机消费的 19 个字段）
+     * @notes 首屏主图数据项（只保留真机消费的 23 个字段）
      * @param array $item
      * @return array
      */
@@ -262,6 +262,10 @@ class HomeDecorateService
             'secondary_link' => self::normalizeLink($item['secondary_link'] ?? []),
             'title_color' => self::normalizeHexColor((string)($item['title_color'] ?? '')),
             'subtitle_color' => self::normalizeHexColor((string)($item['subtitle_color'] ?? '')),
+            'bg_color' => self::normalizeHexColor((string)($item['bg_color'] ?? '')),
+            'primary_bg_color' => self::normalizeHexColor((string)($item['primary_bg_color'] ?? '')),
+            'primary_text_color' => self::normalizeHexColor((string)($item['primary_text_color'] ?? '')),
+            'secondary_color' => self::normalizeHexColor((string)($item['secondary_color'] ?? '')),
         ];
     }
 

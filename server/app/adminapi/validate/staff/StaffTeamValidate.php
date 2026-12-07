@@ -17,6 +17,8 @@ class StaffTeamValidate extends BaseValidate
     protected $rule = [
         'id' => 'require|integer|gt:0',
         'name' => 'require|max:100',
+        'short_name' => 'max:32',
+        'show_badge' => 'in:0,1',
         'leader_staff_id' => 'require|integer|gt:0',
         'member_ids' => 'array',
         'status' => 'in:0,1',
@@ -30,6 +32,8 @@ class StaffTeamValidate extends BaseValidate
         'id.gt' => '服务队伍参数错误',
         'name.require' => '请输入队伍名称',
         'name.max' => '队伍名称最多100个字符',
+        'short_name.max' => '对外简称最多32个字符',
+        'show_badge.in' => '标签展示状态值错误',
         'leader_staff_id.require' => '请选择队长',
         'leader_staff_id.integer' => '队长参数错误',
         'leader_staff_id.gt' => '队长参数错误',
@@ -42,9 +46,16 @@ class StaffTeamValidate extends BaseValidate
 
     protected $scene = [
         'detail' => ['id'],
-        'add' => ['name', 'leader_staff_id', 'member_ids', 'status', 'sort', 'remark'],
-        'edit' => ['id', 'name', 'leader_staff_id', 'member_ids', 'status', 'sort', 'remark'],
+        'add' => ['name', 'short_name', 'show_badge', 'leader_staff_id', 'member_ids', 'status', 'sort', 'remark'],
+        'edit' => ['id', 'name', 'short_name', 'show_badge', 'leader_staff_id', 'member_ids', 'status', 'sort', 'remark'],
         'delete' => ['id'],
-        'status' => ['id', 'status'],
     ];
+
+    /**
+     * @notes 兼容单改 status 或单改 show_badge
+     */
+    public function sceneStatus()
+    {
+        return $this->only(['id', 'status', 'show_badge']);
+    }
 }

@@ -179,8 +179,13 @@ class V2Logic
                 'service_desc' => (string)($detail['service_desc'] ?? ''),
                 'is_favorite' => (int)($detail['is_favorite'] ?? 0),
                 'is_recommend' => (int)($detail['is_recommend'] ?? 0),
+                'is_top' => (int)($detail['is_top'] ?? 0),
                 'experience_years' => (int)($detail['experience_years'] ?? 0),
                 'category_name' => (string)($detail['category_name'] ?? ''),
+                'rank' => (string)($detail['rank'] ?? ''),
+                'rank_name' => (string)($detail['rank_name'] ?? ''),
+                'admin_badges' => is_array($detail['admin_badges'] ?? null) ? $detail['admin_badges'] : [],
+                'team_badge' => is_array($detail['team_badge'] ?? null) ? $detail['team_badge'] : null,
             ],
             'packages' => is_array($detail['packages'] ?? null) ? $detail['packages'] : [],
             'addons' => is_array($detail['addons'] ?? null) ? $detail['addons'] : [],
@@ -535,6 +540,11 @@ class V2Logic
                 'tags' => is_array($item['tags'] ?? null) ? $item['tags'] : [],
                 // 推荐位卡片要能明确标出「推荐」，前台不再靠「这个接口只有推荐」去猜
                 'is_recommend' => (int)($item['is_recommend'] ?? 0),
+                'is_top' => (int)($item['is_top'] ?? 0),
+                'rank' => (string)($item['rank'] ?? ''),
+                'rank_name' => (string)($item['rank_name'] ?? ''),
+                'admin_badges' => is_array($item['admin_badges'] ?? null) ? $item['admin_badges'] : [],
+                'team_badge' => is_array($item['team_badge'] ?? null) ? $item['team_badge'] : null,
             ];
         }
         return $result;
@@ -628,9 +638,10 @@ class V2Logic
                 'staff_name' => (string)($item['staff']['name'] ?? $item['staff_name'] ?? ''),
                 'package_name' => (string)($item['package']['name'] ?? $item['package_name'] ?? ''),
             ];
-            if (in_array($itemType, [OrderItem::TYPE_SERVICE, OrderItem::TYPE_RELATED_STAFF], true)) {
+            $itemStaffId = (int)($item['staff_id'] ?? ($item['staff']['id'] ?? 0));
+            if ($itemStaffId > 0 && in_array($itemType, [OrderItem::TYPE_SERVICE, OrderItem::TYPE_RELATED_STAFF], true)) {
                 $reviewableItems[] = $meta;
-            } else {
+            } elseif ($itemStaffId > 0) {
                 $fallbackItems[] = $meta;
             }
         }

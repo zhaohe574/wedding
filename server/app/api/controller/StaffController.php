@@ -19,7 +19,7 @@ use app\common\service\StaffActiveOrderService;
  */
 class StaffController extends BaseApiController
 {
-    public array $notNeedLogin = ['lists', 'detail', 'works', 'workLists', 'workDetail', 'recommend', 'packages', 'addons', 'bookingRoleCandidates'];
+    public array $notNeedLogin = ['lists', 'detail', 'works', 'workLists', 'workDetail', 'recommend', 'packages', 'addons', 'bookingRoleCandidates', 'badges', 'teamRoster'];
 
     /**
      * @notes 工作人员列表
@@ -181,6 +181,34 @@ class StaffController extends BaseApiController
         } catch (\Throwable $e) {
             return $this->fail($e->getMessage() ?: '获取候选人失败');
         }
+    }
+
+    /**
+     * @notes 获取小程序列表快捷筛选头衔标签
+     * @return \think\response\Json
+     */
+    public function badges()
+    {
+        $categoryId = $this->request->get('category_id/d', 0);
+        return $this->data(\app\common\service\StaffBadgeService::getFilterableBadges($categoryId));
+    }
+
+    /**
+     * @notes 获取服务团队公开成员阵容
+     * @return \think\response\Json
+     */
+    public function teamRoster()
+    {
+        $teamId = $this->request->get('team_id/d', 0);
+        if ($teamId <= 0) {
+            return $this->fail('参数错误');
+        }
+        $date = (string)$this->request->get('date/s', '');
+        $result = StaffLogic::teamRoster($teamId, $date, $this->request->get(), $this->userId);
+        if ($result === null) {
+            return $this->fail('服务团队不存在或未开放展示');
+        }
+        return $this->data($result);
     }
 
     /**

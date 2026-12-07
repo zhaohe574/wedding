@@ -17,6 +17,7 @@ use app\adminapi\validate\staff\StaffValidate;
 use app\common\model\staff\StaffBanner;
 use app\common\service\CoupleQuestionnaireService;
 use app\common\service\StaffScheduleConfirmLetterService;
+use app\common\service\StaffRankService;
 use app\common\service\StaffTeamService;
 use app\common\service\StaffService;
 
@@ -76,6 +77,7 @@ class StaffController extends BaseAdminController
     {
         $params = (new StaffValidate())->post()->goCheck('add');
         $params['operator_id'] = $this->adminId;
+        $params['is_platform_admin'] = !StaffService::isStaffRole($this->adminInfo);
         $result = StaffLogic::add($params);
         if (false !== $result) {
             return $this->success('添加成功', $result ?: [], 1, 1);
@@ -94,6 +96,7 @@ class StaffController extends BaseAdminController
             if (StaffService::isStaffRole($this->adminInfo) && !StaffService::canAccessStaff($this->adminId, $this->adminInfo, (int)$params['id'])) {
                 return $this->fail('无权限操作');
             }
+            $params['is_platform_admin'] = !StaffService::isStaffRole($this->adminInfo);
             $result = StaffLogic::edit($params);
             if (true === $result) {
                 return $this->success('编辑成功', [], 1, 1);
@@ -107,6 +110,101 @@ class StaffController extends BaseAdminController
                 1
             );
         }
+    }
+
+    /**
+     * @notes 批量设置工作人员官方头衔
+     * @return \think\response\Json
+     */
+    public function batchAssignBadges()
+    {
+        if (StaffService::isStaffRole($this->adminInfo)) {
+            return $this->fail('仅平台管理员可批量设置官方头衔');
+        }
+        $params = (new StaffValidate())->post()->goCheck('batchAssignBadges');
+        $result = StaffLogic::batchAssignBadges($params);
+        if (false !== $result) {
+            return $this->success('批量设置成功', $result, 1, 1);
+        }
+        return $this->fail(StaffLogic::getError());
+    }
+
+    /**
+     * @notes 设置人员置顶（仅平台管理员）
+     * @return \think\response\Json
+     */
+    public function changeTop()
+    {
+        if (StaffService::isStaffRole($this->adminInfo)) {
+            return $this->fail('仅平台管理员可操作');
+        }
+        $params = (new StaffValidate())->post()->goCheck('changeTop');
+        $result = StaffLogic::changeTop($params);
+        if (false !== $result) {
+            return $this->success('操作成功', $result, 1, 1);
+        }
+        return $this->fail(StaffLogic::getError());
+    }
+
+    /**
+     * @notes 设置人员推荐（仅平台管理员）
+     * @return \think\response\Json
+     */
+    public function changeRecommend()
+    {
+        if (StaffService::isStaffRole($this->adminInfo)) {
+            return $this->fail('仅平台管理员可操作');
+        }
+        $params = (new StaffValidate())->post()->goCheck('changeRecommend');
+        $result = StaffLogic::changeRecommend($params);
+        if (false !== $result) {
+            return $this->success('操作成功', $result, 1, 1);
+        }
+        return $this->fail(StaffLogic::getError());
+    }
+
+    /**
+     * @notes 推荐排序配置（仅平台管理员）
+     * @return \think\response\Json
+     */
+    public function rankConfig()
+    {
+        if (StaffService::isStaffRole($this->adminInfo)) {
+            return $this->fail('仅平台管理员可操作');
+        }
+        return $this->data([
+            'config' => StaffRankService::getConfig(),
+            'presets' => StaffRankService::getPresetOptions(),
+            'window_options' => StaffRankService::ROTATION_WINDOW_HOURS,
+            'has_top_columns' => StaffRankService::hasTopColumns(),
+        ]);
+    }
+
+    /**
+     * @notes 保存推荐排序配置（仅平台管理员）
+     * @return \think\response\Json
+     */
+    public function saveRankConfig()
+    {
+        if (StaffService::isStaffRole($this->adminInfo)) {
+            return $this->fail('仅平台管理员可操作');
+        }
+        $params = (new StaffValidate())->post()->goCheck('saveRankConfig');
+        $saved = StaffRankService::saveConfig($params);
+        return $this->success('保存成功', ['config' => $saved], 1, 1);
+    }
+
+    /**
+     * @notes 榜单预览（仅平台管理员）
+     * @return \think\response\Json
+     */
+    public function rankPreview()
+    {
+        if (StaffService::isStaffRole($this->adminInfo)) {
+            return $this->fail('仅平台管理员可操作');
+        }
+        $params = $this->request->get();
+        return $this->data(StaffRankService::previewRanking($params));
     }
 
     /**

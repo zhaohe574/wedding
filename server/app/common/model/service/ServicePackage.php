@@ -97,6 +97,42 @@ class ServicePackage extends BaseModel
     }
 
     /**
+     * @notes 挑选套餐排序：推荐 > 手动排序 > 价格（高到低）> id
+     * @param array $packages
+     * @return array
+     */
+    public static function sortForSelection(array $packages): array
+    {
+        if (count($packages) <= 1) {
+            return array_values($packages);
+        }
+
+        usort($packages, static function (array $a, array $b): int {
+            $recommendA = (int)($a['is_recommend'] ?? 0) === 1 ? 1 : 0;
+            $recommendB = (int)($b['is_recommend'] ?? 0) === 1 ? 1 : 0;
+            if ($recommendA !== $recommendB) {
+                return $recommendB <=> $recommendA;
+            }
+
+            $sortA = (int)($a['sort'] ?? 0);
+            $sortB = (int)($b['sort'] ?? 0);
+            if ($sortA !== $sortB) {
+                return $sortB <=> $sortA;
+            }
+
+            $priceA = round((float)($a['price'] ?? 0), 2);
+            $priceB = round((float)($b['price'] ?? 0), 2);
+            if ($priceA !== $priceB) {
+                return $priceB <=> $priceA;
+            }
+
+            return (int)($b['id'] ?? 0) <=> (int)($a['id'] ?? 0);
+        });
+
+        return array_values($packages);
+    }
+
+    /**
      * @notes 归一化时间段数组
      * @param mixed $timeSlots
      * @return array

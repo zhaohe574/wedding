@@ -653,6 +653,17 @@ return [
                     'legacy_ids' => [255],
                 ],
                 [
+                    'key' => 'page.staff.badge',
+                    'type' => 'C',
+                    'name' => '官方头衔标签',
+                    'sort' => 62,
+                    'path' => 'staff-badge',
+                    'component' => 'staff/badge/index',
+                    'perms' => 'ops.staffBadge/lists',
+                    'is_show' => 0,
+                    'legacy_ids' => [],
+                ],
+                [
                     'key' => 'page.service.tag',
                     'type' => 'C',
                     'name' => '服务人员标签',

@@ -15,6 +15,7 @@ use app\common\model\service\ServicePackage;
 use app\common\model\service\ServicePackageAddon;
 use app\common\service\PackageRegionPriceService;
 use app\common\model\staff\Staff;
+use app\common\model\staff\StaffBadgeRelation;
 use app\common\model\staff\StaffCertificate;
 use app\common\model\staff\StaffTag;
 use app\common\model\staff\StaffWork;
@@ -23,9 +24,12 @@ use app\common\service\ConfigService;
 use app\common\service\FileService;
 use app\common\service\MonthlyReportService;
 use app\common\service\PasswordService;
+use app\common\service\StaffBadgeService;
 use app\common\service\StaffPriceService;
+use app\common\service\StaffRankService;
 use app\common\service\StaffService;
 use app\common\service\StaffTagReviewService;
+use app\common\service\StaffTeamService;
 use app\common\service\InternalNotificationService;
 use app\adminapi\logic\service\PackageLogic;
 use think\facade\Db;
@@ -80,6 +84,17 @@ class StaffLogic extends BaseLogic
         }
 
         $data = array_merge($data, StaffTagReviewService::getProfileTagState((int) $staff->id));
+        $data['badge_ids'] = StaffBadgeRelation::getBadgeIds($id);
+        $data = StaffBadgeService::injectBadgesAndTeamToRow($data, 'id', false);
+
+        // 置顶字段兜底：列未就绪或历史数据为空时统一返回 0
+        if (StaffRankService::hasTopColumns()) {
+            $data['is_top'] = (int)($data['is_top'] ?? 0) === 1 ? 1 : 0;
+            $data['top_sort'] = max(0, min(9999, (int)($data['top_sort'] ?? 0)));
+        } else {
+            $data['is_top'] = 0;
+            $data['top_sort'] = 0;
+        }
 
         return $data;
     }
@@ -115,7 +130,7 @@ class StaffLogic extends BaseLogic
             $mobile = trim((string)($params['mobile'] ?? ''));
 
             // 创建工作人员
-            $staff = Staff::create([
+            $createData = [
                 'user_id' => $userId,
                 'sn' => $params['sn'],
                 'name' => $params['name'],
@@ -134,7 +149,14 @@ class StaffLogic extends BaseLogic
                 'audit_status' => Staff::AUDIT_PASS,
                 'create_time' => time(),
                 'update_time' => time(),
-            ]);
+            ];
+            // 平台管理员可写入独立置顶字段（列未就绪时不写，避免 SQL 报错）
+            if (StaffRankService::hasTopColumns() && !empty($params['is_platform_admin'])) {
+                $isTop = (int)($params['is_top'] ?? 0) === 1 ? 1 : 0;
+                $createData['is_top'] = $isTop;
+                $createData['top_sort'] = $isTop === 1 ? (int)($params['top_sort'] ?? 0) : 0;
+            }
+            $staff = Staff::create($createData);
 
             $adminAccount = '';
             $adminPassword = '';
@@ -167,6 +189,11 @@ class StaffLogic extends BaseLogic
             // 设置标签
             if (!empty($params['tag_ids'])) {
                 StaffTagReviewService::syncEffectiveTags((int) $staff->id, (int) ($params['category_id'] ?? 0), $params['tag_ids']);
+            }
+
+            // 平台管理员可写入官方头衔
+            if (!empty($params['is_platform_admin']) && !empty($params['badge_ids']) && is_array($params['badge_ids'])) {
+                StaffBadgeService::syncStaffBadges((int)$staff->id, (int)($params['category_id'] ?? 0), $params['badge_ids']);
             }
 
             if (array_key_exists('monthly_report_material', $params) && is_array($params['monthly_report_material'])) {
@@ -258,12 +285,22 @@ class StaffLogic extends BaseLogic
             if (array_key_exists('list_intro', $params)) {
                 $updateData['list_intro'] = trim((string)($params['list_intro'] ?? ''));
             }
+            // 平台管理员可按传入更新独立置顶字段；非平台管理员不得修改
+            if (StaffRankService::hasTopColumns() && !empty($params['is_platform_admin'])) {
+                if (array_key_exists('is_top', $params)) {
+                    $updateData['is_top'] = (int)($params['is_top'] ?? 0) === 1 ? 1 : 0;
+                }
+                if (array_key_exists('top_sort', $params)) {
+                    $updateData['top_sort'] = max(0, min(9999, (int)($params['top_sort'] ?? 0)));
+                }
+            }
 
             $staff->save($updateData);
 
             if ($newCategoryId > 0 && $newCategoryId !== $oldCategoryId) {
                 self::syncOwnedPackageCategory($staff->id, $newCategoryId);
                 self::syncOwnedAddonCategory($staff->id, $newCategoryId);
+                StaffBadgeService::pruneIncompatibleCategoryBadges((int)$staff->id, $newCategoryId);
             }
 
             if (!empty($staff->admin_id)) {
@@ -297,6 +334,11 @@ class StaffLogic extends BaseLogic
                 StaffTagReviewService::syncEffectiveTags($staffId, $newCategoryId, $params['tag_ids']);
             }
 
+            // 平台管理员可写入官方头衔（array_key_exists 允许显式清空）
+            if (!empty($params['is_platform_admin']) && array_key_exists('badge_ids', $params) && is_array($params['badge_ids'])) {
+                StaffBadgeService::syncStaffBadges($staffId, $newCategoryId, $params['badge_ids']);
+            }
+
             if (array_key_exists('monthly_report_material', $params) && is_array($params['monthly_report_material'])) {
                 $materialParams = self::normalizeMonthlyReportMaterialParams(
                     $params['monthly_report_material'],
@@ -324,6 +366,26 @@ class StaffLogic extends BaseLogic
     public static function delete(array $params): bool
     {
         return Staff::destroy($params['id']);
+    }
+
+    /**
+     * @notes 批量设置官方头衔
+     * @param array $params
+     * @return array|false
+     */
+    public static function batchAssignBadges(array $params): array|false
+    {
+        try {
+            $affected = StaffBadgeService::batchAssignBadges(
+                is_array($params['staff_ids'] ?? null) ? $params['staff_ids'] : [],
+                is_array($params['badge_ids'] ?? null) ? $params['badge_ids'] : [],
+                (string)($params['mode'] ?? 'replace')
+            );
+            return ['affected_count' => $affected];
+        } catch (\Throwable $e) {
+            self::setError($e->getMessage());
+            return false;
+        }
     }
 
     /**
@@ -517,6 +579,15 @@ class StaffLogic extends BaseLogic
             ->select()
             ->toArray();
         StaffPriceService::injectDisplayPrice($result);
+
+        // 供后台团队管理页选择器标注并置灰已被其他启用团队占用的人员
+        $excludeTeamId = (int)($params['exclude_team_id'] ?? 0);
+        $occupancyMap = StaffTeamService::getTeamOccupancyMap($excludeTeamId);
+        foreach ($result as &$item) {
+            $item['team_occupancy'] = $occupancyMap[(int)$item['id']] ?? null;
+        }
+        unset($item);
+
         return $result;
     }
 
@@ -534,13 +605,87 @@ class StaffLogic extends BaseLogic
         $enable = (clone $query)->where('status', Staff::STATUS_ENABLE)->count();
         $disable = (clone $query)->where('status', Staff::STATUS_DISABLE)->count();
         $recommend = (clone $query)->where('is_recommend', 1)->count();
+        $top = StaffRankService::hasTopColumns()
+            ? (clone $query)->where('is_top', 1)->count()
+            : 0;
 
         return [
             'total' => $total,
             'enable' => $enable,
             'disable' => $disable,
             'recommend' => $recommend,
+            'top' => $top,
         ];
+    }
+
+    /**
+     * @notes 设置人员置顶
+     * @param array $params
+     * @return array|false 最新 ['id', 'is_top', 'top_sort']
+     */
+    public static function changeTop(array $params): array|false
+    {
+        try {
+            if (!StaffRankService::hasTopColumns()) {
+                throw new \RuntimeException('置顶字段尚未就绪');
+            }
+            $staff = Staff::find((int)($params['id'] ?? 0));
+            if (!$staff) {
+                throw new \RuntimeException('工作人员不存在');
+            }
+
+            $isTop = (int)($params['is_top'] ?? 0) === 1 ? 1 : 0;
+            $topSort = array_key_exists('top_sort', $params)
+                ? max(0, min(9999, (int)$params['top_sort']))
+                : max(0, min(9999, (int)($staff->getData('top_sort') ?? 0)));
+
+            Staff::update([
+                'id' => (int)$staff->id,
+                'is_top' => $isTop,
+                'top_sort' => $topSort,
+                'update_time' => time(),
+            ]);
+
+            return [
+                'id' => (int)$staff->id,
+                'is_top' => $isTop,
+                'top_sort' => $topSort,
+            ];
+        } catch (\Throwable $e) {
+            self::setError($e->getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * @notes 设置人员推荐
+     * @param array $params
+     * @return array|false 最新 ['id', 'is_recommend']
+     */
+    public static function changeRecommend(array $params): array|false
+    {
+        try {
+            $staff = Staff::find((int)($params['id'] ?? 0));
+            if (!$staff) {
+                throw new \RuntimeException('工作人员不存在');
+            }
+
+            $isRecommend = (int)($params['is_recommend'] ?? 0) === 1 ? 1 : 0;
+
+            Staff::update([
+                'id' => (int)$staff->id,
+                'is_recommend' => $isRecommend,
+                'update_time' => time(),
+            ]);
+
+            return [
+                'id' => (int)$staff->id,
+                'is_recommend' => $isRecommend,
+            ];
+        } catch (\Throwable $e) {
+            self::setError($e->getMessage());
+            return false;
+        }
     }
 
     /**
@@ -1021,8 +1166,9 @@ class StaffLogic extends BaseLogic
     {
         $query = ServiceAddon::where('staff_id', $staffId)
             ->whereNull('delete_time')
-            ->field('id, staff_id, category_id, name, price, original_price, description, image, sort, is_show')
+            ->field('id, staff_id, category_id, name, price, original_price, description, image, sort, is_show, is_recommend')
             ->append(['category_name', 'staff_name'])
+            ->order('is_recommend', 'desc')
             ->order('sort', 'desc')
             ->order('id', 'desc');
 
@@ -1125,6 +1271,9 @@ class StaffLogic extends BaseLogic
             'is_show' => array_key_exists('is_show', $params)
                 ? (int)$params['is_show']
                 : (int)($existing->is_show ?? 1),
+            'is_recommend' => array_key_exists('is_recommend', $params)
+                ? ((int)$params['is_recommend'] === 1 ? 1 : 0)
+                : (int)($existing->is_recommend ?? 0),
             'update_time' => time(),
         ];
 

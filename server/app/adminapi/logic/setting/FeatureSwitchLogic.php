@@ -59,6 +59,8 @@ class FeatureSwitchLogic extends BaseLogic
             'offline_collection_enabled' => (int) ConfigService::get('order_payment', 'offline_collection_enabled', 1),
             'booking_butler_self_pick' => (int) ConfigService::get('feature_switch', 'booking_butler_self_pick', 1),
             'booking_director_self_pick' => (int) ConfigService::get('feature_switch', 'booking_director_self_pick', 1),
+            'booking_butler_uniform_price' => round((float) ConfigService::get('feature_switch', 'booking_butler_uniform_price', 0), 2),
+            'booking_director_uniform_price' => round((float) ConfigService::get('feature_switch', 'booking_director_uniform_price', 0), 2),
         ];
     }
 
@@ -164,6 +166,12 @@ class FeatureSwitchLogic extends BaseLogic
         }
         if (array_key_exists('booking_director_self_pick', $params)) {
             ConfigService::set('feature_switch', 'booking_director_self_pick', (int) $params['booking_director_self_pick']);
+        }
+        if (array_key_exists('booking_butler_uniform_price', $params)) {
+            ConfigService::set('feature_switch', 'booking_butler_uniform_price', round(max((float) $params['booking_butler_uniform_price'], 0), 2));
+        }
+        if (array_key_exists('booking_director_uniform_price', $params)) {
+            ConfigService::set('feature_switch', 'booking_director_uniform_price', round(max((float) $params['booking_director_uniform_price'], 0), 2));
         }
     }
 

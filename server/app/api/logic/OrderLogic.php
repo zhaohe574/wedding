@@ -167,21 +167,17 @@ class OrderLogic extends BaseLogic
 
             $explicit = $selection['staff_id'] > 0 && $selection['package_id'] > 0;
             $selfPickEnabled = BookingFlowService::isRoleSelfPickEnabled($roleKey);
+            $confirmStatus = 0;
 
             if (!$selfPickEnabled) {
-                // 关闭自主挑选：忽略显式人员参数，统一由平台安排
+                // 关闭自主挑选：忽略显式人员参数，统一由平台安排，不校验任何人员档期
                 if (!$selection['needed'] && !$explicit) {
                     continue;
                 }
 
-                $candidate = BookingFlowService::resolveAutoRoleCandidate(
-                    $staffId,
-                    $roleKey,
-                    $regionContext,
-                    $date,
-                    $userId
-                );
-                $assignMode = 'auto';
+                $candidate = BookingFlowService::resolveUniformRoleItem($staffId, $roleKey);
+                $assignMode = 'uniform_price';
+                $confirmStatus = 1;
             } elseif (!$explicit) {
                 // 用户只勾「需要」时人员由平台统一安排
                 if (!$selection['needed']) {
@@ -224,6 +220,7 @@ class OrderLogic extends BaseLogic
                     'role_label' => (string)($candidate['role_label'] ?? BookingFlowService::getRoleLabel($roleKey)),
                     'assign_mode' => $assignMode,
                 ],
+                'confirm_status' => $confirmStatus,
                 'remark' => '',
                 'region_context' => $regionContext,
                 'staff' => [
@@ -1200,11 +1197,12 @@ class OrderLogic extends BaseLogic
      */
     private static function itemRequiresScheduleLock(array $item): bool
     {
-        return in_array(
-            (int)($item['item_type'] ?? OrderItem::TYPE_SERVICE),
-            [OrderItem::TYPE_SERVICE, OrderItem::TYPE_RELATED_STAFF],
-            true
-        );
+        return (int)($item['staff_id'] ?? 0) > 0
+            && in_array(
+                (int)($item['item_type'] ?? OrderItem::TYPE_SERVICE),
+                [OrderItem::TYPE_SERVICE, OrderItem::TYPE_RELATED_STAFF],
+                true
+            );
     }
 
     /**

@@ -18,6 +18,7 @@ namespace app\adminapi\logic\setting\web;
 use app\common\logic\BaseLogic;
 use app\common\service\ConfigService;
 use app\common\service\FileService;
+use app\common\service\MiniappShareConfigService;
 use app\common\service\OrderConfirmLetterFontService;
 use app\common\service\StaffScheduleConfirmLetterService;
 
@@ -211,5 +212,29 @@ class WebSettingLogic extends BaseLogic
     public static function setSiteStatistics(array $params)
     {
         ConfigService::set('siteStatistics', 'clarity_code', $params['clarity_code']);
+    }
+
+    /**
+     * @notes 获取小程序分享图片配置
+     * @return array
+     */
+    public static function getShareImages(): array
+    {
+        return MiniappShareConfigService::getAdminConfig();
+    }
+
+    /**
+     * @notes 保存小程序分享图片配置
+     * @param array $params
+     * @return array|bool
+     */
+    public static function setShareImages(array $params)
+    {
+        try {
+            return MiniappShareConfigService::saveConfig($params);
+        } catch (\Throwable $e) {
+            self::$error = $e->getMessage();
+            return false;
+        }
     }
 }

@@ -29,7 +29,7 @@ class AddonLists extends BaseAdminDataLists implements ListsSearchInterface, Lis
     public function setSearch(): array
     {
         return [
-            '=' => ['a.is_show', 'a.staff_id'],
+            '=' => ['a.is_show', 'a.is_recommend', 'a.staff_id'],
             '%like%' => ['a.name'],
         ];
     }
@@ -57,7 +57,7 @@ class AddonLists extends BaseAdminDataLists implements ListsSearchInterface, Lis
 
         $list = $query
             ->field('a.*')
-            ->order($this->sortOrder ?: ['a.sort' => 'desc', 'a.id' => 'desc'])
+            ->order($this->sortOrder ?: ['a.is_recommend' => 'desc', 'a.sort' => 'desc', 'a.id' => 'desc'])
             ->limit($this->limitOffset, $this->limitLength)
             ->select()
             ->toArray();
@@ -156,6 +156,7 @@ class AddonLists extends BaseAdminDataLists implements ListsSearchInterface, Lis
             $list[$index]['staff_name'] = $staffMap[$staffId] ?? '';
             $list[$index]['category_name'] = $categoryMap[$categoryId] ?? '';
             $list[$index]['is_show_desc'] = !empty($item['is_show']) ? '上架' : '下架';
+            $list[$index]['is_recommend_desc'] = !empty($item['is_recommend']) ? '推荐' : '普通';
         }
 
         return $list;
@@ -175,6 +176,7 @@ class AddonLists extends BaseAdminDataLists implements ListsSearchInterface, Lis
             'price' => '价格',
             'original_price' => '原价',
             'is_show_desc' => '状态',
+            'is_recommend_desc' => '是否推荐',
             'create_time' => '创建时间',
         ];
     }

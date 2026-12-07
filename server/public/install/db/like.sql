@@ -1944,6 +1944,7 @@ CREATE TABLE `la_service_addon` (
   `description` varchar(500) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '描述',
   `sort` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '排序',
   `is_show` tinyint(1) unsigned NOT NULL DEFAULT '1' COMMENT '是否上架：0=下架，1=上架',
+  `is_recommend` tinyint(1) unsigned NOT NULL DEFAULT '0' COMMENT '是否推荐：0=否，1=是',
   `create_time` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '创建时间',
   `update_time` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '更新时间',
   `delete_time` int(10) unsigned DEFAULT NULL COMMENT '删除时间',

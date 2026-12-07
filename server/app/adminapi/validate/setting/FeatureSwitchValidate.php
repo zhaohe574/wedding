@@ -43,6 +43,8 @@ class FeatureSwitchValidate extends BaseValidate
         'offline_collection_enabled' => 'in:0,1',
         'booking_butler_self_pick' => 'in:0,1',
         'booking_director_self_pick' => 'in:0,1',
+        'booking_butler_uniform_price' => 'float|egt:0|elt:999999',
+        'booking_director_uniform_price' => 'float|egt:0|elt:999999',
     ];
 
     protected $message = [
@@ -93,6 +95,12 @@ class FeatureSwitchValidate extends BaseValidate
         'offline_collection_enabled.in' => '用户端线下收款开关值错误',
         'booking_butler_self_pick.in' => '自主挑选婚礼管家开关值错误',
         'booking_director_self_pick.in' => '自主挑选婚礼督导开关值错误',
+        'booking_butler_uniform_price.float' => '婚礼管家统一价格式错误',
+        'booking_butler_uniform_price.egt' => '婚礼管家统一价不能小于0',
+        'booking_butler_uniform_price.elt' => '婚礼管家统一价不能超过999999',
+        'booking_director_uniform_price.float' => '婚礼督导统一价格式错误',
+        'booking_director_uniform_price.egt' => '婚礼督导统一价不能小于0',
+        'booking_director_uniform_price.elt' => '婚礼督导统一价不能超过999999',
     ];
 
     public function sceneSetConfig(): FeatureSwitchValidate
@@ -121,6 +129,8 @@ class FeatureSwitchValidate extends BaseValidate
             'offline_collection_enabled',
             'booking_butler_self_pick',
             'booking_director_self_pick',
+            'booking_butler_uniform_price',
+            'booking_director_uniform_price',
         ]);
     }
 

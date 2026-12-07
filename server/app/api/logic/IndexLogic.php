@@ -27,6 +27,7 @@ use app\common\service\DecorateLinkService;
 use app\common\service\HomeDecorateService;
 use app\common\service\LoginConfigService;
 use app\common\service\LoginDecorateService;
+use app\common\service\MiniappShareConfigService;
 use app\common\service\SplashAdDecorateService;
 
 
@@ -250,6 +251,7 @@ class IndexLogic extends BaseLogic
             'copyright' => $copyright,
             'feature_switch' => $featureSwitch,
             'app_update' => $appUpdate,
+            'share_images' => MiniappShareConfigService::getPublicConfig(),
         ];
     }
 

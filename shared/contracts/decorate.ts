@@ -1152,6 +1152,14 @@ export interface HomeHeroItem {
     secondary_link: DecorateLink
     title_color: string
     subtitle_color: string
+    /** 首屏背景色：仅无主图模式生效，留空跟随页面底色 */
+    bg_color: string
+    /** 主按钮底色，留空用默认色 */
+    primary_bg_color: string
+    /** 主按钮文字与右侧箭头颜色，留空用默认色 */
+    primary_text_color: string
+    /** 次按钮文字与下划线颜色，留空用默认色 */
+    secondary_color: string
 }
 
 export interface HomeHeroContent {
@@ -1184,7 +1192,11 @@ export const HOME_HERO_DEFAULTS: HomeHeroContent = {
             secondary_show: '1',
             secondary_link: { path: '' },
             title_color: '',
-            subtitle_color: ''
+            subtitle_color: '',
+            bg_color: '',
+            primary_bg_color: '',
+            primary_text_color: '',
+            secondary_color: ''
         }
     ]
 }
@@ -1214,15 +1226,21 @@ function normalizeHomeHeroItem(raw: unknown): HomeHeroItem {
         secondary_show: heroShowFlag(source.secondary_show),
         secondary_link: normalizeLink(source.secondary_link),
         title_color: toText(source.title_color),
-        subtitle_color: toText(source.subtitle_color)
+        subtitle_color: toText(source.subtitle_color),
+        bg_color: toText(source.bg_color),
+        primary_bg_color: toText(source.primary_bg_color),
+        primary_text_color: toText(source.primary_text_color),
+        secondary_color: toText(source.secondary_color)
     }
 }
 
 /**
  * 首屏主图归一化。
  *
- * 老数据里的 `data[0].is_show === '0'` 表示「运营关掉了这张图」，
- * 语义等价于「没配自定义首屏」→ 归一化成空 item，真机回落到内置主图 + 默认文案。
+ * `enabled === 0` 表示隐藏首屏主图（切换为无主图排版态，保留文案与按钮），
+ * 不再表示整块隐藏；老数据里的 `data[0].is_show === '0'` 表示「运营关掉了这张图」，
+ * 语义等价于「没配自定义首屏」→ 归一化成空 item，
+ * `enabled === 1` 且 `data[0]` 留空时真机仍回落内置主图 + 默认文案。
  */
 export function normalizeHomeHeroContent(raw: unknown): HomeHeroContent {
     const source = (raw && typeof raw === 'object' ? raw : {}) as Record<string, any>
@@ -1243,21 +1261,27 @@ export function normalizeHomeHeroContent(raw: unknown): HomeHeroContent {
     }
 }
 
-/** 真机 / 预览统一入口：widget 缺失或关闭时返回 null（页面走内置主图与默认文案） */
+/**
+ * 真机 / 预览统一入口：始终返回归一化后的 item。
+ * `enabled === 0` 只表示隐藏首屏主图，文案、按钮与配色仍要读取运营配置。
+ */
 export function resolveHomeHeroItem(raw: unknown): HomeHeroItem | null {
-    const content = normalizeHomeHeroContent(raw)
-    if (content.enabled !== 1) return null
-    return content.data[0] || null
+    return normalizeHomeHeroContent(raw).data[0] || null
 }
 
 /**
  * 首屏主图高度解析（rpx）：真机与后台整页预览共用此函数。
- * banner 组件缺失或 enabled !== 1 时回落默认值（1054），老数据未配置时视觉 0 变化。
+ * `enabled === 0`（隐藏首屏主图）或 banner 缺失时回落默认值（1054），老数据未配置时视觉 0 变化。
  */
 export function resolveHomeHeroHeight(raw: unknown): number {
     const content = normalizeHomeHeroContent(raw)
     if (content.enabled !== 1) return HOME_HERO_HEIGHT_DEFAULT
     return content.hero_height
+}
+
+/** 首屏主图显隐：widget 缺失默认显示（兼容老数据），enabled === 0 时隐藏首屏主图但保留文案与按钮 */
+export function isHomeHeroEnabled(raw: unknown): boolean {
+    return normalizeHomeHeroContent(raw).enabled === 1
 }
 
 /**
@@ -1403,16 +1427,26 @@ export function normalizeHomeFlowContent(raw: unknown): HomeFlowContent {
 
 export interface HomeHeroStyle {
     /** 空串 = 用设计稿默认色，不写死具体色值 */
+    bg_color: string
+    slogan_color: string
     title_color: string
     subtitle_color: string
+    primary_bg_color: string
+    primary_text_color: string
+    secondary_color: string
     title_font_size: number
     primary_size: HomeHeroPrimarySize
     primary_width: HomeHeroPrimaryWidth
 }
 
 export const HOME_HERO_STYLE_DEFAULTS: HomeHeroStyle = {
+    bg_color: '',
+    slogan_color: '',
     title_color: '',
     subtitle_color: '',
+    primary_bg_color: '',
+    primary_text_color: '',
+    secondary_color: '',
     title_font_size: HOME_HERO_TITLE_FONT_SIZE_DEFAULT,
     primary_size: HOME_HERO_PRIMARY_SIZE_DEFAULT,
     primary_width: HOME_HERO_PRIMARY_WIDTH_DEFAULT
@@ -1475,8 +1509,13 @@ export function resolveHomeHeroText(
         showPrimary: heroFlag(raw.primary_show),
         showSecondary: heroFlag(raw.secondary_show) && !!secondaryText,
         style: {
+            bg_color: heroText(raw.bg_color),
+            slogan_color: heroText(raw.slogan_color),
             title_color: heroText(raw.title_color),
             subtitle_color: heroText(raw.subtitle_color),
+            primary_bg_color: heroText(raw.primary_bg_color),
+            primary_text_color: heroText(raw.primary_text_color),
+            secondary_color: heroText(raw.secondary_color),
             title_font_size: normalizeHomeHeroTitleFontSize(raw.title_font_size),
             primary_size: normalizeHomeHeroPrimarySize(raw.primary_size),
             primary_width: normalizeHomeHeroPrimaryWidth(raw.primary_width)

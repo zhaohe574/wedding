@@ -34,7 +34,7 @@ class AddonLogic extends BaseLogic
             return [];
         }
 
-        $data = $addon->append(['category_name', 'staff_name', 'is_show_desc'])->toArray();
+        $data = $addon->append(['category_name', 'staff_name', 'is_show_desc', 'is_recommend_desc'])->toArray();
         $list = ServicePackageAddon::attachPackageIds([$data]);
         return $list[0] ?? $data;
     }
@@ -63,6 +63,7 @@ class AddonLogic extends BaseLogic
                     'description' => $params['description'] ?? '',
                     'sort' => $params['sort'] ?? 0,
                     'is_show' => $params['is_show'] ?? 1,
+                    'is_recommend' => (int)($params['is_recommend'] ?? 0),
                     'create_time' => time(),
                     'update_time' => time(),
                 ]);
@@ -116,6 +117,9 @@ class AddonLogic extends BaseLogic
                 if (array_key_exists($field, $params)) {
                     $updateData[$field] = $params[$field];
                 }
+            }
+            if (array_key_exists('is_recommend', $params)) {
+                $updateData['is_recommend'] = (int)$params['is_recommend'];
             }
 
             Db::transaction(function () use ($addon, $updateData, $staffId, $params, $staffChanged) {
@@ -209,8 +213,8 @@ class AddonLogic extends BaseLogic
             $query->whereLike('name', '%' . trim((string)$params['name']) . '%');
         }
 
-        return $query->field('id, staff_id, category_id, name, price, original_price, description, image, sort, is_show')
-            ->order('sort desc, id desc')
+        return $query->field('id, staff_id, category_id, name, price, original_price, description, image, sort, is_show, is_recommend')
+            ->order('is_recommend desc, sort desc, id desc')
             ->select()
             ->toArray();
     }

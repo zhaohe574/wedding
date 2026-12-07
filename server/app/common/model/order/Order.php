@@ -2112,7 +2112,7 @@ class Order extends BaseModel
                     'subtotal' => round((float)$item['price'] * (int)($item['quantity'] ?? 1), 2),
                     'item_type' => (int)($item['item_type'] ?? OrderItem::TYPE_SERVICE),
                     'item_meta' => $item['item_meta'] ?? [],
-                    'confirm_status' => 0,
+                    'confirm_status' => (int)($item['confirm_status'] ?? ((int)($item['staff_id'] ?? 0) > 0 ? 0 : 1)),
                     'remark' => $item['remark'] ?? '',
                     'create_time' => time(),
                     'update_time' => time(),

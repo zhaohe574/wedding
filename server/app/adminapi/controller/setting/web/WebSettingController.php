@@ -134,4 +134,28 @@ class WebSettingController extends BaseAdminController
         WebSettingLogic::setSiteStatistics($params);
         return $this->success('设置成功', [], 1, 1);
     }
+
+    /**
+     * @notes 获取小程序分享图片配置
+     * @return \think\response\Json
+     */
+    public function getShareImages()
+    {
+        $result = WebSettingLogic::getShareImages();
+        return $this->data($result);
+    }
+
+    /**
+     * @notes 保存小程序分享图片配置
+     * @return \think\response\Json
+     */
+    public function setShareImages()
+    {
+        $params = $this->request->post();
+        $result = WebSettingLogic::setShareImages($params);
+        if (false === $result) {
+            return $this->fail(WebSettingLogic::getError() ?: '保存失败');
+        }
+        return $this->success('设置成功', $result, 1, 1);
+    }
 }

@@ -87,6 +87,17 @@ class ServiceAddon extends BaseModel
     }
 
     /**
+     * @notes 推荐状态描述获取器
+     * @param mixed $value
+     * @param array $data
+     * @return string
+     */
+    public function getIsRecommendDescAttr($value, $data): string
+    {
+        return !empty($data['is_recommend']) ? '推荐' : '普通';
+    }
+
+    /**
      * @notes 获取绑定套餐ID列表
      * @param mixed $value
      * @param array $data

@@ -8,21 +8,27 @@ declare(strict_types=1);
 namespace app\api\lists\staff;
 
 use app\api\lists\BaseApiDataLists;
+use app\common\lists\ListsExtendInterface;
 use app\common\lists\ListsSearchInterface;
 use app\common\model\schedule\Schedule;
 use app\common\model\staff\Staff;
 use app\common\model\staff\Favorite;
 use app\common\model\staff\StaffTag;
+use app\common\model\staff\StaffTeam;
+use app\common\model\staff\StaffTeamMember;
 use app\common\service\PackageRegionPriceService;
 use app\common\service\ScheduleAvailabilityService;
+use app\common\service\StaffBadgeService;
 use app\common\service\StaffPriceService;
+use app\common\service\StaffRankService;
+use app\common\service\StaffTeamService;
 
 /**
  * 工作人员列表（小程序端）
  * Class StaffLists
  * @package app\api\lists\staff
  */
-class StaffLists extends BaseApiDataLists implements ListsSearchInterface
+class StaffLists extends BaseApiDataLists implements ListsSearchInterface, ListsExtendInterface
 {
     /**
      * @var int|null
@@ -33,6 +39,20 @@ class StaffLists extends BaseApiDataLists implements ListsSearchInterface
      * @var array|null
      */
     protected ?array $resolvedRegionContext = null;
+
+    /**
+     * @var string 本次列表实际使用的排序轮换种子（供前端翻页回传）
+     */
+    protected string $activeRankSeed = '';
+
+    /**
+     * @notes 扩展字段
+     * @return array
+     */
+    public function extend(): array
+    {
+        return ['rank_seed' => $this->activeRankSeed];
+    }
 
     /**
      * @notes 搜索条件
@@ -71,20 +91,41 @@ class StaffLists extends BaseApiDataLists implements ListsSearchInterface
     public function lists(): array
     {
         $this->manualCount = null;
+        $this->activeRankSeed = '';
         $sortType = (string)($this->params['sort'] ?? 'default');
         $field = 'id, sn, name, avatar, category_id, rating, order_count, experience_years, list_intro, profile, is_recommend';
         $regionContext = $this->getResolvedRegionContext();
         $selectedDate = $this->getSelectedDate();
+        $hasTopColumns = StaffRankService::hasTopColumns();
+        if ($hasTopColumns) {
+            $field .= ', is_top, top_sort';
+        }
 
         $tagStaffIds = $this->getTagStaffIds();
         if ($tagStaffIds !== null && empty($tagStaffIds)) {
             $this->manualCount = 0;
+            $this->activeRankSeed = StaffRankService::resolveRankSeed((string)($this->params['rank_seed'] ?? ''));
             return [];
         }
 
         $keywordStaffIds = $this->getKeywordStaffIds();
         if ($keywordStaffIds !== null && empty($keywordStaffIds)) {
             $this->manualCount = 0;
+            $this->activeRankSeed = StaffRankService::resolveRankSeed((string)($this->params['rank_seed'] ?? ''));
+            return [];
+        }
+
+        $badgeStaffIds = $this->getBadgeStaffIds();
+        if ($badgeStaffIds !== null && empty($badgeStaffIds)) {
+            $this->manualCount = 0;
+            $this->activeRankSeed = StaffRankService::resolveRankSeed((string)($this->params['rank_seed'] ?? ''));
+            return [];
+        }
+
+        $teamStaffIds = $this->getTeamStaffIds();
+        if ($teamStaffIds !== null && empty($teamStaffIds)) {
+            $this->manualCount = 0;
+            $this->activeRankSeed = StaffRankService::resolveRankSeed((string)($this->params['rank_seed'] ?? ''));
             return [];
         }
 
@@ -97,107 +138,89 @@ class StaffLists extends BaseApiDataLists implements ListsSearchInterface
         if ($keywordStaffIds !== null) {
             $baseQuery->whereIn('id', $keywordStaffIds);
         }
+        if ($badgeStaffIds !== null) {
+            $baseQuery->whereIn('id', $badgeStaffIds);
+        }
+        if ($teamStaffIds !== null) {
+            $baseQuery->whereIn('id', $teamStaffIds);
+        }
 
         $result = [];
         $needPriceMemoryMode = $this->needPriceMemoryMode();
-        $needStatsMemoryMode = $this->needStatsMemoryMode($sortType);
-        if ($needPriceMemoryMode || $needStatsMemoryMode) {
-            $baseOrderRaw = in_array($sortType, ['price_asc', 'price_desc'], true) || $needStatsMemoryMode
-                ? 'id desc'
-                : $this->getOrderRaw($sortType);
+        $allIds = (clone $baseQuery)
+            ->orderRaw('id desc')
+            ->column('id');
 
-            $allIds = (clone $baseQuery)
-                ->orderRaw($baseOrderRaw)
-                ->column('id');
+        if (empty($allIds)) {
+            $this->manualCount = 0;
+            $this->activeRankSeed = StaffRankService::resolveRankSeed((string)($this->params['rank_seed'] ?? ''));
+            return [];
+        }
 
-            if (empty($allIds)) {
-                $this->manualCount = 0;
-                return [];
+        $allIds = array_map('intval', $allIds);
+        $priceMap = [];
+        $filteredIds = $allIds;
+        if ($needPriceMemoryMode) {
+            $priceMap = StaffPriceService::getDisplayPriceMap($allIds, $regionContext);
+            $filteredIds = $this->filterIdsByContext($allIds, $priceMap, $regionContext, $selectedDate);
+        }
+
+        if (empty($filteredIds)) {
+            $this->manualCount = 0;
+            $this->activeRankSeed = StaffRankService::resolveRankSeed((string)($this->params['rank_seed'] ?? ''));
+            return [];
+        }
+
+        // 所有排序统一走推荐排序引擎：置顶优先 + 综合分 + 同梯队轮换
+        $ranked = StaffRankService::rankStaffIds($filteredIds, $sortType, [
+            'price_map' => !empty($priceMap) ? $priceMap : null,
+            'region_context' => $regionContext,
+            'keyword' => trim((string)($this->params['keyword'] ?? '')),
+            'tag_ids' => $this->getRequestedTagIds(),
+            'rank_seed' => (string)($this->params['rank_seed'] ?? ''),
+        ]);
+        $this->activeRankSeed = (string)$ranked['rank_seed'];
+        $orderedIds = $ranked['ids'];
+
+        $this->manualCount = count($orderedIds);
+        $pageIds = array_slice($orderedIds, $this->limitOffset, $this->limitLength);
+        if (empty($pageIds)) {
+            return [];
+        }
+
+        $rows = Staff::field($field)
+            ->whereIn('id', $pageIds)
+            ->append(['category_name'])
+            ->select()
+            ->toArray();
+
+        $rowMap = [];
+        foreach ($rows as $row) {
+            $rowMap[(int)$row['id']] = $row;
+        }
+
+        foreach ($pageIds as $staffId) {
+            if (!isset($rowMap[$staffId])) {
+                continue;
             }
-
-            $allIds = array_map('intval', $allIds);
-            $priceMap = [];
-            $filteredIds = $allIds;
+            $row = $rowMap[$staffId];
+            if (!$hasTopColumns) {
+                $row['is_top'] = 0;
+                $row['top_sort'] = 0;
+            }
             if ($needPriceMemoryMode) {
-                $priceMap = StaffPriceService::getDisplayPriceMap($allIds, $regionContext);
-                $filteredIds = $this->filterIdsByContext($allIds, $priceMap, $regionContext, $selectedDate);
+                $display = $priceMap[$staffId] ?? ['price' => null, 'has_price' => false, 'price_text' => '面议'];
+                $row['price'] = $display['price'];
+                $row['has_price'] = $display['has_price'];
+                $row['price_text'] = $display['price_text'];
             }
+            $row['is_top'] = (int)($row['is_top'] ?? 0);
+            $row['top_sort'] = (int)($row['top_sort'] ?? 0);
+            $row['is_recommend'] = (int)($row['is_recommend'] ?? 0);
+            $result[] = $row;
+        }
 
-            if (in_array($sortType, ['price_asc', 'price_desc'], true)) {
-                usort($filteredIds, function (int $a, int $b) use ($priceMap, $sortType) {
-                    $aPrice = $priceMap[$a] ?? ['price' => null, 'has_price' => false];
-                    $bPrice = $priceMap[$b] ?? ['price' => null, 'has_price' => false];
-
-                    $aHasPrice = (bool)($aPrice['has_price'] ?? false);
-                    $bHasPrice = (bool)($bPrice['has_price'] ?? false);
-
-                    if (!$aHasPrice && !$bHasPrice) {
-                        return $b <=> $a;
-                    }
-                    if (!$aHasPrice) {
-                        return 1;
-                    }
-                    if (!$bHasPrice) {
-                        return -1;
-                    }
-
-                    $aValue = (float)($aPrice['price'] ?? 0);
-                    $bValue = (float)($bPrice['price'] ?? 0);
-                    if ($aValue === $bValue) {
-                        return $b <=> $a;
-                    }
-
-                    return $sortType === 'price_desc'
-                        ? ($bValue <=> $aValue)
-                        : ($aValue <=> $bValue);
-                });
-            } elseif ($needStatsMemoryMode) {
-                $this->sortIdsByRealtimeStats($filteredIds, $sortType);
-            }
-
-            $this->manualCount = count($filteredIds);
-            $pageIds = array_slice($filteredIds, $this->limitOffset, $this->limitLength);
-            if (empty($pageIds)) {
-                return [];
-            }
-
-            $rows = Staff::field($field)
-                ->whereIn('id', $pageIds)
-                ->append(['category_name'])
-                ->select()
-                ->toArray();
-
-            $rowMap = [];
-            foreach ($rows as $row) {
-                $rowMap[(int)$row['id']] = $row;
-            }
-
-            foreach ($pageIds as $staffId) {
-                if (!isset($rowMap[$staffId])) {
-                    continue;
-                }
-                $row = $rowMap[$staffId];
-                if ($needPriceMemoryMode) {
-                    $display = $priceMap[$staffId] ?? ['price' => null, 'has_price' => false, 'price_text' => '面议'];
-                    $row['price'] = $display['price'];
-                    $row['has_price'] = $display['has_price'];
-                    $row['price_text'] = $display['price_text'];
-                }
-                $result[] = $row;
-            }
-
-            if (!$needPriceMemoryMode) {
-                StaffPriceService::injectDisplayPrice($result, 'id', $regionContext);
-            }
-        } else {
-            $result = (clone $baseQuery)
-                ->field($field)
-                ->orderRaw($this->getOrderRaw($sortType))
-                ->append(['category_name'])
-                ->limit($this->limitOffset, $this->limitLength)
-                ->select()
-                ->toArray();
-
+        if (!$needPriceMemoryMode) {
             StaffPriceService::injectDisplayPrice($result, 'id', $regionContext);
         }
 
@@ -243,6 +266,8 @@ class StaffLists extends BaseApiDataLists implements ListsSearchInterface
             foreach ($result as &$item) {
                 $item['tags'] = $tagsByStaff[$item['id']] ?? [];
             }
+
+            StaffBadgeService::injectBadgesAndTeam($result, 'id', true);
         }
 
         return $result;
@@ -268,6 +293,16 @@ class StaffLists extends BaseApiDataLists implements ListsSearchInterface
             return 0;
         }
 
+        $badgeStaffIds = $this->getBadgeStaffIds();
+        if ($badgeStaffIds !== null && empty($badgeStaffIds)) {
+            return 0;
+        }
+
+        $teamStaffIds = $this->getTeamStaffIds();
+        if ($teamStaffIds !== null && empty($teamStaffIds)) {
+            return 0;
+        }
+
         $query = Staff::where($this->searchWhere)
             ->where($this->queryWhere());
 
@@ -276,6 +311,12 @@ class StaffLists extends BaseApiDataLists implements ListsSearchInterface
         }
         if ($keywordStaffIds !== null) {
             $query->whereIn('id', $keywordStaffIds);
+        }
+        if ($badgeStaffIds !== null) {
+            $query->whereIn('id', $badgeStaffIds);
+        }
+        if ($teamStaffIds !== null) {
+            $query->whereIn('id', $teamStaffIds);
         }
 
         if ($this->needPriceMemoryMode()) {
@@ -327,6 +368,16 @@ class StaffLists extends BaseApiDataLists implements ListsSearchInterface
             return $zeros;
         }
 
+        $badgeStaffIds = $this->getBadgeStaffIds();
+        if ($badgeStaffIds !== null && empty($badgeStaffIds)) {
+            return $zeros;
+        }
+
+        $teamStaffIds = $this->getTeamStaffIds();
+        if ($teamStaffIds !== null && empty($teamStaffIds)) {
+            return $zeros;
+        }
+
         $query = Staff::where($this->searchWhere)->where($this->queryWhere());
 
         if ($tagStaffIds !== null) {
@@ -334,6 +385,12 @@ class StaffLists extends BaseApiDataLists implements ListsSearchInterface
         }
         if ($keywordStaffIds !== null) {
             $query->whereIn('id', $keywordStaffIds);
+        }
+        if ($badgeStaffIds !== null) {
+            $query->whereIn('id', $badgeStaffIds);
+        }
+        if ($teamStaffIds !== null) {
+            $query->whereIn('id', $teamStaffIds);
         }
 
         $staffIds = array_values(array_filter(array_map('intval', $query->column('id'))));
@@ -359,25 +416,6 @@ class StaffLists extends BaseApiDataLists implements ListsSearchInterface
     }
 
     /**
-     * @notes 获取排序规则
-     * @param string $sortType
-     * @return string
-     */
-    protected function getOrderRaw(string $sortType): string
-    {
-        switch ($sortType) {
-            case 'rating':
-                return 'rating desc, id desc';
-            case 'order_count':
-                return 'order_count desc, id desc';
-            case 'new':
-                return 'id desc';
-            default:
-                return 'is_recommend desc, sort desc, id desc';
-        }
-    }
-
-    /**
      * @notes 是否需要进入价格内存过滤/排序模式
      * @return bool
      */
@@ -395,45 +433,51 @@ class StaffLists extends BaseApiDataLists implements ListsSearchInterface
     }
 
     /**
-     * @notes 是否需要按实时统计进入内存排序模式
-     * @param string $sortType
-     * @return bool
+     * @notes 官方头衔筛选对应的 staff_id 列表
+     * @return array|null
      */
-    protected function needStatsMemoryMode(string $sortType): bool
+    protected function getBadgeStaffIds(): ?array
     {
-        return in_array($sortType, ['rating', 'order_count'], true);
+        $badgeId = (int)($this->params['badge_id'] ?? 0);
+        if ($badgeId <= 0) {
+            return null;
+        }
+
+        return StaffBadgeService::getStaffIdsByBadgeId($badgeId);
     }
 
     /**
-     * @notes 按实时统计排序人员ID
-     * @param array $staffIds
-     * @param string $sortType
-     * @return void
+     * @notes 服务团队筛选对应的 staff_id 列表
+     * @return array|null
      */
-    protected function sortIdsByRealtimeStats(array &$staffIds, string $sortType): void
+    protected function getTeamStaffIds(): ?array
     {
-        if (empty($staffIds)) {
-            return;
+        $teamId = (int)($this->params['team_id'] ?? 0);
+        if ($teamId <= 0) {
+            return null;
         }
 
-        $statsMap = Staff::calculateServiceStatsBatch($staffIds);
-        usort($staffIds, function (int $a, int $b) use ($statsMap, $sortType) {
-            $aStats = $statsMap[$a] ?? ['rating' => 0.0, 'order_count' => 0];
-            $bStats = $statsMap[$b] ?? ['rating' => 0.0, 'order_count' => 0];
+        $teamQuery = StaffTeam::where('id', $teamId)
+            ->where('status', StaffTeam::STATUS_ENABLED)
+            ->whereNull('delete_time');
+        if (StaffTeamService::hasTeamBadgeColumns()) {
+            $teamQuery->where('show_badge', 1);
+        }
+        $team = $teamQuery->find();
+        if (!$team) {
+            return [];
+        }
 
-            $aValue = $sortType === 'rating'
-                ? (float)($aStats['rating'] ?? 0)
-                : (int)($aStats['order_count'] ?? 0);
-            $bValue = $sortType === 'rating'
-                ? (float)($bStats['rating'] ?? 0)
-                : (int)($bStats['order_count'] ?? 0);
+        $staffIds = [(int)$team->leader_staff_id];
+        $memberIds = StaffTeamMember::where('team_id', $teamId)
+            ->where('status', 1)
+            ->whereNull('delete_time')
+            ->column('staff_id');
+        foreach ($memberIds as $memberId) {
+            $staffIds[] = (int)$memberId;
+        }
 
-            if ($aValue == $bValue) {
-                return $b <=> $a;
-            }
-
-            return $bValue <=> $aValue;
-        });
+        return array_values(array_unique(array_filter($staffIds)));
     }
 
     /**
@@ -446,10 +490,7 @@ class StaffLists extends BaseApiDataLists implements ListsSearchInterface
             return null;
         }
 
-        $tagIds = is_array($this->params['tag_ids'])
-            ? $this->params['tag_ids']
-            : explode(',', (string)$this->params['tag_ids']);
-        $tagIds = array_values(array_unique(array_filter(array_map('intval', $tagIds))));
+        $tagIds = $this->getRequestedTagIds();
 
         if (empty($tagIds)) {
             return [];
@@ -458,6 +499,23 @@ class StaffLists extends BaseApiDataLists implements ListsSearchInterface
         return StaffTag::whereIn('tag_id', $tagIds)
             ->group('staff_id')
             ->column('staff_id');
+    }
+
+    /**
+     * @notes 前端传入的标签筛选ID（供排序引擎计算命中率）
+     * @return array
+     */
+    protected function getRequestedTagIds(): array
+    {
+        if (empty($this->params['tag_ids'])) {
+            return [];
+        }
+
+        $tagIds = is_array($this->params['tag_ids'])
+            ? $this->params['tag_ids']
+            : explode(',', (string)$this->params['tag_ids']);
+
+        return array_values(array_unique(array_filter(array_map('intval', $tagIds))));
     }
 
     /**
@@ -490,6 +548,7 @@ class StaffLists extends BaseApiDataLists implements ListsSearchInterface
             ->column('st.staff_id');
 
         $staffIds = array_merge($staffIds, $tagStaffIds);
+        $staffIds = array_merge($staffIds, StaffBadgeService::findStaffIdsByKeyword($keyword));
         $staffIds = array_values(array_unique(array_filter(array_map('intval', $staffIds))));
 
         return $staffIds;

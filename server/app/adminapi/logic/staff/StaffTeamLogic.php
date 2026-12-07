@@ -11,6 +11,7 @@ use app\common\logic\BaseLogic;
 use app\common\model\staff\Staff;
 use app\common\model\staff\StaffTeam;
 use app\common\model\staff\StaffTeamMember;
+use app\common\service\StaffTeamService;
 use think\facade\Db;
 
 /**
@@ -33,6 +34,11 @@ class StaffTeamLogic extends BaseLogic
             static fn ($member): int => (int)($member['staff_id'] ?? 0),
             $data['members'] ?? []
         )));
+        $hasBadgeColumns = StaffTeamService::hasTeamBadgeColumns();
+        $shortName = $hasBadgeColumns ? trim((string)($data['short_name'] ?? '')) : '';
+        $data['short_name'] = $shortName;
+        $data['display_name'] = $shortName !== '' ? $shortName : (string)$data['name'];
+        $data['show_badge'] = $hasBadgeColumns ? (int)($data['show_badge'] ?? 1) : 1;
         $data['status_text'] = StaffTeam::getStatusDesc((int)$data['status']);
         return $data;
     }
@@ -89,7 +95,7 @@ class StaffTeamLogic extends BaseLogic
     }
 
     /**
-     * @notes 修改状态
+     * @notes 修改状态（兼容单改 status 或单改 show_badge）
      */
     public static function changeStatus(array $params): bool
     {
@@ -99,8 +105,24 @@ class StaffTeamLogic extends BaseLogic
                 self::setError('服务队伍不存在');
                 return false;
             }
-            $team->status = (int)$params['status'];
+
+            $hasStatus = isset($params['status']) && $params['status'] !== '';
+            $hasShowBadge = isset($params['show_badge'])
+                && $params['show_badge'] !== ''
+                && StaffTeamService::hasTeamBadgeColumns();
+            if (!$hasStatus && !$hasShowBadge) {
+                self::setError('请指定要更新的状态');
+                return false;
+            }
+
+            if ($hasStatus) {
+                $team->status = (int)$params['status'];
+            }
+            if ($hasShowBadge) {
+                $team->show_badge = (int)$params['show_badge'];
+            }
             $team->update_time = time();
+
             return $team->save();
         } catch (\Throwable $e) {
             self::setError($e->getMessage());
@@ -113,15 +135,23 @@ class StaffTeamLogic extends BaseLogic
      */
     public static function options(): array
     {
+        $hasBadgeColumns = StaffTeamService::hasTeamBadgeColumns();
+
         return StaffTeam::with(['leader'])
             ->where('status', StaffTeam::STATUS_ENABLED)
             ->whereNull('delete_time')
             ->order(['sort' => 'desc', 'id' => 'desc'])
             ->select()
-            ->map(static function (StaffTeam $team): array {
+            ->map(static function (StaffTeam $team) use ($hasBadgeColumns): array {
+                $shortName = $hasBadgeColumns ? trim((string)($team->short_name ?? '')) : '';
+                $teamName = (string)$team->name;
+
                 return [
                     'id' => (int)$team->id,
-                    'name' => (string)$team->name,
+                    'name' => $teamName,
+                    'short_name' => $shortName,
+                    'display_name' => $shortName !== '' ? $shortName : $teamName,
+                    'show_badge' => $hasBadgeColumns ? (int)($team->show_badge ?? 1) : 1,
                     'leader_staff_id' => (int)$team->leader_staff_id,
                     'leader_name' => $team->leader ? (string)$team->leader->name : '',
                 ];
@@ -147,7 +177,7 @@ class StaffTeamLogic extends BaseLogic
             }
 
             self::assertStaffExists($memberIds);
-            self::assertMembersAvailable($memberIds, $id);
+            StaffTeamService::assertStaffTeamExclusivity($leaderStaffId, $memberIds, $id);
 
             $team = $id > 0 ? StaffTeam::find($id) : new StaffTeam();
             if (!$team) {
@@ -159,23 +189,76 @@ class StaffTeamLogic extends BaseLogic
             $team->status = (int)($params['status'] ?? StaffTeam::STATUS_ENABLED);
             $team->sort = (int)($params['sort'] ?? 0);
             $team->remark = (string)($params['remark'] ?? '');
+            if (StaffTeamService::hasTeamBadgeColumns()) {
+                $team->short_name = trim((string)($params['short_name'] ?? ''));
+                $team->show_badge = array_key_exists('show_badge', $params)
+                    ? (int)$params['show_badge']
+                    : ($id > 0 ? (int)($team->show_badge ?? 1) : 1);
+            }
             $team->update_time = time();
             if ($id <= 0) {
                 $team->create_time = time();
             }
             $team->save();
 
-            StaffTeamMember::where('team_id', (int)$team->id)->delete();
-            foreach ($memberIds as $memberId) {
-                $member = new StaffTeamMember();
-                $member->team_id = (int)$team->id;
-                $member->staff_id = $memberId;
-                $member->status = StaffTeamMember::STATUS_ENABLED;
-                $member->create_time = time();
-                $member->update_time = time();
-                $member->save();
-            }
+            self::syncMembers((int)$team->id, $memberIds, $leaderStaffId);
         });
+    }
+
+    /**
+     * @notes 差量同步队伍成员（保留队长在工作台设置的启用/停用状态）
+     */
+    protected static function syncMembers(int $teamId, array $memberIds, int $leaderStaffId): void
+    {
+        $existingRows = StaffTeamMember::withTrashed()
+            ->where('team_id', $teamId)
+            ->select();
+
+        $existingByStaffId = [];
+        foreach ($existingRows as $row) {
+            $staffId = (int)$row->staff_id;
+            if (!isset($existingByStaffId[$staffId])) {
+                $existingByStaffId[$staffId] = $row;
+                continue;
+            }
+            if ($existingByStaffId[$staffId]->trashed() && !$row->trashed()) {
+                $existingByStaffId[$staffId] = $row;
+            }
+        }
+
+        $now = time();
+        $targetStaffIds = [];
+        foreach ($memberIds as $memberId) {
+            $targetStaffIds[$memberId] = true;
+
+            if (isset($existingByStaffId[$memberId])) {
+                $row = $existingByStaffId[$memberId];
+                if ($row->trashed()) {
+                    $row->restore();
+                    $row->status = StaffTeamMember::STATUS_ENABLED;
+                }
+                $row->update_time = $now;
+                $row->save();
+                continue;
+            }
+
+            $member = new StaffTeamMember();
+            $member->team_id = $teamId;
+            $member->staff_id = $memberId;
+            $member->status = StaffTeamMember::STATUS_ENABLED;
+            $member->create_time = $now;
+            $member->update_time = $now;
+            $member->save();
+        }
+
+        foreach ($existingByStaffId as $staffId => $row) {
+            if ($row->trashed()) {
+                continue;
+            }
+            if (!isset($targetStaffIds[$staffId]) || $staffId === $leaderStaffId) {
+                $row->delete();
+            }
+        }
     }
 
     /**
@@ -206,36 +289,6 @@ class StaffTeamLogic extends BaseLogic
         $missingIds = array_values(array_diff($memberIds, $existsIds));
         if (!empty($missingIds)) {
             throw new \RuntimeException('队员服务人员不存在：#' . implode('、#', $missingIds));
-        }
-    }
-
-    /**
-     * @notes 校验队员没有归属其他有效队伍
-     */
-    protected static function assertMembersAvailable(array $memberIds, int $currentTeamId): void
-    {
-        if (empty($memberIds)) {
-            return;
-        }
-
-        $existing = StaffTeamMember::alias('m')
-            ->leftJoin((new StaffTeam())->getTable() . ' t', 't.id = m.team_id')
-            ->whereIn('m.staff_id', $memberIds)
-            ->where('m.status', StaffTeamMember::STATUS_ENABLED)
-            ->where('t.status', StaffTeam::STATUS_ENABLED)
-            ->whereNull('m.delete_time')
-            ->whereNull('t.delete_time')
-            ->when($currentTeamId > 0, static function ($query) use ($currentTeamId) {
-                $query->where('m.team_id', '<>', $currentTeamId);
-            })
-            ->field('m.staff_id, t.name as team_name')
-            ->select()
-            ->toArray();
-
-        if (!empty($existing)) {
-            $staffId = (int)($existing[0]['staff_id'] ?? 0);
-            $teamName = (string)($existing[0]['team_name'] ?? '');
-            throw new \RuntimeException('服务人员 #' . $staffId . ' 已归属有效队伍' . ($teamName ? '：' . $teamName : ''));
         }
     }
 }

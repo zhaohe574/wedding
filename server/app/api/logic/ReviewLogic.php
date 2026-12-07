@@ -343,11 +343,13 @@ class ReviewLogic extends BaseLogic
                 $orderId = (int)$orderItem->order_id;
                 $reviewableIds = OrderItem::where('order_id', $orderId)
                     ->where('item_status', '<>', OrderItem::STATUS_CANCELLED)
+                    ->where('staff_id', '>', 0)
                     ->whereIn('item_type', [OrderItem::TYPE_SERVICE, OrderItem::TYPE_RELATED_STAFF])
                     ->column('id');
                 if (empty($reviewableIds)) {
                     $reviewableIds = OrderItem::where('order_id', $orderId)
                         ->where('item_status', '<>', OrderItem::STATUS_CANCELLED)
+                        ->where('staff_id', '>', 0)
                         ->column('id');
                 }
                 $reviewableIds = array_values(array_unique(array_map('intval', $reviewableIds ?: [])));

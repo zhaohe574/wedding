@@ -41,6 +41,7 @@ use app\common\service\PackageRegionPriceService;
 use app\common\service\MonthlyReportService;
 use app\common\service\ScheduleOccupancyService;
 use app\common\service\ScheduleStatsService;
+use app\common\service\StaffBadgeService;
 use app\common\service\StaffContentGuardService;
 use app\common\service\StaffCoupleWorkbenchService;
 use app\common\service\StaffPriceService;
@@ -119,6 +120,8 @@ class StaffCenterLogic extends BaseLogic
         $data['todoCount'] = self::getTodoCount((int) $staff->id);
         $data = array_merge($data, StaffTagReviewService::getProfileTagState((int) $staff->id));
 
+        $data = StaffBadgeService::injectBadgesAndTeamToRow($data, 'id', true);
+
         return $data;
     }
 
@@ -166,6 +169,8 @@ class StaffCenterLogic extends BaseLogic
                 'has_team' => $hasTeam,
                 'is_team_leader' => $isTeamLeader,
                 'team_name' => $teamName,
+                'admin_badges' => is_array($profile['admin_badges'] ?? null) ? $profile['admin_badges'] : [],
+                'team_badge' => is_array($profile['team_badge'] ?? null) ? $profile['team_badge'] : null,
             ],
             'overview' => [
                 'order_count' => (int) ($profile['orderCount'] ?? 0),
@@ -1418,7 +1423,8 @@ class StaffCenterLogic extends BaseLogic
 
         $query = ServiceAddon::where('staff_id', $staffId)
             ->whereNull('delete_time')
-            ->field('id, staff_id, category_id, name, price, original_price, description, image, sort, is_show')
+            ->field('id, staff_id, category_id, name, price, original_price, description, image, sort, is_show, is_recommend')
+            ->order('is_recommend', 'desc')
             ->order('sort', 'desc')
             ->order('id', 'desc');
 
@@ -3344,6 +3350,9 @@ class StaffCenterLogic extends BaseLogic
             'is_show' => array_key_exists('is_show', $params)
                 ? (int)$params['is_show']
                 : (int)($existing->is_show ?? 1),
+            'is_recommend' => array_key_exists('is_recommend', $params)
+                ? ((int)$params['is_recommend'] === 1 ? 1 : 0)
+                : (int)($existing->is_recommend ?? 0),
             'update_time' => time(),
         ];
 
@@ -4283,6 +4292,12 @@ class StaffCenterLogic extends BaseLogic
 
         $qrcodeConfig = StaffScheduleConfirmLetterService::getGlobalQrcodeConfig();
 
+        $badgeInjected = StaffBadgeService::injectBadgesAndTeamToRow(
+            ['id' => $staffId, 'category_id' => (int)($row['category_id'] ?? 0)],
+            'id',
+            true
+        );
+
         return [
             'staff' => [
                 'id' => $staffId,
@@ -4300,6 +4315,8 @@ class StaffCenterLogic extends BaseLogic
                 'intro' => trim((string)($row['profile'] ?? '')),
                 'service_desc' => trim((string)($row['service_desc'] ?? '')),
                 'mobile_masked' => self::maskMobileNumber($rawMobile),
+                'admin_badges' => $badgeInjected['admin_badges'] ?? [],
+                'team_badge' => $badgeInjected['team_badge'] ?? null,
             ],
             'works' => $works,
             'packages' => $packages,

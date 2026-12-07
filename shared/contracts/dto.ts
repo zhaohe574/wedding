@@ -77,6 +77,24 @@ export interface HomeConfig {
     }
 }
 
+export interface StaffAdminBadgeItem {
+    id: number
+    name: string
+    style_key: string
+    icon_key?: string
+}
+
+export interface StaffTeamBadgeItem {
+    team_id: number
+    team_name: string
+    short_name?: string
+    display_name: string
+    role: 'leader' | 'member'
+    role_label: string
+    label: string
+    show_badge?: number
+}
+
 export interface StaffCard {
     id: number
     name: string
@@ -88,6 +106,12 @@ export interface StaffCard {
     tags?: string[]
     is_favorite?: number
     is_recommend?: number
+    is_top?: number
+    top_sort?: number
+    rank?: string
+    rank_name?: string
+    admin_badges?: StaffAdminBadgeItem[]
+    team_badge?: StaffTeamBadgeItem | null
 }
 
 export interface ArticleCard {

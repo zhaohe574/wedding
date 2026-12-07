@@ -75,11 +75,31 @@ class BookingFlowService
         }
 
         return $query
-            ->field('id, staff_id, category_id, name, price, original_price, image, description, sort')
+            ->field('id, staff_id, category_id, name, price, original_price, image, description, sort, is_recommend')
+            ->order('is_recommend', 'desc')
             ->order('sort', 'desc')
             ->order('id', 'desc')
             ->select()
             ->toArray();
+    }
+
+    /**
+     * @notes 获取角色统一价（自主挑选关闭时按平台统一安排收费）
+     * @param string $roleKey
+     * @return float
+     */
+    public static function getRoleUniformPrice(string $roleKey): float
+    {
+        $configKey = $roleKey === self::ROLE_BUTLER
+            ? 'booking_butler_uniform_price'
+            : ($roleKey === self::ROLE_DIRECTOR ? 'booking_director_uniform_price' : '');
+        if ($configKey === '') {
+            return 0.0;
+        }
+
+        $raw = ConfigService::get('feature_switch', $configKey, 0);
+
+        return round(max((float)$raw, 0.0), 2);
     }
 
     /**
@@ -176,17 +196,23 @@ class BookingFlowService
         ] as $roleKey => $config) {
             $enabled = (int)($categoryData[$config['enabled_field']] ?? 0) === 1;
             $relatedCategoryId = (int)($categoryData[$config['category_field']] ?? 0);
-            if (!$enabled || $relatedCategoryId <= 0) {
+            $selfPickEnabled = self::isRoleSelfPickEnabled($roleKey);
+            if (!$enabled || ($selfPickEnabled && $relatedCategoryId <= 0)) {
                 continue;
             }
 
-            $relatedCategory = ServiceCategory::find($relatedCategoryId);
+            $relatedCategory = $relatedCategoryId > 0 ? ServiceCategory::find($relatedCategoryId) : null;
             $defaultPrice = 0.0;
             $defaultPackageName = '';
             $available = false;
 
-            // 只有详情/预约这类带真实日期与地区的调用才解析价格，避免无谓查询
-            if ($regionContext || $date !== '') {
+            if (!$selfPickEnabled) {
+                // 关闭自主挑选：人员由平台统一安排，不查候选人与档期，直接返回统一价
+                $defaultPrice = self::getRoleUniformPrice($roleKey);
+                $defaultPackageName = '平台统一安排';
+                $available = true;
+            } elseif ($regionContext || $date !== '') {
+                // 只有详情/预约这类带真实日期与地区的调用才解析价格，避免无谓查询
                 $candidates = self::fetchRoleCandidatesByCategory(
                     $relatedCategoryId,
                     $roleKey,
@@ -201,8 +227,6 @@ class BookingFlowService
                     $available = true;
                 }
             }
-
-            $selfPickEnabled = self::isRoleSelfPickEnabled($roleKey);
 
             $result[] = [
                 'role_key' => $roleKey,
@@ -377,6 +401,52 @@ class BookingFlowService
     }
 
     /**
+     * @notes 关闭自主挑选时解析统一价协作项
+     *
+     * 不查关联人员、不校验任何档期，只确认主服务分类已开放该角色，按配置的统一价生成订单项。
+     *
+     * @param int $serviceStaffId
+     * @param string $roleKey
+     * @return array
+     */
+    public static function resolveUniformRoleItem(int $serviceStaffId, string $roleKey): array
+    {
+        if ($serviceStaffId <= 0 || !in_array($roleKey, [self::ROLE_BUTLER, self::ROLE_DIRECTOR], true)) {
+            throw new \InvalidArgumentException('预约人选参数错误');
+        }
+
+        $serviceStaff = Staff::where('id', $serviceStaffId)
+            ->where('status', Staff::STATUS_ENABLE)
+            ->where('audit_status', Staff::AUDIT_PASS)
+            ->whereNull('delete_time')
+            ->find();
+        if (!$serviceStaff) {
+            throw new \InvalidArgumentException('服务人员不存在或已停用');
+        }
+
+        $config = self::getCategoryRoleConfig((int)$serviceStaff->category_id, $roleKey);
+        if (empty($config)) {
+            throw new \InvalidArgumentException('当前服务未开放' . self::getRoleLabel($roleKey));
+        }
+
+        return [
+            'role_key' => $roleKey,
+            'role_label' => self::getRoleLabel($roleKey),
+            'staff_id' => 0,
+            'name' => '',
+            'avatar' => '',
+            'category_id' => (int)($config['related_category_id'] ?? 0),
+            'package_id' => 0,
+            'package_name' => '平台统一安排',
+            'package_description' => '',
+            'price' => self::getRoleUniformPrice($roleKey),
+            'original_price' => 0.0,
+            'schedule_available' => true,
+            'schedule_message' => '',
+        ];
+    }
+
+    /**
      * @notes 从候选人列表里取第一个档期可约的
      * @param array $candidates
      * @return array
@@ -511,38 +581,31 @@ class BookingFlowService
         $packages = ServicePackage::where('staff_id', $staffId)
             ->where('is_show', 1)
             ->whereNull('delete_time')
-            ->order('is_recommend', 'desc')
-            ->order('sort', 'desc')
-            ->order('id', 'desc')
-            ->select();
+            ->select()
+            ->toArray();
 
-        if ($packages->isEmpty()) {
+        if (empty($packages)) {
             return [];
         }
 
-        $hasRegionContext = PackageRegionPriceService::hasRegionContext($regionContext);
-        foreach ($packages as $package) {
-            $price = round((float)$package->price, 2);
-
-            if ($hasRegionContext) {
-                $resolvedPrice = PackageRegionPriceService::resolvePackagePrice((int)$package->id, $regionContext);
-                if (!($resolvedPrice['available'] ?? false)) {
-                    continue;
-                }
-                $price = round((float)($resolvedPrice['price'] ?? 0), 2);
+        if (PackageRegionPriceService::hasRegionContext($regionContext)) {
+            $packages = PackageRegionPriceService::applyResolvedPrices($packages, $regionContext, true);
+            if (empty($packages)) {
+                return [];
             }
-
-            return [
-                'id' => (int)$package->id,
-                'name' => (string)$package->name,
-                'description' => (string)($package->description ?? ''),
-                'price' => $price,
-                'original_price' => round((float)$package->original_price, 2),
-                'category_id' => (int)$package->category_id,
-            ];
         }
 
-        return [];
+        $packages = ServicePackage::sortForSelection($packages);
+        $first = $packages[0];
+
+        return [
+            'id' => (int)($first['id'] ?? 0),
+            'name' => (string)($first['name'] ?? ''),
+            'description' => (string)($first['description'] ?? ''),
+            'price' => round((float)($first['price'] ?? 0), 2),
+            'original_price' => round((float)($first['original_price'] ?? 0), 2),
+            'category_id' => (int)($first['category_id'] ?? 0),
+        ];
     }
 
     /**

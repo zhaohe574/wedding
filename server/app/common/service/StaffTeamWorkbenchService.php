@@ -220,6 +220,9 @@ class StaffTeamWorkbenchService extends BaseLogic
 
         $leaderStaff = $staffMap[$leaderStaffId] ?? null;
 
+        // 工作台成员卡片注入官方头衔与团队标签（人员主键为 staff_id）
+        StaffBadgeService::injectBadgesAndTeam($members, 'staff_id', true);
+
         return [
             'role' => $role,
             'is_leader' => $isLeader,
@@ -371,28 +374,18 @@ class StaffTeamWorkbenchService extends BaseLogic
                     throw new \RuntimeException('目标服务人员不存在或尚未通过审核');
                 }
 
-                if (StaffTeamService::isLeader($targetStaffId)) {
-                    throw new \RuntimeException('该服务人员已是其他有效团队队长');
-                }
-
-                $otherActive = StaffTeamMember::alias('m')
-                    ->join((new StaffTeam())->getTable() . ' t', 't.id = m.team_id')
-                    ->where('m.staff_id', $targetStaffId)
-                    ->where('m.status', StaffTeamMember::STATUS_ENABLED)
-                    ->where('t.status', StaffTeam::STATUS_ENABLED)
-                    ->whereNull('m.delete_time')
-                    ->whereNull('t.delete_time')
-                    ->where('m.team_id', '<>', $teamId)
-                    ->find();
-                if ($otherActive) {
-                    throw new \RuntimeException('该服务人员已归属其他有效团队');
-                }
+                // 与前后台同源的全局互斥断言：一人一队，排除当前团队
+                StaffTeamService::assertStaffTeamExclusivity(0, [$targetStaffId], $teamId);
 
                 $now = time();
-                $sameTeam = StaffTeamMember::where('team_id', $teamId)
+                $sameTeam = StaffTeamMember::withTrashed()
+                    ->where('team_id', $teamId)
                     ->where('staff_id', $targetStaffId)
                     ->find();
                 if ($sameTeam) {
+                    if ($sameTeam->trashed()) {
+                        $sameTeam->restore();
+                    }
                     $sameTeam->status = StaffTeamMember::STATUS_ENABLED;
                     $sameTeam->update_time = $now;
                     $sameTeam->save();
