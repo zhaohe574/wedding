@@ -333,6 +333,7 @@ import {
     type MeResponse
 } from '@shared/contracts'
 import { getMe, getUserCenter } from '@/api/user'
+import type { MeRolesAccess } from '@/api/types'
 import { getOrderStatistics } from '@/api/order'
 import { getDecorate } from '@/api/home'
 import { getMyFavorites } from '@/api/catalog'
@@ -595,15 +596,20 @@ const SERVICE_ICONS: Record<string, string> = {
     case: 'image',
     workbench: 'server',
     dashboard: 'charts-column',
-    admin_dashboard: 'charts-column'
+    admin_dashboard: 'charts-column',
+    activity_checkin: 'scan'
 }
 
 /** 经营驾驶舱分包路径（装修快捷入口与「更多」菜单共用同一判定） */
 const DASHBOARD_PATH = '/packages/pkg-staff/pages/dashboard/dashboard'
 
+/** 活动核销页面路径：只对已授权管理员开放，与服务人员身份解耦 */
+const ACTIVITY_CHECKIN_PATH = '/packages/pkg-staff/pages/activity-checkin/activity-checkin'
+
 /** 按路由前缀推导快捷入口图标：后台不填 key 也能命中语义图标，不再全部退成铃铛 */
 const SERVICE_PATH_ICON_RULES: Array<[string, string]> = [
     [DASHBOARD_PATH, 'charts-column'],
+    [ACTIVITY_CHECKIN_PATH, 'scan'],
     ['/packages/pkg-staff/', 'server'],
     ['/packages/pkg-order/pages/review/', 'star'],
     ['/packages/pkg-order/pages/waitlist/', 'clock'],
@@ -712,6 +718,17 @@ const canEnterAdminDashboard = computed(
         ) === 1
 )
 
+/** 活动核销：只认管理员授权位，与服务人员身份无关（纯管理员也可进入） */
+const canEnterActivityCheckin = computed(
+    () =>
+        !!userStore.isLogin &&
+        Number(
+            (me.value.roles as MeRolesAccess | undefined)?.activity_checkin_access ??
+                fallbackUser.value?.activity_checkin_access ??
+                0
+        ) === 1
+)
+
 /** 装修链接解析后的纯路径（去 query），用于按分包路径做权限过滤 */
 function resolvedPathOf(link?: DecorateLink, fallbackPath?: string): string {
     const resolved = resolveLink(link) || fallbackPath || ''
@@ -732,6 +749,7 @@ const serviceRows = computed<MenuRow[]>(() => {
             }
             const path = resolvedPathOf(item.link, item.link?.path)
             if (path === DASHBOARD_PATH) return canEnterAdminDashboard.value
+            if (path === ACTIVITY_CHECKIN_PATH) return canEnterActivityCheckin.value
             if (path.startsWith('/packages/pkg-staff/')) return canEnterStaffWorkbench.value
             return true
         })
@@ -752,6 +770,11 @@ const serviceRows = computed<MenuRow[]>(() => {
 /** 装修里已配了经营驾驶舱快捷入口时，「更多」不再重复塞一条 */
 const hasDashboardInQuickEntry = computed(() =>
     serviceRows.value.some((r) => resolvedPathOf(r.link, r.path) === DASHBOARD_PATH)
+)
+
+/** 装修里已配了活动核销快捷入口时，「更多」不再重复塞一条 */
+const hasCheckinInServices = computed(() =>
+    serviceRows.value.some((r) => resolvedPathOf(r.link, r.path) === ACTIVITY_CHECKIN_PATH)
 )
 
 /** 装修里已配了「我的钱包」快捷入口时，不再重复塞一条同样的行 */
@@ -792,6 +815,17 @@ const moreRows = computed<MenuRow[]>(() => {
             icon: 'charts-column',
             tag: '管理员',
             action: 'admin-dashboard'
+        })
+    }
+
+    // 活动核销只对已授权管理员展示，与服务人员入口分开展示
+    if (canEnterActivityCheckin.value && !hasCheckinInServices.value) {
+        rows.push({
+            key: 'activity-checkin',
+            label: '活动核销',
+            icon: 'scan',
+            tag: '管理员',
+            path: ACTIVITY_CHECKIN_PATH
         })
     }
 

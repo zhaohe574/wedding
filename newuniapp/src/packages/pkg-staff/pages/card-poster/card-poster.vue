@@ -152,9 +152,21 @@
                                 <text class="business-card__foot-title">长按或微信扫码直约档期</text>
                                 <text class="business-card__foot-sub t-num">
                                     {{
-                                        card.staff.mobile_masked
-                                            ? `工作联系：${card.staff.mobile_masked}`
+                                        cardMobile
+                                            ? `工作联系：${cardMobile}`
                                             : '查看作品集与实时可约日历'
+                                    }}
+                                </text>
+                                <text
+                                    v-if="isFallbackQrcode"
+                                    class="business-card__foot-retry"
+                                    :class="{ 'is-busy': refreshingQrcode }"
+                                    @tap="handleRefreshQrcode"
+                                >
+                                    {{
+                                        refreshingQrcode
+                                            ? '正在刷新专属主页码…'
+                                            : '当前非专属主页码 · 点击重试'
                                     }}
                                 </text>
                             </view>
@@ -259,6 +271,8 @@
                                 <button
                                     open-type="share"
                                     class="share-native-btn"
+                                    :class="{ 'is-disabled': !shareStaffId }"
+                                    :disabled="!shareStaffId"
                                 >
                                     转发给客户
                                 </button>
@@ -297,12 +311,14 @@ import { useStaffGuard } from '@/composables/useStaffGuard'
 import { toast } from '@/composables/useToast'
 import { resolveErrorView } from '@/utils/resolveErrorView'
 import { buildShare, enableShareMenu } from '@/utils/share'
+import { STAFF_DETAIL_PATH } from '@/utils/share-lock'
 
 const {
     guardPhase,
     guardReason,
     guardError,
     guardAllowed,
+    guardStaffId,
     verify,
     onGuardRetry,
     onGuardAction
@@ -312,20 +328,35 @@ const { brand } = useBrand()
 const activeTab = ref<'card' | 'poster'>('card')
 const card = ref<StaffBusinessCard | null>(null)
 
-/** 名片主卡只露前 3 枚官方头衔；接口扩展字段未收进 StaffBusinessCard，按可缺省读取 */
-const cardAdminBadges = computed<any[]>(() => {
-    const staff = card.value?.staff as any
-    return Array.isArray(staff?.admin_badges) ? staff.admin_badges.slice(0, 3) : []
-})
+/** 名片主卡只露前 3 枚官方头衔 */
+const cardAdminBadges = computed(() =>
+    Array.isArray(card.value?.staff?.admin_badges)
+        ? card.value!.staff.admin_badges!.slice(0, 3)
+        : []
+)
 
-const cardTeamBadge = computed<any>(() => {
-    const staff = card.value?.staff as any
-    return staff?.team_badge || null
-})
+const cardTeamBadge = computed(() => card.value?.staff?.team_badge || null)
+
+/** 名片工作手机号：预览 / 复制 / Canvas 一律用完整号码 */
+const cardMobile = computed(() =>
+    String(card.value?.staff?.mobile || card.value?.staff?.mobile_masked || '').trim()
+)
+
+/** 转发与文案只用规范的人员 ID：卡片未就绪时回退到守卫拿到的 staffId */
+const shareStaffId = computed(() =>
+    Number(card.value?.staff?.id || guardStaffId.value || 0)
+)
+
+/** 专属小程序码降级 / 缺失时给一个轻量重试入口 */
+const isFallbackQrcode = computed(
+    () =>
+        card.value?.qrcode_source === 'global_fallback' || card.value?.qrcode_source === 'none'
+)
 
 const cardLoading = ref(true)
 const cardError = ref(false)
 const exporting = ref(false)
+const refreshingQrcode = ref(false)
 const hasLoadedOnce = ref(false)
 const canvasRef = ref<InstanceType<typeof BusinessCardCanvas> | null>(null)
 
@@ -336,18 +367,40 @@ const cardErrorView = computed(() =>
     resolveErrorView(rawCardError.value as any, { hasForm: false })
 )
 
-async function fetchCard(): Promise<void> {
+async function fetchCard(options?: { silent?: boolean; refreshQrcode?: boolean }): Promise<void> {
     if (!guardAllowed.value) return
-    cardLoading.value = true
-    cardError.value = false
-    rawCardError.value = null
+    const silent = Boolean(options?.silent && card.value)
+    if (!silent) {
+        cardLoading.value = true
+        cardError.value = false
+        rawCardError.value = null
+    }
     try {
-        card.value = await getStaffBusinessCard()
+        card.value = await getStaffBusinessCard(
+            options?.refreshQrcode ? { refresh_qrcode: 1 } : undefined
+        )
     } catch (e) {
-        rawCardError.value = e
-        cardError.value = true
+        if (!silent) {
+            rawCardError.value = e
+            cardError.value = true
+        }
     } finally {
-        cardLoading.value = false
+        if (!silent) cardLoading.value = false
+    }
+}
+
+async function handleRefreshQrcode(): Promise<void> {
+    if (refreshingQrcode.value) return
+    refreshingQrcode.value = true
+    try {
+        await fetchCard({ silent: true, refreshQrcode: true })
+        if (isFallbackQrcode.value) {
+            toast.warning('专属主页码仍未生成，请稍后重试')
+        } else {
+            toast.success('专属主页码已更新')
+        }
+    } finally {
+        refreshingQrcode.value = false
     }
 }
 
@@ -423,6 +476,7 @@ function handleCopyCardText(): void {
         s.experience_years > 0 ? `从业 ${s.experience_years} 年 | 累计服务 ${s.order_count} 场` : `累计服务 ${s.order_count} 场`,
         `参考报价：${s.price_text || '欢迎详询'}`,
         `近14天可约：${card.value.available_days_14d} 天`,
+        cardMobile.value ? `联系电话：${cardMobile.value}` : '',
         s.intro ? `服务简介：${s.intro}` : ''
     ].filter(Boolean)
 
@@ -442,21 +496,24 @@ function onCardErrorPrimary(): void {
 }
 
 onShareAppMessage(() => {
-    if (card.value?.staff) {
-        const staffName = String(card.value.staff.name || '').trim() || '婚礼服务老师'
-        const role = String(card.value.staff.category_name || '').trim()
+    // 始终基于规范路径 + 人员 ID 构造分享：不信服务端 share_path，也不因卡片未就绪降级回首页
+    if (shareStaffId.value > 0) {
+        const staffName = String(card.value?.staff?.name || '').trim()
+        const role = String(card.value?.staff?.category_name || '').trim()
         // 好友卡片 5:4：横版封面 → 精选作品封面 → 头像 → 品牌首屏横图（兜底在 share.ts 里）
-        const imageUrls = [
-            card.value.staff.cover,
-            ...(card.value.works || []).map((w) => w?.cover),
-            card.value.staff.avatar
-        ]
+        const imageUrls = card.value?.staff
+            ? [
+                  card.value.staff.cover,
+                  ...(card.value.works || []).map((w) => w?.cover),
+                  card.value.staff.avatar
+              ]
+            : []
         return buildShare({
-            title: `${staffName}${role ? ` · ${role}` : ''} 的专属档期名片`,
-            path:
-                card.value.share_path ||
-                `/packages/pkg-catalog/pages/staff-detail/staff-detail?id=${card.value.staff.id}`,
-            query: { share: '1' },
+            title: staffName
+                ? `${staffName}${role ? ` · ${role}` : ''} 的专属档期名片`
+                : '专属婚礼档期名片',
+            path: STAFF_DETAIL_PATH,
+            query: { id: shareStaffId.value, share: '1' },
             imageUrls,
             pageKey: 'card_poster'
         })
@@ -464,13 +521,13 @@ onShareAppMessage(() => {
     return buildShare({ path: '/pages/index/index', suffix: ' · 婚礼服务预约', pageKey: 'index' })
 })
 
-async function init(forceGuard = false): Promise<void> {
+async function init(forceGuard = false, silent = false): Promise<void> {
     if (!(await verify(forceGuard))) return
     if (activeTab.value === 'card') {
-        await fetchCard()
+        await fetchCard({ silent })
     } else if (!card.value) {
         // 档期海报 tab 不能因为名片没拉过就丢了转发数据：后台静默补一次，不阻塞海报渲染
-        void fetchCard()
+        void fetchCard({ silent })
     }
     hasLoadedOnce.value = true
 }
@@ -491,7 +548,8 @@ onShow(() => {
         return
     }
     if (hasLoadedOnce.value) {
-        void init(true)
+        // 静默刷新：已有名片数据时不切骨架屏，避免转发弹窗 / 图片预览回来整页闪烁
+        void init(true, true)
     }
 })
 </script>
@@ -692,6 +750,17 @@ onShow(() => {
         color: var(--c-on-dark-2);
     }
 
+    &__foot-retry {
+        align-self: flex-start;
+        font-size: var(--fs-18);
+        color: var(--c-brand-soft);
+        opacity: 0.78;
+
+        &.is-busy {
+            opacity: 0.5;
+        }
+    }
+
     &__qr {
         width: 120rpx;
         height: 120rpx;
@@ -884,6 +953,11 @@ onShow(() => {
     font-weight: var(--fw-medium);
     text-align: center;
     box-sizing: border-box;
+
+    &.is-disabled {
+        opacity: 0.45;
+        color: var(--c-ink-3);
+    }
 
     &::after {
         border: none;

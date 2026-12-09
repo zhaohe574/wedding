@@ -176,11 +176,26 @@
                             <view class="order-card__head">
                                 <view class="order-card__title-wrap">
                                     <text class="order-card__pkg">{{
-                                        item.items?.[0]?.package_name || '婚礼服务订单'
+                                        item.items?.[0]?.package_name ||
+                                        (isCommercialOrder(item) ? '商单' : '婚礼服务订单')
                                     }}</text>
                                     <text class="order-card__sn">单号 {{ item.order_sn }}</text>
                                 </view>
                                 <view class="order-card__tags">
+                                    <status-tag
+                                        v-if="isCommercialOrder(item)"
+                                        label="商单"
+                                        tone="primary"
+                                        size="sm"
+                                        :dot="false"
+                                    />
+                                    <status-tag
+                                        v-else-if="item.is_temp_customer"
+                                        label="临时客户"
+                                        tone="neutral"
+                                        size="sm"
+                                        :dot="false"
+                                    />
                                     <status-tag
                                         v-if="item.has_pending_change"
                                         label="变更待确认"
@@ -361,6 +376,7 @@
                                     @click="goCopyTemplates(item.order_id, 0)"
                                 />
                                 <base-button
+                                    v-if="!isCommercialOrder(item)"
                                     text="新人档案"
                                     variant="ghost"
                                     size="sm"
@@ -665,6 +681,10 @@ function manualStatusTone(status: number): Tone {
     if (n === 1) return 'success'
     if (n === 2) return 'neutral'
     return 'info'
+}
+
+function isCommercialOrder(item: any): boolean {
+    return Boolean(item?.is_commercial) || Number(item?.order_type) === 4
 }
 
 function isTabooHighlight(item: StaffServiceDayQuestionnaireHighlight): boolean {

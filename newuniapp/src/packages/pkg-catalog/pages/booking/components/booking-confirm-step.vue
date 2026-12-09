@@ -47,9 +47,7 @@
             <tn-icon name="clock" :size="26" class="cf-alert__ic" />
             <view class="cf-alert__body">
                 <text class="cf-alert__title">预约申请已提交，等待服务人员确认</text>
-                <text class="cf-alert__text"
-                    >订单当前状态为「待确认」，待服务人员确认档期后将进入「待支付」，届时可在订单详情中完成支付。</text
-                >
+                <text class="cf-alert__text">确认后将开放支付，可在订单详情中查看进度。</text>
             </view>
             <view class="cf-alert__btn" hover-class="is-pressed" @tap="emit('goOrderDetail')">
                 <text class="cf-alert__btn-text">查看订单</text>
@@ -95,10 +93,6 @@
                 <text class="cf-row__k">套餐</text>
                 <text class="cf-row__v ellipsis">{{ currentPackageName || '服务套餐' }}</text>
                 <text v-if="packagePriceText" class="cf-row__m t-num">{{ packagePriceText }}</text>
-            </view>
-            <view v-if="packageDurationText" class="cf-row">
-                <text class="cf-row__k">服务时长</text>
-                <text class="cf-row__v">{{ packageDurationText }}</text>
             </view>
             <view class="cf-divider" aria-hidden="true" />
             <view class="cf-staff">
@@ -165,7 +159,6 @@
                 <text class="cf-value" :class="{ 'is-missing': !contactLine }">{{
                     contactLine || '未填写联系人'
                 }}</text>
-                <text class="cf-note">用于档期确认与到场联系。</text>
                 <text v-if="contactBlockError" class="cf-block-err" aria-live="polite">{{
                     contactBlockError
                 }}</text>
@@ -192,7 +185,6 @@
                     :class="{ 'is-missing': !serviceAddress }"
                     >{{ serviceAddress || '未填写详细地址' }}</text
                 >
-                <text class="cf-note">地区决定套餐价格；详细地址用于服务人员到场。</text>
                 <text v-if="addressBlockError" class="cf-block-err" aria-live="polite">{{
                     addressBlockError
                 }}</text>
@@ -267,14 +259,12 @@
                 <view class="cf-pay__step is-now">
                     <view class="cf-pay__dot" aria-hidden="true" />
                     <view class="cf-pay__top">
-                        <text class="cf-pay__label">{{
-                            isFullPayment ? '确认后 · 支付全款' : '确认后 · 支付定金'
-                        }}</text>
+                        <text class="cf-pay__label">{{ payNowLabel }}</text>
                         <text class="cf-pay__amt t-num">{{
                             isFullPayment ? quoteText('total_amount') : depositText
                         }}</text>
                     </view>
-                    <text class="cf-pay__sub">提交申请后待服务人员确认，确认后开放支付</text>
+                    <text class="cf-pay__sub">{{ payNowHint }}</text>
                 </view>
                 <view v-if="!isFullPayment" class="cf-pay__step">
                     <view class="cf-pay__dot" aria-hidden="true" />
@@ -354,14 +344,14 @@
                     @tap.stop="openAgreement('aftersale')"
                     >《售后服务规则》</text
                 >
-                <text>，提交申请后待服务人员确认，确认后按约定支付。</text>
+                <text>{{ agreementTail }}</text>
             </agreement-check>
         </view>
     </view>
 </template>
 
 <script setup lang="ts">
-import { getCurrentInstance, nextTick } from 'vue'
+import { computed, getCurrentInstance, nextTick } from 'vue'
 import type { Tone } from '@shared/contracts'
 import { navigate } from '@/utils/link'
 import {
@@ -388,7 +378,6 @@ const props = defineProps<{
     orderId: number
     orderPendingConfirm: boolean
     packagePriceText: string
-    packageDurationText: string
     packageRules: string
     quoteRoleRows: QuoteRoleRow[]
     /** 当前套餐是否绑定可加购附加项：为 false 时整块隐藏，避免出现空的「附加项」区 */
@@ -438,6 +427,26 @@ const emit = defineEmits<{
 }>()
 
 const instance = getCurrentInstance()
+
+/** 免确认（need_confirm=0）：提交后直达待支付，文案不再提「等待确认」 */
+const needConfirm = computed(() => Number(props.quote?.need_confirm ?? 1) !== 0)
+
+const payNowLabel = computed(() => {
+    const when = needConfirm.value ? '确认后' : '提交后'
+    return `${when} · ${props.isFullPayment ? '支付全款' : '支付定金'}`
+})
+
+const payNowHint = computed(() =>
+    needConfirm.value
+        ? '提交申请后待服务人员确认，确认后开放支付'
+        : '提交后直接开放支付，首笔付款到账后锁定档期'
+)
+
+const agreementTail = computed(() =>
+    needConfirm.value
+        ? '，提交申请后待服务人员确认，确认后按约定支付。'
+        : '，提交后直接开放支付，首笔付款到账后锁定档期。'
+)
 
 function quoteText(key: string) {
     const v = props.quote?.[key]

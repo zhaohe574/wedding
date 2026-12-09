@@ -5,7 +5,11 @@
         :show-back="true"
         :pull-refresh="true"
         @refresh="onRefresh"
-        :bottom-bar="guardAllowed && phase === 'ready' && (Boolean(fulfillAction) || canCancel)"
+        :bottom-bar="
+            guardAllowed &&
+            phase === 'ready' &&
+            (Boolean(fulfillAction) || canCancel || canSubmitReceipt)
+        "
     >
         <staff-guard
             v-if="!guardAllowed"
@@ -36,8 +40,26 @@
             <template v-else>
                 <view class="hero">
                     <view class="hero__top">
-                        <text class="hero__eyebrow">SERVICE ORDER</text>
-                        <status-tag :label="statusLabel" :tone="statusTone" size="sm" />
+                        <text class="hero__eyebrow">{{
+                            isCommercial ? 'COMMERCIAL ORDER' : 'SERVICE ORDER'
+                        }}</text>
+                        <view class="hero__tags">
+                            <status-tag
+                                v-if="isCommercial"
+                                label="商单"
+                                tone="primary"
+                                size="sm"
+                                :dot="false"
+                            />
+                            <status-tag
+                                v-else-if="isTempCustomer"
+                                label="临时客户"
+                                tone="neutral"
+                                size="sm"
+                                :dot="false"
+                            />
+                            <status-tag :label="statusLabel" :tone="statusTone" size="sm" />
+                        </view>
                     </view>
                     <text class="hero__sn t-num">{{ order.order_sn || '服务订单' }}</text>
                     <view class="hero__facts">
@@ -80,8 +102,11 @@
                     >
                 </view>
 
-                <!-- 线下付款凭证待审 -->
-                <view v-if="order.receipt_pending" class="notice notice--warning">
+                <!-- 线下付款凭证待审（服务人员提审 / 后台上传均展示） -->
+                <view
+                    v-if="order.receipt_pending || isOfflineVoucherPending"
+                    class="notice notice--warning"
+                >
                     <text class="notice__title">线下付款凭证待审核</text>
                     <text class="notice__text">审核完成前无法取消，如需处理请联系管理员</text>
                 </view>
@@ -271,9 +296,71 @@
                             <text v-if="flow.remark" class="flow__remark">备注：{{ flow.remark }}</text>
                         </view>
                     </view>
+
+                    <!-- 后台上传的线下支付凭证 -->
+                    <view v-if="order.pay_voucher_url" class="receipts">
+                        <text class="receipts__title">线下支付凭证</text>
+                        <view class="receipt">
+                            <view class="receipt__head">
+                                <text class="receipt__phase">收款凭证</text>
+                                <text class="receipt__status">{{
+                                    order.pay_voucher_status_desc || '待审核'
+                                }}</text>
+                            </view>
+                            <text v-if="order.pay_voucher_audit_remark" class="receipt__remark"
+                                >审核备注：{{ order.pay_voucher_audit_remark }}</text
+                            >
+                            <view
+                                hover-class="is-pressed"
+                                class="receipt__voucher"
+                                aria-role="button"
+                                aria-label="预览收款凭证"
+                                @tap="previewReceiptVoucher(order.pay_voucher_url)"
+                            >
+                                <text class="receipt__voucher-text">查看收款凭证</text>
+                            </view>
+                        </view>
+                    </view>
+
+                    <!-- 线下收款审核记录：凭证由门店管理员核实到账 -->
+                    <view v-if="receiptRequests.length" class="receipts">
+                        <text class="receipts__title">线下收款审核记录</text>
+                        <view
+                            v-for="(request, index) in receiptRequests"
+                            :key="request.id || index"
+                            class="receipt"
+                            :class="{ 'receipt--divided': index > 0 }"
+                        >
+                            <view class="receipt__head">
+                                <text class="receipt__phase">{{
+                                    request.phase_desc || '收款'
+                                }}</text>
+                                <text class="receipt__amount t-num">¥{{ money(request.amount) }}</text>
+                            </view>
+                            <view class="receipt__meta">
+                                <text class="receipt__owner">{{
+                                    Number(request.collection_owner) === 1 ? '平台收款' : '人员代收'
+                                }}</text>
+                                <text class="receipt__status">{{ request.status_desc || '待审核' }}</text>
+                            </view>
+                            <text v-if="request.reason" class="receipt__reason"
+                                >驳回原因：{{ request.reason }}</text
+                            >
+                            <view
+                                v-if="request.pay_voucher"
+                                hover-class="is-pressed"
+                                class="receipt__voucher"
+                                aria-role="button"
+                                aria-label="预览收款凭证"
+                                @tap="previewReceiptVoucher(request.pay_voucher)"
+                            >
+                                <text class="receipt__voucher-text">查看收款凭证</text>
+                            </view>
+                        </view>
+                    </view>
                 </base-card>
 
-                <section-header title="履约联系" subtitle="仅用于查看服务安排" />
+                <section-header title="履约联系" />
                 <base-card compact>
                     <view
                         v-for="(row, index) in contactRows"
@@ -283,7 +370,22 @@
                     >
                         <text class="row__label">{{ row.label }}</text>
                         <view
-                            v-if="row.key === 'mobile' && order.contact_mobile"
+                            v-if="row.key === 'customerType' && canBindUser"
+                            class="row__mobile-wrap"
+                        >
+                            <text class="row__value">{{ row.value || '未填写' }}</text>
+                            <view
+                                hover-class="is-pressed"
+                                class="row__dial"
+                                aria-role="button"
+                                aria-label="绑定线上用户"
+                                @tap="bindSheetVisible = true"
+                            >
+                                <text class="row__dial-text">绑定线上用户</text>
+                            </view>
+                        </view>
+                        <view
+                            v-else-if="row.key === 'mobile' && order.contact_mobile"
                             class="row__mobile-wrap"
                         >
                             <text class="row__value">{{ row.value || '未填写' }}</text>
@@ -468,6 +570,7 @@
                             @click="goCopyTemplates"
                         />
                         <base-button
+                            v-if="!isCommercial"
                             text="新人档案"
                             variant="ghost"
                             size="sm"
@@ -526,7 +629,7 @@
                     <text class="readonly-note__title">暂不可取消</text>
                     <text class="readonly-note__text">{{ cancelDisabledReason }}</text>
                 </view>
-                <view v-else-if="!fulfillAction && !canCancel" class="readonly-note">
+                <view v-else-if="!fulfillAction && !canCancel && !canSubmitReceipt" class="readonly-note">
                     <text class="readonly-note__text">收款审核与异常处理请联系门店管理员</text>
                 </view>
 
@@ -664,6 +767,30 @@
                 </view>
             </bottom-bar>
 
+            <!-- 取消 + 提交收款凭证（待支付订单可补传 / 驳回重传） -->
+            <bottom-bar
+                v-else-if="guardAllowed && phase === 'ready' && canSubmitReceipt && canCancel"
+            >
+                <view class="bar__duo">
+                    <view class="bar__btn">
+                        <base-button
+                            :text="cancelButtonLabel"
+                            variant="danger"
+                            size="lg"
+                            @click="openCancelSheet"
+                        />
+                    </view>
+                    <view class="bar__btn">
+                        <base-button
+                            text="提交收款凭证"
+                            variant="ink"
+                            size="lg"
+                            @click="receiptSheetVisible = true"
+                        />
+                    </view>
+                </view>
+            </bottom-bar>
+
             <!-- 仅可取消（如待支付未付款） -->
             <bottom-bar
                 v-else-if="guardAllowed && phase === 'ready' && canCancel"
@@ -677,6 +804,20 @@
                         @click="openCancelSheet"
                     />
                 </view>
+            </bottom-bar>
+
+            <!-- 仅提交收款凭证 -->
+            <bottom-bar v-else-if="guardAllowed && phase === 'ready' && canSubmitReceipt">
+                <text class="bar__note">凭证由门店管理员核实到账后记入实收</text>
+                <template #actions>
+                    <base-button
+                        text="提交收款凭证"
+                        variant="ink"
+                        size="lg"
+                        :block="false"
+                        @click="receiptSheetVisible = true"
+                    />
+                </template>
             </bottom-bar>
 
             <!-- 仅履约动作（开始履约 / 完成服务） -->
@@ -694,6 +835,20 @@
                     />
                 </template>
             </bottom-bar>
+
+            <receipt-submit-sheet
+                v-model="receiptSheetVisible"
+                :order-id="orderId"
+                :phases="receiptPhases"
+                @submitted="() => load(false)"
+            />
+
+            <bind-order-user-sheet
+                v-model="bindSheetVisible"
+                :order-id="orderId"
+                :is-unpaid="isUnpaidOrder"
+                @bound="onUserBound"
+            />
         </template>
         <app-toast />
     </page-shell>
@@ -734,6 +889,9 @@ import {
     type StaffConfirmLetterVersion
 } from '@/api/staff'
 import StaffGuard from '../../components/staff-guard/staff-guard.vue'
+import ReceiptSubmitSheet from '../../components/receipt-submit-sheet/receipt-submit-sheet.vue'
+import BindOrderUserSheet from '../../components/bind-order-user-sheet/bind-order-user-sheet.vue'
+import type { OrderBindUserResult, ReceiptPhase } from '@/api/staff-manual-order'
 import { useStaffGuard } from '@/composables/useStaffGuard'
 import { useBadgeStore } from '@/stores/badge'
 import { resolveErrorView } from '@/utils/resolveErrorView'
@@ -772,6 +930,8 @@ const cancelSheetVisible = ref(false)
 const cancelReason = ref('')
 const cancelError = ref('')
 const cancelSubmitting = ref(false)
+const receiptSheetVisible = ref(false)
+const bindSheetVisible = ref(false)
 
 const latestLetter = computed(() => letterHistory.value[0] || null)
 
@@ -1212,6 +1372,56 @@ const fulfillAction = computed(() => {
 
 const canCancel = computed(() => Boolean(order.value?.can_staff_cancel))
 
+const receiptRequests = computed<any[]>(() =>
+    Array.isArray(order.value?.receipt_requests) ? order.value.receipt_requests : []
+)
+
+const receiptPhases = computed<ReceiptPhase[]>(() =>
+    Array.isArray(order.value?.receipt_phases) ? order.value.receipt_phases : []
+)
+
+const isCommercial = computed(
+    () => Boolean(order.value?.is_commercial) || Number(order.value?.order_type) === 4
+)
+
+const isTempCustomer = computed(
+    () =>
+        !isCommercial.value &&
+        (Boolean(order.value?.is_temp_customer) || Number(order.value?.user_id || 0) === 0)
+)
+
+const isOfflineVoucherPending = computed(() => Boolean(order.value?.is_offline_voucher_pending))
+
+const canBindUser = computed(() => Boolean(order.value?.can_bind_user) && isTempCustomer.value)
+
+const isUnpaidOrder = computed(
+    () => Number(order.value?.order_status) === 1 && toNumber(order.value?.paid_amount) <= 0
+)
+
+const canSubmitReceipt = computed(
+    () =>
+        Boolean(order.value?.can_submit_receipt) &&
+        !order.value?.receipt_pending &&
+        !isOfflineVoucherPending.value &&
+        receiptPhases.value.length > 0
+)
+
+/** 绑定线上用户结果：以服务端 switched_to_online_pay 为准提示收款方式是否变化 */
+function onUserBound(res: OrderBindUserResult): void {
+    toast.success(
+        res?.switched_to_online_pay
+            ? '已绑定线上用户并切换为线上支付'
+            : '已绑定线上用户，保留原收款方式'
+    )
+    void load()
+}
+
+function previewReceiptVoucher(url: string): void {
+    const value = String(url || '').trim()
+    if (!value) return
+    uni.previewImage({ urls: [value], current: value })
+}
+
 const cancelButtonLabel = computed(
     () =>
         String(
@@ -1349,18 +1559,50 @@ const amountRows = computed(() => [
     { key: 'unpaid', label: '待支付', value: order.value.unpaid_amount }
 ])
 
-const contactRows = computed(() => [
-    { key: 'contact', label: '联系人', value: order.value.contact_name || '' },
-    { key: 'mobile', label: '联系电话', value: maskMobile(order.value.contact_mobile) },
-    { key: 'wedding', label: '婚期', value: order.value.wedding_date || '' }
-])
+const contactRows = computed(() => {
+    const rows = [
+        {
+            key: 'customerType',
+            label: '客户类型',
+            value: isCommercial.value
+                ? '商单合作方'
+                : isTempCustomer.value
+                  ? '临时客户'
+                  : '线上用户'
+        },
+        { key: 'contact', label: '联系人', value: order.value.contact_name || '' },
+        { key: 'mobile', label: '联系电话', value: maskMobile(order.value.contact_mobile) }
+    ]
+    if (!isCommercial.value && order.value.wedding_date) {
+        rows.push({ key: 'wedding', label: '婚期', value: order.value.wedding_date })
+    }
+    if (isCommercial.value && order.value.service_date) {
+        rows.push({ key: 'serviceDate', label: '服务日期', value: order.value.service_date })
+    }
+    return rows
+})
 
-const orderInfoRows = computed(() => [
-    { key: 'source', label: '订单来源', value: order.value.source_desc || '' },
-    { key: 'payType', label: '支付方式', value: order.value.pay_type_desc || '' },
-    { key: 'created', label: '创建时间', value: order.value.create_time || '' },
-    { key: 'remark', label: '订单备注', value: order.value.remark || '' }
-])
+const orderInfoRows = computed(() => {
+    const rows = [
+        {
+            key: 'orderType',
+            label: '订单类型',
+            value: order.value.order_type_desc || (isCommercial.value ? '商单' : '正常订单')
+        },
+        { key: 'source', label: '订单来源', value: order.value.source_desc || '' },
+        { key: 'payType', label: '支付方式', value: order.value.pay_type_desc || '' }
+    ]
+    if (String(order.value.payment_channel_desc || '').trim()) {
+        rows.push({
+            key: 'payChannel',
+            label: '收款渠道',
+            value: order.value.payment_channel_desc
+        })
+    }
+    rows.push({ key: 'created', label: '创建时间', value: order.value.create_time || '' })
+    rows.push({ key: 'remark', label: '订单备注', value: order.value.remark || '' })
+    return rows
+})
 
 const orderChanges = computed(() => {
     const raw = Array.isArray(order.value.changes) ? order.value.changes : []
@@ -1477,6 +1719,13 @@ function onRefresh(done: () => void) {
         align-items: center;
         justify-content: space-between;
         gap: var(--sp-3);
+    }
+
+    &__tags {
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        gap: var(--sp-1);
     }
 
     &__eyebrow {
@@ -1939,6 +2188,104 @@ function onRefresh(done: () => void) {
         font-size: var(--fs-xs);
         font-weight: var(--fw-semibold);
         color: var(--c-ink-2);
+    }
+}
+
+.receipts {
+    margin-top: var(--sp-4);
+    padding-top: var(--sp-3);
+    border-top: 1rpx solid var(--c-line);
+
+    &__title {
+        display: block;
+        margin-bottom: var(--sp-1);
+        font-size: var(--fs-xs);
+        font-weight: var(--fw-semibold);
+        color: var(--c-ink-2);
+    }
+}
+
+.receipt {
+    padding: var(--sp-2) 0;
+
+    &--divided {
+        border-top: 1rpx solid var(--c-line);
+    }
+
+    &__head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: var(--sp-3);
+    }
+
+    &__phase {
+        flex: 1;
+        min-width: 0;
+        font-size: var(--fs-md);
+        font-weight: var(--fw-medium);
+        color: var(--c-ink);
+    }
+
+    &__amount {
+        flex-shrink: 0;
+        font-size: var(--fs-md);
+        font-weight: var(--fw-semibold);
+        color: var(--c-brand-text);
+        font-variant-numeric: tabular-nums;
+    }
+
+    &__meta {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--sp-2);
+        margin-top: 2rpx;
+        font-size: var(--fs-xs);
+        color: var(--c-ink-3);
+    }
+
+    &__owner {
+        flex-shrink: 0;
+    }
+
+    &__status {
+        flex-shrink: 0;
+        font-size: var(--fs-xs);
+        font-weight: var(--fw-medium);
+        color: var(--c-ink-3);
+    }
+
+    &__remark {
+        display: block;
+        margin-top: var(--sp-1);
+        font-size: var(--fs-xs);
+        line-height: var(--lh-body);
+        color: var(--c-ink-3);
+    }
+
+    &__reason {
+        display: block;
+        margin-top: var(--sp-1);
+        font-size: var(--fs-xs);
+        line-height: var(--lh-body);
+        color: var(--c-danger);
+    }
+
+    &__voucher {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 64rpx;
+        margin-top: var(--sp-2);
+        border-radius: var(--r-sm);
+        border: 1rpx solid var(--c-line);
+        background: var(--c-surface-2);
+    }
+
+    &__voucher-text {
+        font-size: var(--fs-xs);
+        color: var(--c-brand-text);
     }
 }
 

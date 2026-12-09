@@ -13,6 +13,7 @@ interface AccessSnapshot {
     token: string
     isStaff: boolean
     staffCenterEnabled: boolean
+    staffId: number
     fetchedAt: number
 }
 
@@ -49,6 +50,14 @@ async function resolveAccess(token: string, appStore: ReturnType<typeof useAppSt
                 token,
                 isStaff: Number(res?.roles?.is_staff ?? 0) === 1,
                 staffCenterEnabled: Number(res?.feature_switch?.staff_center ?? appSwitch ?? 1) === 1,
+                staffId:
+                    Number(
+                        res?.roles?.staff_id ??
+                            res?.staff?.id ??
+                            res?.user?.staff_id ??
+                            res?.staff_id ??
+                            0
+                    ) || 0,
                 fetchedAt: Date.now()
             }
         }
@@ -64,6 +73,7 @@ async function resolveAccess(token: string, appStore: ReturnType<typeof useAppSt
         token,
         isStaff: Number(center?.is_staff ?? 0) === 1,
         staffCenterEnabled: Number(appSwitch ?? 1) === 1,
+        staffId: Number(center?.staff_id ?? 0) || 0,
         fetchedAt: Date.now()
     }
 }
@@ -81,6 +91,7 @@ export function useStaffGuard(onRetry?: () => void | Promise<void>) {
     const guardPhase = ref<StaffGuardPhase>('checking')
     const guardReason = ref<StaffGuardReason>('')
     const guardError = ref<Record<string, any> | Error | string | null>(null)
+    const guardStaffId = ref(0)
     const guardAllowed = computed(() => guardPhase.value === 'allowed')
 
     function applySnapshot(next: AccessSnapshot): boolean {
@@ -88,15 +99,18 @@ export function useStaffGuard(onRetry?: () => void | Promise<void>) {
         if (!next.staffCenterEnabled) {
             guardPhase.value = 'denied'
             guardReason.value = 'disabled'
+            guardStaffId.value = 0
             return false
         }
         if (!next.isStaff) {
             guardPhase.value = 'denied'
             guardReason.value = 'not_staff'
+            guardStaffId.value = 0
             return false
         }
         guardPhase.value = 'allowed'
         guardReason.value = ''
+        guardStaffId.value = next.staffId > 0 ? next.staffId : 0
         return true
     }
 
@@ -106,6 +120,7 @@ export function useStaffGuard(onRetry?: () => void | Promise<void>) {
             guardPhase.value = 'denied'
             guardReason.value = 'unauth'
             guardError.value = null
+            guardStaffId.value = 0
             return false
         }
 
@@ -136,6 +151,7 @@ export function useStaffGuard(onRetry?: () => void | Promise<void>) {
                 guardPhase.value = 'denied'
                 guardReason.value = 'unauth'
                 guardError.value = null
+                guardStaffId.value = 0
                 return false
             }
 
@@ -146,10 +162,12 @@ export function useStaffGuard(onRetry?: () => void | Promise<void>) {
                 guardPhase.value = 'denied'
                 guardReason.value = 'unauth'
                 guardError.value = null
+                guardStaffId.value = 0
                 return false
             }
             guardPhase.value = 'error'
             guardReason.value = ''
+            guardStaffId.value = 0
             guardError.value = (e as Record<string, any> | Error | string | null) ?? null
             return false
         }
@@ -187,6 +205,7 @@ export function useStaffGuard(onRetry?: () => void | Promise<void>) {
         guardReason,
         guardError,
         guardAllowed,
+        guardStaffId,
         verify,
         onGuardRetry,
         onGuardAction

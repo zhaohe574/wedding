@@ -49,3 +49,14 @@ export type LoadPhase = 'idle' | 'loading' | 'ready' | 'empty' | 'error'
 export interface IdQuery {
     id: number
 }
+
+/**
+ * v2/me.roles 管理员权限位（页面侧补充）。
+ * shared 契约只声明了 is_staff / admin_dashboard_access，
+ * 活动核销准入位由后端按管理员授权下发，这里补 optional 供入口与页面守卫读取。
+ */
+export interface MeRolesAccess {
+    is_staff?: number
+    admin_dashboard_access?: number
+    activity_checkin_access?: number
+}

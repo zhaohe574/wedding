@@ -37,7 +37,7 @@
                 status="empty"
                 empty-icon="empty-data"
                 empty-text="暂未加入服务团队"
-                desc="联系门店管理员在后台配置所属团队或设为队长后，即可查看团队排班并管理成员"
+                desc="联系门店管理员在后台配置所属团队后，即可查看团队成员"
                 fixed
             />
 
@@ -97,24 +97,28 @@
                         />
                     </view>
 
-                    <view v-if="data.summary" class="team-hero__stats">
+                    <view
+                        v-if="data.summary"
+                        class="team-hero__stats"
+                        :class="{ 'is-single': !data.is_leader }"
+                    >
                         <view class="t-stat">
                             <text class="t-stat__num t-num">
                                 {{ data.summary.enabled_members }}/{{ data.summary.total_members }}
                             </text>
                             <text class="t-stat__label">启用/总人数</text>
                         </view>
-                        <view class="t-stat">
+                        <view v-if="data.is_leader" class="t-stat">
                             <text class="t-stat__num t-num">{{ data.summary.month_order_count }}</text>
                             <text class="t-stat__label">本月团队单</text>
                         </view>
-                        <view class="t-stat">
+                        <view v-if="data.is_leader" class="t-stat">
                             <text class="t-stat__num t-num">{{
                                 data.summary.upcoming_7d_schedules
                             }}</text>
                             <text class="t-stat__label">近7日场次</text>
                         </view>
-                        <view class="t-stat">
+                        <view v-if="data.is_leader" class="t-stat">
                             <text class="t-stat__num t-num">{{
                                 data.summary.pending_confirm_orders
                             }}</text>
@@ -126,7 +130,7 @@
                 <!-- 团队成员列表头 -->
                 <view class="sec-bar">
                     <section-header
-                        title="团队成员与档期速览"
+                        :title="data.is_leader ? '团队成员与档期速览' : '团队成员'"
                         :subtitle="`共 ${data.members.length} 位老师`"
                         :bar="true"
                         flush
@@ -185,7 +189,7 @@
                         </view>
                     </view>
 
-                    <view class="member-card__kpis">
+                    <view v-if="data.is_leader" class="member-card__kpis">
                         <view class="kpi-pill">
                             <text class="kpi-pill__val t-num">{{ m.month_booked_days }} 天</text>
                             <text class="kpi-pill__label">本月已约</text>
@@ -200,33 +204,42 @@
                         </view>
                     </view>
 
-                    <!-- 近 14 天可约热力折叠面板 -->
+                    <!-- 近 14 天可约热力折叠面板：仅队长可见，无排班数据时不渲染 -->
                     <view
-                        hover-class="is-pressed"
-                        class="heat-toggle"
-                        @tap="toggleScheduleExpand(m.staff_id)"
+                        v-if="
+                            data.is_leader &&
+                            Array.isArray(m.upcoming_14d) &&
+                            m.upcoming_14d.length
+                        "
+                        class="member-schedule"
                     >
-                        <text class="heat-toggle__text">
-                            {{
-                                expandedIds[m.staff_id]
-                                    ? '收起近 14 天可约排班'
-                                    : '展开近 14 天可约排班'
-                            }}
-                        </text>
-                        <tn-icon name="calendar" :size="24" class="heat-toggle__icon" />
-                    </view>
-
-                    <view v-if="expandedIds[m.staff_id]" class="heat-grid">
                         <view
-                            v-for="day in m.upcoming_14d"
-                            :key="day.date"
-                            class="heat-cell"
-                            :class="day.available ? 'is-free' : 'is-busy'"
+                            hover-class="is-pressed"
+                            class="heat-toggle"
+                            @tap="toggleScheduleExpand(m.staff_id)"
                         >
-                            <text class="heat-cell__date t-num">{{ day.md_label }}</text>
-                            <text class="heat-cell__state">{{
-                                day.available ? '可约' : '已满'
-                            }}</text>
+                            <text class="heat-toggle__text">
+                                {{
+                                    expandedIds[m.staff_id]
+                                        ? '收起近 14 天可约排班'
+                                        : '展开近 14 天可约排班'
+                                }}
+                            </text>
+                            <tn-icon name="calendar" :size="24" class="heat-toggle__icon" />
+                        </view>
+
+                        <view v-if="expandedIds[m.staff_id]" class="heat-grid">
+                            <view
+                                v-for="day in m.upcoming_14d"
+                                :key="day.date"
+                                class="heat-cell"
+                                :class="day.available ? 'is-free' : 'is-busy'"
+                            >
+                                <text class="heat-cell__date t-num">{{ day.md_label }}</text>
+                                <text class="heat-cell__state">{{
+                                    day.available ? '可约' : '已满'
+                                }}</text>
+                            </view>
                         </view>
                     </view>
 
@@ -560,6 +573,11 @@ function onRefresh(done: () => void) {
         grid-template-columns: repeat(4, 1fr);
         padding-top: var(--sp-3);
         border-top: 1rpx solid var(--c-line-strong);
+
+        /* 队员视角只有团队人数一项：单列铺满，不留空列 */
+        &.is-single {
+            grid-template-columns: 1fr;
+        }
     }
 }
 
@@ -723,6 +741,12 @@ function onRefresh(done: () => void) {
         font-size: var(--fs-18);
         color: var(--c-ink-3);
     }
+}
+
+.member-schedule {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
 }
 
 .heat-toggle {

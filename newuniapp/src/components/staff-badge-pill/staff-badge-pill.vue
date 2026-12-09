@@ -4,7 +4,7 @@
         :class="[
             `btag--${size}`,
             kind === 'team' ? `btag--team-${teamRole}` : `btag--${resolvedStyleKey}`,
-            { 'btag--tappable': clickable }
+            { 'btag--tappable': clickable, 'btag--elevated': elevated }
         ]"
         :aria-role="clickable ? 'button' : undefined"
         :hover-class="clickable ? 'is-pressed' : 'none'"
@@ -17,7 +17,7 @@
             aria-hidden="true"
         />
         <text class="btag__label">{{ label }}</text>
-        <tn-icon v-if="clickable" name="right" :size="18" class="btag__arr" aria-hidden="true" />
+        <tn-icon v-if="clickable" name="right" :size="arrowSize" class="btag__arr" aria-hidden="true" />
     </view>
 </template>
 
@@ -44,6 +44,7 @@ const props = withDefaults(
         teamRole?: 'leader' | 'member'
         size?: 'xs' | 'sm' | 'md'
         clickable?: boolean
+        elevated?: boolean
     }>(),
     {
         kind: 'admin',
@@ -51,7 +52,8 @@ const props = withDefaults(
         iconKey: '',
         teamRole: 'member',
         size: 'sm',
-        clickable: false
+        clickable: false,
+        elevated: false
     }
 )
 
@@ -71,6 +73,12 @@ const resolvedIcon = computed(() => {
     return (ICON_KEYS as readonly string[]).includes(key) ? key : ''
 })
 
+const arrowSize = computed(() => {
+    if (props.size === 'md') return 24
+    if (props.size === 'sm') return 22
+    return 20
+})
+
 function onTap() {
     if (!props.clickable) return
     emit('tap')
@@ -81,30 +89,36 @@ function onTap() {
 .btag {
     display: inline-flex;
     align-items: center;
-    gap: 6rpx;
+    gap: 7rpx;
     max-width: 100%;
     box-sizing: border-box;
-    border-radius: var(--r-xs);
+    border-radius: var(--r-10);
     border: 1rpx solid transparent;
-    font-weight: var(--fw-medium);
+    font-weight: var(--fw-semibold);
     line-height: var(--lh-none);
-    letter-spacing: 0.02em;
+    letter-spacing: 0.04em;
     vertical-align: middle;
 }
 
 .btag--xs {
-    padding: 4rpx 10rpx;
-    font-size: var(--fs-18);
+    padding: 8rpx 14rpx;
+    font-size: var(--fs-22);
 }
 
 .btag--sm {
-    padding: 6rpx 14rpx;
-    font-size: var(--fs-20);
+    gap: 8rpx;
+    padding: 9rpx 18rpx;
+    font-size: var(--fs-xs);
 }
 
 .btag--md {
-    padding: 8rpx 18rpx;
-    font-size: var(--fs-22);
+    gap: 8rpx;
+    padding: 11rpx 22rpx;
+    font-size: var(--fs-26);
+}
+
+.btag--elevated {
+    box-shadow: 0 4rpx 14rpx rgba(24, 22, 20, 0.22);
 }
 
 .btag--tappable {
@@ -129,7 +143,14 @@ function onTap() {
     background-color: var(--c-dark-2);
     background-image: linear-gradient(135deg, var(--c-dark-1) 0%, var(--c-dark-2) 100%);
     color: var(--c-brand-soft);
-    border: 1rpx solid rgba(217, 190, 130, 0.45);
+    border: 1rpx solid rgba(217, 190, 130, 0.56);
+    box-shadow: inset 0 1rpx 0 rgba(255, 244, 218, 0.16);
+
+    &.btag--elevated {
+        box-shadow:
+            inset 0 1rpx 0 rgba(255, 244, 218, 0.18),
+            0 6rpx 16rpx rgba(24, 22, 20, 0.3);
+    }
 }
 
 .btag--champagne_filled {
@@ -166,6 +187,21 @@ function onTap() {
 .btag--team-leader,
 .btag--team-member {
     border-radius: var(--r-pill);
+
+    &.btag--xs {
+        padding-left: 16rpx;
+        padding-right: 16rpx;
+    }
+
+    &.btag--sm {
+        padding-left: 20rpx;
+        padding-right: 20rpx;
+    }
+
+    &.btag--md {
+        padding-left: 24rpx;
+        padding-right: 24rpx;
+    }
 }
 
 .btag--team-leader {
@@ -185,15 +221,15 @@ function onTap() {
 /* ---- 前置微图标：currentColor + mask，零网络请求并继承明暗文字色 ---- */
 .btag__ic {
     flex: none;
-    width: 1em;
-    height: 1em;
+    width: 1.12em;
+    height: 1.12em;
     background-color: currentColor;
 }
 
 .btag__ic--leader,
 .btag__ic--crown {
-    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23000' d='M3 7l4.5 4L12 4l4.5 7L21 7l-1.8 11H4.8L3 7z'/%3E%3C/svg%3E") no-repeat center / contain;
-    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23000' d='M3 7l4.5 4L12 4l4.5 7L21 7l-1.8 11H4.8L3 7z'/%3E%3C/svg%3E") no-repeat center / contain;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23000' d='M2.5 7.5L7 11.5L12 4L17 11.5L21.5 7.5L19.5 19.5H4.5L2.5 7.5Z'/%3E%3C/svg%3E") no-repeat center / contain;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23000' d='M2.5 7.5L7 11.5L12 4L17 11.5L21.5 7.5L19.5 19.5H4.5L2.5 7.5Z'/%3E%3C/svg%3E") no-repeat center / contain;
 }
 
 .btag__ic--star {

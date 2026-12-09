@@ -474,6 +474,8 @@ const loading = ref(true)
 const error = ref(false)
 const paying = ref(false)
 const hasLoadedOnce = ref(false)
+/** 从预约确认页直达待支付跳转而来：首屏加载后主动拉起一次支付 */
+const autoPayOnArrival = ref(false)
 
 const rawError = ref<unknown>(null)
 const view = computed(() => resolveErrorView(rawError.value as any, { hasForm: false }))
@@ -611,7 +613,9 @@ const statusHint = computed(() => {
                 : '凭证未通过，请重新上传'
         }
         if (canUploadVoucher.value) return '当前需线下付款并上传支付凭证'
-        return remainSeconds.value > 0 ? '请在倒计时结束前完成支付' : '档期已为你保留，请尽快支付'
+        return remainSeconds.value > 0
+            ? '请在倒计时结束前完成支付'
+            : '首笔付款到账后锁定档期，请尽快完成支付'
     }
     if (s === 2) return '服务已确认，请按约定时间到场'
     if (s === 3) return '服务进行中'
@@ -1193,6 +1197,18 @@ function goConsult() {
 
 /* ---------------- 数据 ---------------- */
 
+/** 从预约确认页直达：首屏加载成功且当前确实可支付时，主动拉起一次收银台 */
+function maybeAutoPay() {
+    if (!autoPayOnArrival.value) return
+    // 只触发一次：返回页面或重复 load 不再重复拉起
+    autoPayOnArrival.value = false
+    if (statusNum.value !== 1 || actions.value.pay !== true || paying.value) return
+    // 线下渠道保持上传凭证入口，不强行拉起微信支付
+    if (isOfflineChannel.value) return
+    toast.info('正在为你拉起支付')
+    void handlePay()
+}
+
 async function load() {
     loading.value = true
     error.value = false
@@ -1206,6 +1222,7 @@ async function load() {
             if (!legacy || !legacy.id) throw new Error('empty')
             applyDetail(legacy, true)
         }
+        maybeAutoPay()
         startCountdown()
     } catch (e) {
         rawError.value = e
@@ -1377,6 +1394,7 @@ async function handleCancel() {
 onLoad((options: any) => {
     preloadSubscribeTemplates(['schedule_remind', 'questionnaire_update']).catch(() => undefined)
     orderId.value = Number(options?.id || options?.order_id || 0)
+    autoPayOnArrival.value = String(options?.autopay || '') === '1'
     if (!orderId.value) {
         rawError.value = new Error('missing-order-id')
         error.value = true

@@ -143,13 +143,6 @@
                                     </view>
 
                                     <view class="pcard__meta">
-                                        <text
-                                            v-if="Number(item.duration) > 0"
-                                            class="meta t-num"
-                                        >
-                                            {{ item.duration }} 小时
-                                        </text>
-                                        <text v-else class="meta">不限时长</text>
                                         <text v-if="addonCount(item)" class="meta t-num">
                                             {{ addonCount(item) }} 项加购
                                         </text>

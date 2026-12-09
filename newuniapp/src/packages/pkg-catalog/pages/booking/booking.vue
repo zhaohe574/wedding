@@ -132,16 +132,9 @@
                         </view>
 
                         <view
-                            v-if="
-                                pkgDuration(p) ||
-                                pkgAddonCount(p) ||
-                                pkgIncludedRoleLabels(p).length
-                            "
+                            v-if="pkgAddonCount(p) || pkgIncludedRoleLabels(p).length"
                             class="optcard__tags"
                         >
-                            <text v-if="pkgDuration(p)" class="optcard__tag">{{
-                                pkgDuration(p)
-                            }}</text>
                             <text v-if="pkgAddonCount(p)" class="optcard__tag optcard__tag--addon"
                                 >含 {{ pkgAddonCount(p) }} 项可选加购</text
                             >
@@ -234,7 +227,6 @@
                 :order-id="orderId"
                 :order-pending-confirm="orderPendingConfirm"
                 :package-price-text="packagePriceText"
-                :package-duration-text="packageDurationText"
                 :package-rules="packageRules"
                 :quote-role-rows="quoteRoleRows"
                 :has-available-addons="hasAddonStep"
@@ -692,11 +684,6 @@ function pkgAddonCount(p: any) {
     return pkgAddonIds(p).length
 }
 
-function pkgDuration(p: any) {
-    const text = p?.duration_desc ?? p?.package?.duration_desc
-    return text === undefined || text === null || text === '' ? '' : String(text)
-}
-
 function pkgRecommend(p: any) {
     return Number(p?.is_recommend ?? p?.package?.is_recommend ?? 0) === 1
 }
@@ -866,21 +853,16 @@ const addonOnlyAmount = computed(() =>
     Math.max(0, Number(quote.value?.addon_amount || 0) - rolePriceSum.value)
 )
 
-/** 套餐规则：只认规则字段，不与确认页的「服务时长」抢同一段文案 */
+/** 套餐规则：只认规则字段，不再兜底时长文案 */
 const packageRuleText = computed(() => {
     const p = currentPackage.value
     const rules = p?.rules || p?.package?.rules || ''
     return rules ? String(rules) : ''
 })
-/** 确认页说明：没有规则时退回套餐说明；不再兜底 duration_desc（时长单独一行展示） */
+/** 确认页说明：没有规则时退回套餐说明 */
 const packageRules = computed(() => {
     const p = currentPackage.value
     const text = packageRuleText.value || p?.description || p?.package?.description || ''
-    return text ? String(text) : ''
-})
-const packageDurationText = computed(() => {
-    const p = currentPackage.value
-    const text = p?.duration_desc || p?.package?.duration_desc || ''
     return text ? String(text) : ''
 })
 const packagePriceText = computed(() => {

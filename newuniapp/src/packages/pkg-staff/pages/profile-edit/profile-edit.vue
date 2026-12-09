@@ -87,15 +87,14 @@
             <!-- 服务信息 -->
             <base-card>
                 <section-header title="服务信息" flush />
-                <form-field
-                    label="服务分类"
-                    type="picker"
-                    :required="true"
-                    placeholder="请选择服务分类"
-                    :error="errors.category"
-                    :model-value="categoryName"
-                    @tap="openCategoryPopup"
-                />
+                <!-- 服务分类只读：分类由门店管理员维护，服务端已锁定不可变更 -->
+                <view class="readonly-row">
+                    <view class="readonly-row__line">
+                        <text class="readonly-row__label">服务分类</text>
+                        <text class="readonly-row__value">{{ categoryName || '未设置' }}</text>
+                    </view>
+                    <text class="readonly-row__hint">由门店管理员维护</text>
+                </view>
                 <form-field
                     label="从业年限（年）"
                     type="input"
@@ -204,48 +203,6 @@
                 </template>
             </bottom-bar>
 
-            <!-- 服务分类选择（单层：后台分类选择器 checkStrictly 允许绑父级，取一级分类即可）。
-                 刻意保留 tn-popup 不改 snap-sheet：本页三个弹层互斥打开，且手机号弹层含原生 input，
-                 可下拉关闭的抽屉会在键盘弹起时把弹层一起拖走；底抽屉形态只做浮层表面统一升级。 -->
-            <tn-popup
-                v-model="categoryPopup"
-                open-direction="bottom"
-                bg-color="transparent"
-                radius="0"
-                :safe-area-inset-bottom="true"
-            >
-                <view class="sheet">
-                    <view class="sheet__head">
-                        <text class="sheet__title">选择服务分类</text>
-                        <view
-                            class="sheet__close hit-88"
-                            aria-role="button"
-                            aria-label="关闭"
-                            @tap="closeCategoryPopup"
-                        >
-                            <tn-icon name="close" :size="28" />
-                        </view>
-                    </view>
-                    <scroll-view class="sheet__body" scroll-y>
-                        <view
-                            v-for="c in categories"
-                            :key="c.id"
-                            hover-class="is-pressed"
-                            class="opt hit-88"
-                            :class="{ 'opt--on': form.category_id === c.id }"
-                            @tap="pickCategory(c)"
-                        >
-                            <text class="opt__name">{{ c.name }}</text>
-                            <tn-icon v-if="form.category_id === c.id" name="check" :size="24" />
-                        </view>
-                        <view v-if="!categories.length" class="sheet__empty">
-                            <text class="sheet__empty-text">分类没加载出来</text>
-                            <text class="sheet__empty-retry" @tap="loadCategories">重试</text>
-                        </view>
-                    </scroll-view>
-                </view>
-            </tn-popup>
-
             <!-- 更换手机号：新号码 + 短信验证码，确定后随表单一起提交（不在弹层里单独提交）。
                  同样保留 tn-popup：原生 input 聚焦时键盘会顶起视口，抽屉跟手下拉会和输入焦点互斥。 -->
             <tn-popup
@@ -306,44 +263,6 @@
                 </view>
             </tn-popup>
 
-            <!-- 分类变更确认：联动套餐/附加项分类，提交前最后确认一次。
-                 居中确认卡不做成抽屉：确认/不可逆语义必须停在原地等用户明确回答，
-                 与底抽屉的「滑走即取消」互斥。弹层之间仍保持互斥打开。 -->
-            <tn-popup
-                v-model="categoryConfirm"
-                open-direction="center"
-                radius="24"
-                :safe-area-inset-bottom="true"
-            >
-                <view class="confirm">
-                    <text class="confirm__title">确认修改服务分类</text>
-                    <text class="confirm__text">
-                        修改服务分类将联动已发布套餐与附加项的分类，确认提交？
-                    </text>
-                    <view class="confirm__btns">
-                        <view class="confirm__btn">
-                            <base-button
-                                text="取消"
-                                variant="ghost"
-                                size="md"
-                                block
-                                @click="cancelCategoryChange"
-                            />
-                        </view>
-                        <view class="confirm__btn">
-                            <base-button
-                                text="确认提交"
-                                variant="ink"
-                                size="md"
-                                block
-                                :loading="submitting"
-                                @click="doSubmit"
-                            />
-                        </view>
-                    </view>
-                </view>
-            </tn-popup>
-
             <app-toast />
         </template>
     </page-shell>
@@ -358,7 +277,7 @@
  *    applied → 「资料已保存」；pending → 「已提交审核」（标签变更审核通过前前台仍显示旧标签）；
  * 2. 手机号变更不在弹层里单独提交：弹层只收集「新号码 + 验证码」，
  *    保存时随表单一起带 code 提交 —— 后端一次校验，避免「弹层里改了、表单没保存」的半截状态；
- * 3. 分类变更联动已发布套餐与附加项的分类，提交前必须弹确认；
+ * 3. 服务分类由门店管理员维护，小程序只读展示，提交时不传 category_id；
  *    弹层用的是 tn-popup（v-model 绑 modelValue，不要写成 v-model:show）。
  */
 import { computed, reactive, ref } from 'vue'
@@ -369,7 +288,7 @@ import {
     type StaffProfileUpdateParams
 } from '@/api/staff-center'
 import { sendSmsCode } from '@/api/auth'
-import { getCategoryTree, getServiceTags, type ServiceCategory } from '@/api/catalog'
+import { getServiceTags } from '@/api/catalog'
 import type { ServiceTagVO } from '@/api/types/catalog'
 import { uploadImage } from '@/api/app'
 import { chooseImages } from '@/composables/useChooseImage'
@@ -417,7 +336,6 @@ const form = reactive({
 const errors = reactive({
     name: '',
     mobile: '',
-    category: '',
     experience: '',
     list_intro: ''
 })
@@ -448,57 +366,13 @@ const submitting = ref(false)
 
 /* ---------------- 分类 ---------------- */
 
-const categories = ref<ServiceCategory[]>([])
-const categoryPopup = ref(false)
-const categoryConfirm = ref(false)
 const originalCategoryName = ref('')
 
 /**
- * 分类展示名：优先从已加载的分类树里按 id 找（保持与选择器一致），
- * 找不到（分类树加载失败/分类被下架）回退到 profile 返回的 category_name。
+ * 分类展示名：只读展示 profile 返回的 category_name。
+ * 分类由门店管理员维护，小程序不再提供切换入口。
  */
-const categoryName = computed(() => {
-    const hit = categories.value.find((c) => c.id === form.category_id)
-    if (hit) return hit.name
-    if (form.category_id === originalCategoryId.value && originalCategoryName.value) {
-        return originalCategoryName.value
-    }
-    return ''
-})
-
-async function loadCategories() {
-    try {
-        const tree = (await getCategoryTree()) || []
-        // 只取一级：后台编辑允许把人员绑在父级分类上（checkStrictly），
-        // 只允许选叶子会让绑父级的人选不回自己当前的分类
-        categories.value = (Array.isArray(tree) ? tree : []).map((c) => ({
-            id: Number(c.id),
-            name: String(c.name || '')
-        }))
-    } catch {
-        // 静默：弹层里有重试入口
-    }
-}
-
-function openCategoryPopup() {
-    // tn-popup 互斥：打开前先关掉其他弹层
-    mobilePopup.value = false
-    categoryConfirm.value = false
-    errors.category = ''
-    categoryPopup.value = true
-}
-
-function closeCategoryPopup() {
-    categoryPopup.value = false
-}
-
-function pickCategory(c: { id: number; name: string }) {
-    form.category_id = c.id
-    errors.category = ''
-    categoryPopup.value = false
-    // 标签按服务分类可选范围联动：换分类后重新拉取并剔除已选中的越界标签
-    void loadTags()
-}
+const categoryName = computed(() => originalCategoryName.value)
 
 /* ---------------- 标签 ---------------- */
 
@@ -509,7 +383,7 @@ async function loadTags() {
         const list =
             (await getServiceTags({ category_id: form.category_id || undefined })) || []
         tagOptions.value = Array.isArray(list) ? list : []
-        // 分类切换后已选标签可能不在当前可选范围内（全局标签 category_id=0 仍会返回）：
+        // 已选标签可能不在当前分类可选范围内（全局标签 category_id=0 仍会返回）：
         // 自动剔除，避免提交后端会拒绝的越界标签；标签库为空多半是接口失败，此时不清空用户选择
         if (tagOptions.value.length) {
             const allowed = new Set(tagOptions.value.map((t) => t.id))
@@ -553,8 +427,6 @@ let smsTimer: ReturnType<typeof setInterval> | null = null
 const mobilePending = ref(false)
 
 function openMobilePopup() {
-    categoryPopup.value = false
-    categoryConfirm.value = false
     mobilePopupErr.value = ''
     // 已收集过新号码时回显，便于改错重填；验证码不清空（重开弹层不代表放弃已收集的验证码）
     mobileDraft.value = mobilePending.value ? form.mobile : ''
@@ -630,7 +502,6 @@ function validate(): boolean {
     } else {
         errors.name = ''
     }
-    errors.category = form.category_id ? '' : '请选择服务分类'
     const years = form.experience_years.trim()
     errors.experience = years && !/^\d{1,3}$/.test(years) ? '从业年限请填数字' : ''
     errors.list_intro =
@@ -639,23 +510,12 @@ function validate(): boolean {
         ? '验证码已失效，请重新更换手机号'
         : ''
 
-    const first =
-        errors.name || errors.list_intro || errors.category || errors.experience || errors.mobile
+    const first = errors.name || errors.list_intro || errors.experience || errors.mobile
     if (first) {
         toast.warning(first)
         return false
     }
     return true
-}
-
-/** 分类是否发生了变更（联动套餐/附加项，必须确认） */
-const categoryChanged = computed(
-    () => originalCategoryId.value > 0 && form.category_id !== originalCategoryId.value
-)
-
-/** 取消分类变更确认：表单保留（用户可改回原分类再保存） */
-function cancelCategoryChange() {
-    categoryConfirm.value = false
 }
 
 function submit() {
@@ -666,13 +526,6 @@ function submit() {
         return
     }
     if (!validate()) return
-
-    // 分类变更：先弹确认（tn-popup），确认后才真正提交
-    if (categoryChanged.value) {
-        mobilePopup.value = false
-        categoryConfirm.value = true
-        return
-    }
     doSubmit()
 }
 
@@ -685,7 +538,6 @@ async function doSubmit() {
         const payload: StaffProfileUpdateParams = {
             name: form.name.trim(),
             avatar: form.avatar || undefined,
-            category_id: form.category_id,
             experience_years: Number.isFinite(years) ? years : undefined,
             list_intro: form.list_intro.trim(),
             profile: form.profile.trim(),
@@ -720,7 +572,6 @@ async function doSubmit() {
             toast.error(msg || '保存失败，请稍后重试')
         }
     } finally {
-        categoryConfirm.value = false
         submitting.value = false
     }
 }
@@ -757,8 +608,7 @@ async function load(forceGuard = false) {
         selectedTagIds.value = Array.isArray(res.tag_ids) ? res.tag_ids.map(Number) : []
         hasLoaded.value = true
 
-        // 分类树与标签库并行拉，失败不阻塞表单（各自有重试入口）
-        void loadCategories()
+        // 标签库按当前分类可选范围拉取，失败不阻塞表单（卡片内有重试入口）
         void loadTags().then(() => {
             if (!selectedTagIds.value.length) {
                 const names: string[] = Array.isArray(res.tag_names) ? res.tag_names : []
@@ -940,6 +790,36 @@ onLoad(() => void load())
     }
 }
 
+/* 只读字段行：分类由门店管理员维护，右侧纯文本无箭头 */
+.readonly-row {
+    &__line {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--sp-3);
+        min-height: 88rpx;
+    }
+
+    &__label {
+        font-size: var(--fs-md);
+        font-weight: var(--fw-medium);
+        color: var(--c-ink);
+    }
+
+    &__value {
+        font-size: var(--fs-md);
+        color: var(--c-ink-2);
+    }
+
+    &__hint {
+        display: block;
+        padding-bottom: var(--sp-1);
+        font-size: var(--fs-xs);
+        line-height: var(--lh-body);
+        color: var(--c-ink-3);
+    }
+}
+
 /* 字段级错误：红字贴字段下方 */
 .field-err {
     display: block;
@@ -1047,29 +927,6 @@ onLoad(() => void load())
         color: var(--c-ink-3);
     }
 
-    &__body {
-        max-height: 640rpx;
-        margin-top: var(--sp-3);
-    }
-
-    &__empty {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: var(--sp-2);
-        padding: var(--sp-5) 0;
-    }
-
-    &__empty-text {
-        font-size: var(--fs-xs);
-        color: var(--c-ink-3);
-    }
-
-    &__empty-retry {
-        font-size: var(--fs-xs);
-        color: var(--c-brand-text);
-    }
-
     &__input {
         width: 100%;
         height: 88rpx;
@@ -1089,34 +946,6 @@ onLoad(() => void load())
 
     &__foot {
         margin-top: var(--sp-4);
-    }
-}
-
-.opt {
-    color: var(--c-brand-text);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--sp-2);
-    min-height: 96rpx;
-    padding: var(--sp-2) var(--sp-3);
-    border-radius: var(--r-sm);
-    border: 1rpx solid var(--c-line);
-    margin-bottom: var(--sp-2);
-
-    &--on {
-        border-color: var(--c-brand-text);
-        background: var(--c-brand-bg);
-    }
-
-    &__name {
-        flex: 1;
-        min-width: 0;
-        font-size: var(--fs-md);
-        color: var(--c-ink);
-        overflow: hidden;
-        white-space: nowrap;
-        text-overflow: ellipsis;
     }
 }
 
@@ -1162,42 +991,6 @@ onLoad(() => void load())
 
     &__btn.is-off &__btn-text {
         color: var(--c-ink-3);
-    }
-}
-
-/* 分类变更确认弹层（居中确认卡：最高亮表面 + 浮起投影，不使用抽屉表面） */
-.confirm {
-    padding: var(--sp-5) var(--sp-5) calc(var(--sp-4) + var(--safe-bottom));
-    background: var(--c-surface-float);
-    border-radius: var(--r-lg);
-    box-shadow: var(--shadow-float);
-    display: flex;
-    flex-direction: column;
-    gap: var(--sp-3);
-
-    &__title {
-        font-size: var(--fs-lg);
-        font-weight: var(--fw-semibold);
-        color: var(--c-ink);
-        text-align: center;
-    }
-
-    &__text {
-        font-size: var(--fs-md);
-        line-height: var(--lh-loose);
-        color: var(--c-ink-2);
-        text-align: center;
-    }
-
-    &__btns {
-        display: flex;
-        gap: var(--sp-3);
-        margin-top: var(--sp-2);
-    }
-
-    &__btn {
-        flex: 1;
-        min-width: 0;
     }
 }
 </style>

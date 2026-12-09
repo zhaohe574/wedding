@@ -45,6 +45,7 @@ const PALETTE = {
     goldText: 'rgb(138, 100, 36)',
     goldSoft: 'rgb(217, 190, 130)',
     goldBorder: 'rgba(198, 161, 91, 0.45)',
+    teamBg: 'rgba(198, 161, 91, 0.18)',
     line: 'rgb(231, 224, 211)',
     success: 'rgb(72, 100, 75)',
     successBg: 'rgb(234, 240, 234)'
@@ -66,6 +67,29 @@ function drawRoundedRect(
     ctx.arcTo(x, y + h, x, y, radius)
     ctx.arcTo(x, y, x + w, y, radius)
     ctx.closePath()
+}
+
+/** 按 aspectFill 居中裁切绘制：非正方形头像不变形 */
+function drawImageAspectFill(
+    ctx: any,
+    img: any,
+    dx: number,
+    dy: number,
+    dw: number,
+    dh: number
+): void {
+    const iw = Number(img?.width || 0)
+    const ih = Number(img?.height || 0)
+    if (iw <= 0 || ih <= 0) {
+        ctx.drawImage(img, dx, dy, dw, dh)
+        return
+    }
+    const scale = Math.max(dw / iw, dh / ih)
+    const sw = dw / scale
+    const sh = dh / scale
+    const sx = (iw - sw) / 2
+    const sy = (ih - sh) / 2
+    ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh)
 }
 
 function drawWrappedText(
@@ -198,18 +222,23 @@ async function exportImage(): Promise<string> {
         throw new Error('画布初始化失败，请稍后重试')
     }
 
+    const qrUrl = String(data.qrcode_image_url || '').trim()
     const [avatarImg, qrImg] = await Promise.all([
         loadCanvasImage(node, data.staff.avatar),
-        loadCanvasImage(node, data.qrcode_image_url)
+        loadCanvasImage(node, qrUrl)
     ])
+    // 小程序码是名片唯一的转化入口：缺失 / 加载失败直接阻断，绝不保存无码废图
+    if (!qrUrl || !qrImg) {
+        throw new Error('小程序码加载失败，请稍后重试')
+    }
 
     // 1. 整体暗墨底
     ctx.fillStyle = PALETTE.inkDark
     ctx.fillRect(0, 0, CARD_W, CARD_H)
 
-    // 2. 顶部品牌抬头区
+    // 2. 顶部品牌抬头区（256 高，容纳姓名下的官方头衔与团队徽章）
     ctx.fillStyle = PALETTE.inkPanel
-    drawRoundedRect(ctx, 32, 32, CARD_W - 64, 240, 28)
+    drawRoundedRect(ctx, 32, 32, CARD_W - 64, 256, 28)
     ctx.fill()
     ctx.strokeStyle = PALETTE.goldBorder
     ctx.lineWidth = 2
@@ -224,7 +253,7 @@ async function exportImage(): Promise<string> {
     ctx.font = '400 20px sans-serif'
     ctx.fillText('专属电子名片 · 档期直约', 64, 114)
 
-    // 头像
+    // 头像：按 aspectFill 居中裁切，非正方形头像不拉伸变形
     const avatarX = 64
     const avatarY = 144
     const avatarSize = 96
@@ -232,36 +261,78 @@ async function exportImage(): Promise<string> {
     drawRoundedRect(ctx, avatarX, avatarY, avatarSize, avatarSize, 48)
     ctx.clip()
     if (avatarImg) {
-        ctx.drawImage(avatarImg, avatarX, avatarY, avatarSize, avatarSize)
+        drawImageAspectFill(ctx, avatarImg, avatarX, avatarY, avatarSize, avatarSize)
     } else {
         ctx.fillStyle = PALETTE.gold
         ctx.fillRect(avatarX, avatarY, avatarSize, avatarSize)
         ctx.fillStyle = PALETTE.inkDark
         ctx.font = '600 40px sans-serif'
-        ctx.fillText(data.staff.name.slice(0, 1) || '师', avatarX + 28, avatarY + 62)
+        ctx.textAlign = 'center'
+        ctx.fillText(data.staff.name.slice(0, 1) || '师', avatarX + avatarSize / 2, avatarY + 62)
+        ctx.textAlign = 'left'
     }
     ctx.restore()
 
-    // 姓名与身份
+    // 姓名
     ctx.fillStyle = PALETTE.white
     ctx.font = '600 38px sans-serif'
-    ctx.fillText(data.staff.name || '服务老师', 180, 186)
+    ctx.fillText(data.staff.name || '服务老师', 180, 182)
 
+    // 官方头衔（前 3 枚）+ 团队徽章：measureText 精确计算胶囊宽度，不越右边界
+    const badgeTop = 196
+    const badgeH = 30
+    const badgeRight = CARD_W - 64
+    let badgeCursor = 180
+    const adminBadges = Array.isArray(data.staff.admin_badges)
+        ? data.staff.admin_badges.slice(0, 3)
+        : []
+    const badgeItems: Array<{ label: string; team: boolean }> = [
+        ...adminBadges.map((b) => ({ label: String(b?.name || '').trim().slice(0, 8), team: false })),
+        ...(data.staff.team_badge?.label
+            ? [{ label: String(data.staff.team_badge.label).trim().slice(0, 8), team: true }]
+            : [])
+    ].filter((b) => Boolean(b.label))
+    let drawnBadges = 0
+    for (const item of badgeItems) {
+        ctx.font = '500 18px sans-serif'
+        const textW = Math.ceil(
+            Number(ctx.measureText(item.label)?.width || item.label.length * 18)
+        )
+        const pillW = Math.min(200, textW + 28)
+        if (badgeCursor + pillW > badgeRight) break
+        ctx.fillStyle = item.team ? PALETTE.teamBg : PALETTE.surfaceMuted
+        drawRoundedRect(ctx, badgeCursor, badgeTop, pillW, badgeH, badgeH / 2)
+        ctx.fill()
+        if (item.team) {
+            ctx.strokeStyle = PALETTE.goldBorder
+            ctx.lineWidth = 1
+            ctx.stroke()
+        }
+        ctx.fillStyle = item.team ? PALETTE.goldSoft : PALETTE.goldText
+        ctx.fillText(item.label, badgeCursor + 14, badgeTop + 20)
+        badgeCursor += pillW + 8
+        drawnBadges += 1
+    }
+
+    // 角色 / 资历（无徽章时紧凑承接在姓名下方，有徽章时置于徽章下方）
     const metaParts = [
         data.staff.category_name,
         data.staff.experience_years > 0 ? `${data.staff.experience_years}年经验` : ''
     ].filter(Boolean)
     ctx.fillStyle = PALETTE.goldSoft
     ctx.font = '500 24px sans-serif'
-    ctx.fillText(metaParts.join(' · ') || '认证服务老师', 180, 224)
+    ctx.fillText(metaParts.join(' · ') || '认证服务老师', 180, drawnBadges > 0 ? 254 : 224)
 
-    // 3. 中部暖象牙信息主卡
+    // 3. 中部暖象牙信息主卡（308 → 906）
+    const midCardTop = 308
+    const midCardH = 598
+    const midCardBottom = midCardTop + midCardH
     ctx.fillStyle = PALETTE.ivory
-    drawRoundedRect(ctx, 32, 296, CARD_W - 64, 610, 28)
+    drawRoundedRect(ctx, 32, midCardTop, CARD_W - 64, midCardH, 28)
     ctx.fill()
 
     // 核心指标行（参考价 / 评分 / 累计场次 / 14日可约）
-    const statsBoxY = 328
+    const statsBoxY = 340
     const stats = [
         {
             label: '参考报价',
@@ -302,25 +373,28 @@ async function exportImage(): Promise<string> {
         ctx.fillText(String(item.val), bx + 20, by + 66)
     })
 
-    // 个人标签
-    let nextY = 548
+    // 个人标签：先设好字体再 measureText，胶囊宽度不溢出
+    let nextY = 544
     const tags = Array.isArray(data.staff.tags) ? data.staff.tags.slice(0, 4) : []
     if (tags.length > 0) {
         let tagX = 56
+        ctx.font = '500 20px sans-serif'
         for (const tag of tags) {
             const label = String(tag || '').slice(0, 8)
             if (!label) continue
-            const tw = Math.min(180, Math.max(88, label.length * 22 + 32))
+            const textW = Math.ceil(
+                Number(ctx.measureText(label)?.width || label.length * 20)
+            )
+            const tw = Math.min(200, textW + 32)
             if (tagX + tw > CARD_W - 56) break
             ctx.fillStyle = PALETTE.surfaceMuted
             drawRoundedRect(ctx, tagX, nextY, tw, 40, 20)
             ctx.fill()
             ctx.fillStyle = PALETTE.goldText
-            ctx.font = '500 20px sans-serif'
             ctx.fillText(label, tagX + 16, nextY + 27)
             tagX += tw + 12
         }
-        nextY += 66
+        nextY += 62
     }
 
     // 个人简介
@@ -329,6 +403,14 @@ async function exportImage(): Promise<string> {
     ctx.fillText('服务理念与简介', 56, nextY + 10)
     nextY += 44
 
+    // 近期可约档期条纵坐标收敛在暖象牙卡片内（底部至少留 20px）
+    const availY = midCardBottom - 20 - 120
+    const introLineHeight = 34
+    // 简介行数按可用高度动态限制在 3~4 行，绝不压线溢出
+    const introMaxLines = Math.max(
+        3,
+        Math.min(4, Math.floor((availY - nextY - 8) / introLineHeight))
+    )
     ctx.fillStyle = PALETTE.inkSub
     ctx.font = '400 22px sans-serif'
     nextY = drawWrappedText(
@@ -337,12 +419,11 @@ async function exportImage(): Promise<string> {
         56,
         nextY,
         CARD_W - 112,
-        34,
-        4
+        introLineHeight,
+        introMaxLines
     )
 
     // 近 14 天可约概览条
-    const availY = Math.max(nextY + 24, 758)
     ctx.fillStyle = PALETTE.surface
     drawRoundedRect(ctx, 56, availY, CARD_W - 112, 120, 16)
     ctx.fill()
@@ -356,7 +437,9 @@ async function exportImage(): Promise<string> {
 
     ctx.fillStyle = PALETTE.success
     ctx.font = '500 20px sans-serif'
-    ctx.fillText(`可约 ${data.available_days_14d} / 14 天`, CARD_W - 216, availY + 34)
+    ctx.textAlign = 'right'
+    ctx.fillText(`可约 ${data.available_days_14d} / 14 天`, CARD_W - 76, availY + 34)
+    ctx.textAlign = 'left'
 
     const days = Array.isArray(data.upcoming_availability)
         ? data.upcoming_availability.slice(0, 7)
@@ -371,8 +454,11 @@ async function exportImage(): Promise<string> {
 
         ctx.fillStyle = d.available ? PALETTE.success : PALETTE.inkMuted
         ctx.font = '500 18px sans-serif'
-        ctx.fillText(String(d.md_label || ''), dx + 10, dy + 23)
-        ctx.fillText(d.available ? '可约' : '已满', dx + 14, dy + 44)
+        // 日期与状态按格子中心对齐，7 日格视觉居中
+        ctx.textAlign = 'center'
+        ctx.fillText(String(d.md_label || ''), dx + dayW / 2, dy + 23)
+        ctx.fillText(d.available ? '可约' : '已满', dx + dayW / 2, dy + 44)
+        ctx.textAlign = 'left'
     })
 
     // 4. 底部小程序码与引导区
@@ -389,26 +475,27 @@ async function exportImage(): Promise<string> {
     ctx.fillStyle = PALETTE.white
     drawRoundedRect(ctx, qrX, qrY, qrSize, qrSize, 16)
     ctx.fill()
-    if (qrImg) {
-        ctx.drawImage(qrImg, qrX + 8, qrY + 8, qrSize - 16, qrSize - 16)
-    } else {
-        ctx.fillStyle = PALETTE.inkMuted
-        ctx.font = '400 20px sans-serif'
-        ctx.fillText('微信扫码预约', qrX + 16, qrY + 82)
-    }
+    ctx.drawImage(qrImg, qrX + 8, qrY + 8, qrSize - 16, qrSize - 16)
 
     ctx.fillStyle = PALETTE.goldSoft
-    ctx.font = '600 28px sans-serif'
-    ctx.fillText('微信长按识别预约档期', 64, 1010)
+    ctx.font = '600 26px sans-serif'
+    ctx.fillText('微信长按识别进入个人主页', 64, 1010)
 
     ctx.fillStyle = PALETTE.whiteSoft
-    ctx.font = '400 22px sans-serif'
-    ctx.fillText('查看精选作品、服务套餐与实时可约日历', 64, 1054)
+    ctx.font = '400 20px sans-serif'
+    ctx.fillText('查看作品集、套餐报价与实时可约档期', 64, 1046)
 
-    if (data.staff.mobile_masked) {
+    const mobile = String(data.staff.mobile || data.staff.mobile_masked || '').trim()
+    if (mobile) {
+        const mobileText = `工作联系：${mobile}`
+        const mobileMaxW = qrX - 64 - 20
         ctx.fillStyle = PALETTE.goldSoft
-        ctx.font = '400 20px sans-serif'
-        ctx.fillText(`工作联系：${data.staff.mobile_masked}`, 64, 1098)
+        ctx.font = '600 24px sans-serif'
+        // 号码完整展示，同时保证不与右侧小程序码碰撞
+        if (Number(ctx.measureText(mobileText)?.width || 0) > mobileMaxW) {
+            ctx.font = '600 20px sans-serif'
+        }
+        ctx.fillText(mobileText, 64, 1094)
     }
 
     return await exportTempFile(node)

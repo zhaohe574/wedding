@@ -144,8 +144,8 @@
                 </view>
             </view>
 
-            <view v-if="firstLoading" :class="fromQuery ? 'qsk-wrap' : 'page-pad'">
-                <view v-if="fromQuery" class="qgrid">
+            <view v-if="firstLoading" class="qsk-wrap">
+                <view class="qgrid">
                     <view v-for="n in 4" :key="n" class="qcard qcard--sk">
                         <view class="qcard__media" />
                         <view class="qcard__info qcard__info--sk">
@@ -155,7 +155,6 @@
                         </view>
                     </view>
                 </view>
-                <base-skeleton v-else variant="card" :rows="4" />
             </view>
 
             <base-empty
@@ -191,7 +190,7 @@
                 @action="goQuery"
             />
 
-            <view v-else-if="fromQuery">
+            <view v-else>
                 <view class="qgrid">
                     <view
                         v-for="item in list"
@@ -235,6 +234,7 @@
                                     :style-key="topAdminBadgeOf(item).style_key"
                                     :icon-key="topAdminBadgeOf(item).icon_key"
                                     size="xs"
+                                    elevated
                                 />
                                 <staff-badge-pill
                                     v-if="item.team_badge?.label"
@@ -242,6 +242,7 @@
                                     :team-role="item.team_badge.role"
                                     :label="item.team_badge.label"
                                     size="xs"
+                                    elevated
                                 />
                             </view>
                             <!-- 收藏：和详情页同一接口，状态直接读列表下发的 is_favorite -->
@@ -278,147 +279,16 @@
 
                             <view class="qcard__meta">
                                 <text class="qcard__role">{{ roleText(item) }}</text>
-                            <view v-if="hasPrice(item)" class="qcard__price">
-                                <text class="qcard__price-num t-num">{{ priceText(item) }}</text>
-                                <text class="qcard__price-unit">起</text>
-                            </view>
+                                <view v-if="hasPrice(item)" class="qcard__price">
+                                    <text class="qcard__price-num t-num">{{ priceText(item) }}</text>
+                                    <text class="qcard__price-unit">起</text>
+                                </view>
                             </view>
 
                             <text class="qcard__intro">{{ introText(item) }}</text>
                         </view>
                     </view>
                 </view>
-                <load-more :status="loadMoreStatus" @retry="fetchPage(false)" />
-            </view>
-
-            <view v-else class="page-pad cards">
-                <view
-                    hover-class="is-pressed"
-                    v-for="item in list"
-                    :key="item.id"
-                    class="card"
-                    :class="{ 'card--featured': item.is_recommend || item.is_top }"
-                    @tap="goDetail(item)"
-                >
-                    <view class="card__top">
-                        <view class="card__avatar">
-                            <image
-                                v-if="imageUrl(item.avatar)"
-                                class="card__avatar-img"
-                                :src="imageUrl(item.avatar)"
-                                mode="aspectFill"
-                            />
-                            <text v-else class="card__avatar-letter">{{
-                                initialOf(item.name)
-                            }}</text>
-                        </view>
-
-                        <view class="card__info">
-                            <view class="card__head">
-                                <text class="card__name ellipsis">{{ item.name }}</text>
-                                <view v-if="item.is_recommend" class="card__badge">
-                                    <text class="card__badge-text">推荐</text>
-                                </view>
-                                <view v-if="item.is_top" class="card__top-badge">
-                                    <text class="card__top-badge-text">置顶</text>
-                                </view>
-                                <!-- 档期角标：形状(dot)+颜色(tone)+文字三重编码；满档的人不会出现在列表里 -->
-                                <status-tag
-                                    v-if="scheduleBadge(item)"
-                                    class="card__avail"
-                                    :tone="scheduleBadge(item)!.tone"
-                                    :label="scheduleBadge(item)!.label"
-                                    :dot="true"
-                                />
-                            </view>
-
-                            <!-- 通栏卡信息更宽：最多 2 枚官方头衔 + 团队胶囊，同一行换行不挤压 -->
-                            <view
-                                v-if="cardAdminBadgesOf(item).length || item.team_badge?.label"
-                                class="card__honors"
-                            >
-                                <staff-badge-pill
-                                    v-for="b in cardAdminBadgesOf(item)"
-                                    :key="b.id"
-                                    :label="b.name"
-                                    :style-key="b.style_key"
-                                    :icon-key="b.icon_key"
-                                    size="xs"
-                                />
-                                <staff-badge-pill
-                                    v-if="item.team_badge?.label"
-                                    kind="team"
-                                    :team-role="item.team_badge.role"
-                                    :label="item.team_badge.label"
-                                    size="xs"
-                                />
-                            </view>
-
-                            <view class="card__meta">
-                                <text v-if="item.rating" class="card__rating t-num"
-                                    >★ {{ ratingText(item.rating) }}</text
-                                >
-                                <text v-if="item.rating && item.order_count" class="card__sep"
-                                    >·</text
-                                >
-                                <text v-if="item.order_count" class="card__muted t-num"
-                                    >{{ item.order_count }} 单</text
-                                >
-                                <text
-                                    v-if="item.order_count && item.experience_years"
-                                    class="card__sep"
-                                    >·</text
-                                >
-                                <text v-if="item.experience_years" class="card__muted t-num"
-                                    >{{ item.experience_years }} 年</text
-                                >
-                            </view>
-
-                            <!-- 有标签优先展示标签（可扫读）；简介独立成通栏，不再挤在头像右侧 -->
-                            <view v-if="tagsOf(item).length" class="card__tags">
-                                <text v-for="t in tagsOf(item)" :key="t" class="card__tag">{{
-                                    t
-                                }}</text>
-                            </view>
-                        </view>
-                    </view>
-
-                    <!-- 通栏简介：列表页简介优先，未填且无标签时才回退详细简介 -->
-                    <view v-if="cardIntroText(item)" class="card__intro-wrap">
-                        <text class="card__intro">{{ cardIntroText(item) }}</text>
-                    </view>
-
-                    <view class="card__foot">
-                        <view class="card__price">
-                            <template v-if="hasPrice(item)">
-                                <price size="md" :content="item.price" />
-                                <text class="card__price-unit">起 / 场</text>
-                            </template>
-                            <text v-else class="card__muted">价格待定</text>
-                        </view>
-
-                        <view class="card__acts">
-                            <view
-                                class="card__fav hit-88"
-                                :aria-label="item.is_favorite ? '取消收藏' : '收藏'"
-                                aria-role="button"
-                                @tap.stop="toggleFav(item)"
-                            >
-                                <tn-icon
-                                    :name="item.is_favorite ? 'like-fill' : 'like'"
-                                    :size="34"
-                                    class="ic-fav"
-                                    :class="{ 'is-on': item.is_favorite }"
-                                />
-                            </view>
-                            <view class="card__link">
-                                <text class="card__link-text">查看档期</text>
-                                <tn-icon name="right" :size="20" class="ic-ink-3" />
-                            </view>
-                        </view>
-                    </view>
-                </view>
-
                 <load-more :status="loadMoreStatus" @retry="fetchPage(false)" />
             </view>
         </view>
@@ -602,21 +472,6 @@ const loadMoreStatus = computed<'idle' | 'loading' | 'nomore' | 'error'>(() => {
     return 'idle'
 })
 
-/**
- * 档期角标：只有两态。
- *
- * `date` 已由服务端过滤（StaffLists.php:453 的 `!Schedule::isAvailable()` 直接 continue），
- * 所以列表里的每个人都是 available=true，「当日已满」不可能出现在这里 —— 写那个分支就是死代码。
- * `remaining` 是「剩余可接单数」，默认上限 1，所以只在剩 1 档时提示才有决策价值。
- */
-function scheduleBadge(item: any): { tone: 'success' | 'warning'; label: string } | null {
-    if (!date.value) return null
-    const remaining = Number(item?.schedule?.remaining)
-    if (!Number.isFinite(remaining) || remaining <= 0) return null
-    if (remaining === 1) return { tone: 'warning', label: '仅剩 1 档' }
-    return null
-}
-
 function imageUrl(url?: string) {
     if (!url) return ''
     if (/^https?:/.test(url)) return url
@@ -628,11 +483,6 @@ function imageUrl(url?: string) {
 function initialOf(name?: string) {
     const s = (name || '').trim()
     return s ? [...s][0] : '老'
-}
-
-function ratingText(v: any) {
-    const n = Number(v) || 0
-    return n > 0 ? n.toFixed(1) : ''
 }
 
 /** 标签最多 3 个：卡片是扫读场景，多了会挤掉名字与价格 */
@@ -680,11 +530,6 @@ function topAdminBadgeOf(item: any) {
         : null
 }
 
-/** 通栏卡最多 2 枚头衔：给团队胶囊留出同行空间 */
-function cardAdminBadgesOf(item: any) {
-    return Array.isArray(item?.admin_badges) ? item.admin_badges.slice(0, 2) : []
-}
-
 function roleText(item: any) {
     const name = categoryNameOf(item) || '服务人员'
     const years = Number(item?.experience_years)
@@ -699,18 +544,6 @@ function introText(item: any) {
     if (profile) return profile
     const tags = tagsOf(item)
     return tags.length ? `擅长${tags.join('、')}` : ''
-}
-
-/**
- * 单列人员卡的通栏简介。
- * list_intro 是列表专用短文案，只要填了就展示（无论是否有标签）；
- * 未填且该人员已有标签时返回空串——标签已能扫读，不把 500 字详细简介堆到卡上。
- */
-function cardIntroText(item: any) {
-    const listIntro = String(item?.list_intro || '').trim()
-    if (listIntro) return listIntro
-    if (tagsOf(item).length) return ''
-    return String(item?.profile || '').trim()
 }
 
 function formatAmount(n: number) {
@@ -1140,6 +973,7 @@ onShareTimeline(() => buildTimelineShare(staffListShareOptions()))
     &__chip {
         display: flex;
         align-items: center;
+        flex-shrink: 0;
         gap: 4rpx;
         max-width: 260rpx;
         /* P0 §2-2：对齐 chip 视觉规格（高 56rpx / --r-pill / --c-control-border 边 / 选中 --c-ink 底）。
@@ -1168,6 +1002,7 @@ onShareTimeline(() => buildTimelineShare(staffListShareOptions()))
         font-size: var(--fs-xs);
         color: var(--c-ink-2);
         max-width: 200rpx;
+        white-space: nowrap;
     }
 
     &__chip.is-active &__text {
@@ -1235,236 +1070,10 @@ onShareTimeline(() => buildTimelineShare(staffListShareOptions()))
     }
 }
 
-.cards {
-    display: flex;
-    flex-direction: column;
-    gap: var(--sp-3);
-    padding-top: var(--sp-3);
-}
-
-.card {
-    background: var(--c-surface);
-    border: 1rpx solid var(--c-card-border);
-    border-radius: var(--r-md);
-    box-shadow: var(--shadow-card);
-    padding: 26rpx;
-    transition: box-shadow var(--dur-base) var(--ease-out);
-
-    /* 推荐位比普通卡高一层：同宽同心圆角，只提升投影，不换底色 */
-    &--featured {
-        box-shadow: var(--shadow-card-hover);
-    }
-
-    &__top {
-        display: flex;
-        gap: 22rpx;
-    }
-
-    &__avatar {
-        width: 104rpx;
-        height: 104rpx;
-        border-radius: var(--r-25);
-        background: var(--c-brand-bg);
-        border: 1rpx solid var(--c-line-strong);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        overflow: hidden;
-        flex-shrink: 0;
-    }
-
-    &__avatar-img {
-        width: 100%;
-        height: 100%;
-    }
-
-    &__avatar-letter {
-        font-family: var(--font-serif);
-        font-size: var(--fs-40);
-        color: var(--c-brand-text);
-    }
-
-    &__info {
-        flex: 1;
-        min-width: 0;
-        display: flex;
-        flex-direction: column;
-        gap: 10rpx;
-        padding-top: 2rpx;
-    }
-
-    &__head {
-        display: flex;
-        align-items: center;
-        gap: 12rpx;
-        min-width: 0;
-    }
-
-    /* 档期状态标签：由 status-tag 自带样式，这里只负责靠右 */
-    &__avail {
-        margin-left: auto;
-        flex-shrink: 0;
-    }
-
-    /* 通栏卡荣誉行：头衔与团队胶囊同行换行，不把姓名/评分行挤掉 */
-    &__honors {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: var(--sp-1);
-        margin-top: 10rpx;
-    }
-
-    &__name {
-        font-size: var(--fs-31);
-        font-weight: var(--fw-semibold);
-        color: var(--c-ink);
-        max-width: 55%;
-    }
-
-    &__badge {
-        padding: 2rpx 10rpx;
-        border-radius: var(--r-xs);
-        background: var(--c-brand);
-        flex-shrink: 0;
-    }
-
-    &__badge-text {
-        font-size: var(--fs-18);
-        color: var(--c-ink);
-    }
-
-    /* 置顶角标：深墨底 + 香槟金字，与推荐（金底墨字）一眼区分 */
-    &__top-badge {
-        padding: 2rpx 10rpx;
-        border-radius: var(--r-xs);
-        background: var(--c-ink);
-        flex-shrink: 0;
-    }
-
-    &__top-badge-text {
-        font-size: var(--fs-18);
-        color: var(--c-brand);
-    }
-
-    &__meta {
-        display: flex;
-        align-items: center;
-        gap: 6rpx;
-    }
-
-    &__rating {
-        font-size: var(--fs-21);
-        color: var(--c-warning);
-    }
-
-    &__sep {
-        font-size: var(--fs-21);
-        color: var(--c-line-strong);
-    }
-
-    &__muted {
-        font-size: var(--fs-21);
-        color: var(--c-ink-3);
-    }
-
-    &__tags {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8rpx;
-    }
-
-    &__tag {
-        font-size: var(--fs-20);
-        color: var(--c-ink-2);
-        background: var(--c-neutral-bg);
-        border-radius: var(--r-xs);
-        padding: 6rpx 12rpx;
-        line-height: 1.2;
-    }
-
-    /* 通栏简介：独占卡片全宽，36 字列表简介 1~2 行完整展示
-       圆角取同心档：卡片 --r-md 32rpx − 内边距 26rpx ≈ 6rpx，落到 --r-xs */
-    &__intro-wrap {
-        margin-top: var(--sp-2);
-        padding: 14rpx 18rpx;
-        border-radius: var(--r-xs);
-        background: var(--c-surface-2);
-    }
-
-    &__intro {
-        display: -webkit-box;
-        overflow: hidden;
-        -webkit-line-clamp: 3;
-        -webkit-box-orient: vertical;
-        font-size: var(--fs-md);
-        line-height: var(--lh-body);
-        color: var(--c-ink-2);
-        white-space: normal;
-        word-break: break-word;
-    }
-
-    &__foot {
-        margin-top: 22rpx;
-        padding-top: 20rpx;
-        border-top: 1rpx solid var(--c-line);
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-    }
-
-    &__price {
-        display: flex;
-        align-items: baseline;
-        gap: 6rpx;
-    }
-
-    &__price-unit {
-        font-size: var(--fs-18);
-        color: var(--c-ink-3);
-    }
-
-    &__acts {
-        display: flex;
-        align-items: center;
-        gap: 12rpx;
-    }
-
-    &__fav {
-        width: 64rpx;
-        height: 64rpx;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        flex-shrink: 0;
-    }
-
-    &__link {
-        display: flex;
-        align-items: center;
-        gap: 2rpx;
-    }
-
-    &__link-text {
-        font-size: var(--fs-21);
-        color: var(--c-ink-2);
-    }
-}
-
 /* tn-icon 颜色工具类（本地 scoped 版）：tn-icon 的 color prop 不认 var()，
    颜色必须靠 CSS 落在图标根节点上再由内部 <text> 继承。 */
 .ic-ink-3 {
     color: var(--c-ink-3);
-}
-
-/* 动态图标颜色：状态由父级/自身的 is-on 表达，颜色留在 CSS（tn-icon 的 color prop 不认 var()） */
-.ic-fav {
-    color: var(--c-ink-3);
-
-    /* 已收藏必须有明确状态：原实现只挂了 is-on 类却没写样式，图标永远是灰的 */
-    &.is-on {
-        color: var(--c-danger);
-    }
 }
 /* 只读上下文条：日期/地区 + 计数/排序，吸顶。
    z-index 必须 < nav-bar 的 99（体验规范 §2.5） */

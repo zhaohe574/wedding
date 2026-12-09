@@ -28,7 +28,7 @@
                 <text v-if="descText" class="optcard__desc ellipsis-2">{{ descText }}</text>
                 <view class="optcard__price">
                     <price
-                        size="sm"
+                        size="md"
                         :content="addonPrice(addon)"
                         prefix="+¥"
                         :trim-zeros="true"
@@ -180,7 +180,7 @@ const isRecommended = computed(() => addonRecommend(props.addon))
     &__price {
         display: flex;
         align-items: baseline;
-        gap: 10rpx;
+        gap: 12rpx;
         margin-top: 14rpx;
     }
 }

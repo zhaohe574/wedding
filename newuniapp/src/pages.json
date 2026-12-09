@@ -692,6 +692,19 @@
                     "meta": { "auth": true }
                 },
                 {
+                    "path": "pages/order-create/order-create",
+                    "style": {
+                        // #ifndef H5
+                        "navigationStyle": "custom",
+                        // #endif
+                        // #ifdef H5
+                        "navigationBarTitleText": "线下录单",
+                        // #endif
+                        "enablePullDownRefresh": false
+                    },
+                    "meta": { "auth": true }
+                },
+                {
                     "path": "pages/schedule/schedule",
                     "style": {
                         // #ifndef H5

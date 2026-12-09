@@ -1,5 +1,11 @@
 <template>
-    <tn-popup v-model="visible" open-direction="bottom" :radius="48" :safe-area-inset-bottom="true">
+    <tn-popup
+        v-model="visible"
+        open-direction="bottom"
+        bg-color="transparent"
+        :radius="0"
+        :safe-area-inset-bottom="false"
+    >
         <view class="djs">
             <view class="djs__head">
                 <view class="djs__seg">
@@ -152,9 +158,9 @@ const emit = defineEmits<{
 
 const WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
 const PICKER_INDICATOR_STYLE =
-    'height: 84rpx; border-top: 1rpx solid var(--c-line); border-bottom: 1rpx solid var(--c-line);'
+    'height: 84rpx; border-top: 1rpx solid var(--c-line-strong); border-bottom: 1rpx solid var(--c-line-strong);'
 const PICKER_MASK_STYLE =
-    'background-image: linear-gradient(180deg, rgba(var(--c-surface-rgb), 0.92), rgba(var(--c-surface-rgb), 0.35)), linear-gradient(0deg, rgba(var(--c-surface-rgb), 0.92), rgba(var(--c-surface-rgb), 0.35));'
+    'background-image: linear-gradient(180deg, rgba(var(--c-surface-float-rgb), 0.96), rgba(var(--c-surface-float-rgb), 0.42)), linear-gradient(0deg, rgba(var(--c-surface-float-rgb), 0.96), rgba(var(--c-surface-float-rgb), 0.42));'
 const DAY_NAMES = [
     '初一',
     '初二',
@@ -382,7 +388,10 @@ function onConfirm() {
 
 <style lang="scss" scoped>
 .djs {
-    padding: 0 var(--sp-4) var(--sp-4);
+    background: var(--c-surface-float);
+    border-radius: var(--r-48) var(--r-48) 0 0;
+    box-shadow: var(--shadow-sheet);
+    padding: var(--sp-2) var(--sp-4) calc(var(--sp-4) + var(--safe-bottom));
 
     &__head {
         display: flex;
@@ -396,19 +405,23 @@ function onConfirm() {
         align-items: center;
         padding: 6rpx;
         border-radius: var(--r-pill);
-        background: var(--c-surface-2);
+        border: 1rpx solid var(--c-line);
+        background: var(--c-bg);
     }
 
     &__seg-item {
         height: 56rpx;
         padding: 0 var(--sp-3);
         border-radius: var(--r-pill);
+        border: 1rpx solid transparent;
+        box-sizing: border-box;
         display: flex;
         align-items: center;
         justify-content: center;
 
         &.is-on {
-            background: var(--c-surface);
+            background: var(--c-active-bg);
+            border-color: var(--c-active-border);
         }
     }
 
@@ -419,7 +432,7 @@ function onConfirm() {
     }
 
     &__seg-item.is-on &__seg-text {
-        color: var(--c-ink);
+        color: var(--c-active-fg);
         font-weight: var(--fw-semibold);
     }
 
@@ -430,11 +443,12 @@ function onConfirm() {
         align-items: center;
         justify-content: center;
         border-radius: var(--r-pill);
-        color: var(--c-ink-2);
+        color: var(--c-ink-3);
     }
 
     &__pv {
         height: 420rpx;
+        background: var(--c-surface-float);
     }
 
     &__pv-item {
@@ -458,7 +472,7 @@ function onConfirm() {
     &__preview-text {
         font-size: var(--fs-23);
         line-height: var(--lh-body);
-        color: var(--c-ink-3);
+        color: var(--c-ink-2);
         text-align: center;
 
         &.is-warn {

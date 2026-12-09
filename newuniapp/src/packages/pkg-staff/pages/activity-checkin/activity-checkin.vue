@@ -1,12 +1,41 @@
 <template>
     <page-shell title="活动核销" bg="page" :show-back="true">
-        <staff-guard
-            v-if="!guardAllowed"
-            :phase="guardPhase"
-            :reason="guardReason"
-            :error="guardError"
-            @retry="onGuardRetry"
-            @action="onGuardAction"
+        <view v-if="accessState === 'checking'" class="checkin-page">
+            <base-skeleton :rows="4" variant="card" />
+        </view>
+
+        <!-- 未登录：先登录再校验管理员授权 -->
+        <base-empty
+            v-else-if="accessState === 'unauth'"
+            status="empty"
+            empty-icon="empty-permission"
+            empty-text="请先登录后再使用活动核销"
+            desc="登录后自动校验管理员授权"
+            action-text="去登录"
+            show-action
+            fixed
+            @action="goLogin"
+        />
+
+        <!-- 已登录但无核销授权：不渲染任何核销操作 -->
+        <base-empty
+            v-else-if="accessState === 'denied'"
+            status="error"
+            error-kind="permission"
+            error-text="该功能仅对授权管理员开放，如需开通请联系门店管理员"
+            action-text="返回"
+            fixed
+            @action="goBack"
+        />
+
+        <!-- 权限校验接口异常：给重试，不误判为无权限 -->
+        <base-empty
+            v-else-if="accessState === 'error'"
+            status="error"
+            error-kind="network"
+            desc="管理员权限校验失败，请稍后重试"
+            fixed
+            @retry="verifyAccess"
         />
 
         <view v-else class="checkin-page">
@@ -148,8 +177,9 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import StaffGuard from '../../components/staff-guard/staff-guard.vue'
-import { useStaffGuard } from '@/composables/useStaffGuard'
+import { getMe, getUserCenter } from '@/api/user'
+import type { MeRolesAccess } from '@/api/types'
+import { useUserStore } from '@/stores/user'
 import {
     confirmStaffActivityCheckin,
     previewStaffActivityCheckin
@@ -170,8 +200,50 @@ interface CheckinLogItem {
     time_text: string
 }
 
-const { guardPhase, guardReason, guardError, guardAllowed, verify, onGuardRetry, onGuardAction } =
-    useStaffGuard()
+/**
+ * 活动核销已从服务人员工作台收归管理员：
+ * 准入只认 v2/me.roles.activity_checkin_access === 1，
+ * 与服务人员身份解耦（纯管理员无 is_staff 也能进入）。
+ */
+type AccessState = 'checking' | 'allowed' | 'unauth' | 'denied' | 'error'
+
+const userStore = useUserStore()
+const accessState = ref<AccessState>('checking')
+
+async function verifyAccess(): Promise<void> {
+    if (!userStore.isLogin) {
+        accessState.value = 'unauth'
+        return
+    }
+    accessState.value = 'checking'
+    try {
+        let access = 0
+        try {
+            const res = await getMe()
+            access = Number(
+                (res as { roles?: MeRolesAccess } | null)?.roles?.activity_checkin_access ?? 0
+            )
+        } catch {
+            const center = await getUserCenter()
+            access = Number(center?.activity_checkin_access ?? 0)
+        }
+        accessState.value = access === 1 ? 'allowed' : 'denied'
+    } catch {
+        accessState.value = 'error'
+    }
+}
+
+function goLogin(): void {
+    uni.navigateTo({ url: '/pages/login/login' })
+}
+
+function goBack(): void {
+    if (getCurrentPages().length > 1) {
+        uni.navigateBack()
+        return
+    }
+    uni.switchTab({ url: '/pages/index/index' })
+}
 
 const codeInput = ref('')
 const querying = ref(false)
@@ -297,7 +369,7 @@ async function onConfirmCheckin() {
 }
 
 onLoad(() => {
-    verify()
+    void verifyAccess()
 })
 </script>
 

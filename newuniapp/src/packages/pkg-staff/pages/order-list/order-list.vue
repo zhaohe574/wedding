@@ -18,6 +18,15 @@
         />
 
         <view v-else class="page-wrap staff-orders">
+            <view class="scope page-pad">
+                <chip-group
+                    :items="BIZ_SCOPES.map((s) => ({ label: s.label, value: s.value }))"
+                    :model-value="bizScope"
+                    scroll
+                    @change="switchBizScope"
+                />
+            </view>
+
             <!-- 裁决 3a：这是全站第 5 份手写 chip 实现，收编到 chip-group（组件注释原话
                  「全站唯一实现 … 不要在第 3 处自己写 chip」）。
                  顺带修掉三处口径漂移：字号 --fs-md→--fs-xs、边框 --c-line-strong(1.59:1)→
@@ -69,16 +78,42 @@
                     >
                         <view class="head">
                             <text class="head__sn t-num">{{ item.order_sn }}</text>
-                            <status-tag
-                                :label="statusLabel(item)"
-                                :tone="statusTone(item)"
-                                size="sm"
-                            />
+                            <view class="head__tags">
+                                <status-tag
+                                    v-if="isCommercial(item)"
+                                    label="商单"
+                                    tone="primary"
+                                    size="sm"
+                                    :dot="false"
+                                />
+                                <status-tag
+                                    v-else-if="isTempCustomer(item)"
+                                    label="临时客户"
+                                    tone="neutral"
+                                    size="sm"
+                                    :dot="false"
+                                />
+                                <status-tag
+                                    v-if="isVoucherPending(item)"
+                                    label="待审核"
+                                    tone="warning"
+                                    size="sm"
+                                    :dot="false"
+                                />
+                                <status-tag
+                                    :label="statusLabel(item)"
+                                    :tone="statusTone(item)"
+                                    size="sm"
+                                />
+                            </view>
                         </view>
                         <view class="body">
                             <view class="body__main">
                                 <text class="body__title ellipsis">{{
-                                    item.package_name || item.item_type_desc || '服务订单'
+                                    item.package_name ||
+                                    item.items?.[0]?.package_name ||
+                                    item.item_type_desc ||
+                                    (isCommercial(item) ? '商单' : '服务订单')
                                 }}</text>
                                 <text v-if="item.service_date" class="body__meta t-num"
                                     >服务日期 {{ item.service_date }}</text
@@ -147,12 +182,20 @@ const {
 const TABS = [
     { key: 'all', label: '全部', status: undefined as number | undefined },
     { key: 'confirm', label: '待确认', status: 0 },
+    { key: 'unpaid', label: '待付款', status: 1 },
     { key: 'pending', label: '待服务', status: 2 },
     { key: 'serving', label: '服务中', status: 3 },
     { key: 'done', label: '已完成', status: 4 }
 ]
 
+const BIZ_SCOPES: Array<{ label: string; value: 'all' | 'normal' | 'commercial' }> = [
+    { label: '全部', value: 'all' },
+    { label: '正常订单', value: 'normal' },
+    { label: '商单', value: 'commercial' }
+]
+
 const active = ref('all')
+const bizScope = ref<'all' | 'normal' | 'commercial'>('all')
 const list = ref<any[]>([])
 const page = ref(1)
 const pageSize = 10
@@ -204,6 +247,22 @@ function statusTone(item: any) {
     return resolveTone(ORDER_STATUS_TONE as any, Number(item.order_status ?? item.status))
 }
 
+function isCommercial(item: any): boolean {
+    return Boolean(item?.is_commercial) || Number(item?.order_type) === 4
+}
+
+function isTempCustomer(item: any): boolean {
+    return (
+        !isCommercial(item) &&
+        (Boolean(item?.is_temp_customer) ||
+            (item?.user_id !== undefined && Number(item.user_id) === 0))
+    )
+}
+
+function isVoucherPending(item: any): boolean {
+    return Boolean(item?.receipt_pending || item?.is_offline_voucher_pending)
+}
+
 function maskMobile(m?: string) {
     if (!m) return ''
     return String(m).replace(/^(\d{3})\d{4}(\d{4})$/, '$1****$2')
@@ -223,7 +282,8 @@ async function fetchPage(reset = false) {
         const res = await getStaffOrderList({
             page: page.value,
             page_size: pageSize,
-            status: activeStatus()
+            status: activeStatus(),
+            biz_scope: bizScope.value
         })
         const paged = normalizePage<any>(res, page.value, pageSize)
         list.value = reset ? paged.list : [...list.value, ...paged.list]
@@ -248,6 +308,14 @@ function reload() {
 function switchTab(key: string) {
     if (!guardAllowed.value || key === active.value) return
     active.value = key
+    list.value = []
+    reload()
+}
+
+function switchBizScope(key: string) {
+    const scope = key as 'all' | 'normal' | 'commercial'
+    if (!guardAllowed.value || scope === bizScope.value) return
+    bizScope.value = scope
     list.value = []
     reload()
 }
@@ -296,6 +364,10 @@ onLoad((options: any) => {
         const target = TABS.find((tab) => tab.status === status)
         if (target) active.value = target.key
     }
+    const rawScope = options?.biz_scope
+    if (rawScope === 'normal' || rawScope === 'commercial') {
+        bizScope.value = rawScope
+    }
     void init()
 })
 onShow(() => {
@@ -331,6 +403,11 @@ function onReachBottomLoad() {
     padding-bottom: var(--sp-2);
 }
 
+.scope {
+    padding-top: var(--sp-3);
+    padding-bottom: var(--sp-1);
+}
+
 .list {
     display: flex;
     flex-direction: column;
@@ -359,6 +436,14 @@ function onReachBottomLoad() {
         line-height: var(--lh-body);
         color: var(--c-ink-3);
         overflow-wrap: anywhere;
+    }
+
+    &__tags {
+        display: flex;
+        flex-direction: row;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: 8rpx;
     }
 }
 

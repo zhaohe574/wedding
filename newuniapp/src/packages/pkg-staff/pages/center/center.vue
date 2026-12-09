@@ -226,11 +226,27 @@
                     >
                         <view class="order__top">
                             <text class="order__title ellipsis-2">{{ order.title }}</text>
-                            <status-tag
-                                :label="order.statusLabel"
-                                :tone="order.statusTone"
-                                size="sm"
-                            />
+                            <view class="order__tags">
+                                <status-tag
+                                    v-if="order.isCommercial"
+                                    label="商单"
+                                    tone="primary"
+                                    size="sm"
+                                    :dot="false"
+                                />
+                                <status-tag
+                                    v-else-if="order.isTempCustomer"
+                                    label="临时客户"
+                                    tone="neutral"
+                                    size="sm"
+                                    :dot="false"
+                                />
+                                <status-tag
+                                    :label="order.statusLabel"
+                                    :tone="order.statusTone"
+                                    size="sm"
+                                />
+                            </view>
                         </view>
                         <view class="order__meta">
                             <view class="order__date">
@@ -423,6 +439,13 @@ const primaryTask = computed(() => {
 
 const quickActions = computed(() => [
     {
+        key: 'order-create',
+        label: '录入订单',
+        icon: 'add-circle',
+        badge: '',
+        path: '/packages/pkg-staff/pages/order-create/order-create'
+    },
+    {
         key: 'service-day',
         label: '作战面板',
         icon: 'fire',
@@ -442,13 +465,6 @@ const quickActions = computed(() => [
         icon: 'calendar',
         badge: formatBadge(todo.upcoming_7d_schedule_count),
         path: '/packages/pkg-staff/pages/schedule/schedule'
-    },
-    {
-        key: 'activity-checkin',
-        label: '活动核销',
-        icon: 'scan',
-        badge: '',
-        path: '/packages/pkg-staff/pages/activity-checkin/activity-checkin'
     },
     {
         key: 'card-poster',
@@ -626,6 +642,8 @@ function amountText(order: any) {
 const orderCards = computed(() =>
     recentOrders.value.slice(0, 3).map((order) => {
         const date = serviceDate(order)
+        const isCommercial =
+            Boolean(order?.is_commercial) || Number(order?.order_type) === 4
         return {
             id: Number(order.id || order.order_id),
             title: packageName(order),
@@ -635,7 +653,9 @@ const orderCards = computed(() =>
             statusLabel: orderLabel(order),
             statusTone: orderTone(order),
             pendingConfirmCount: toNumber(order.pending_confirm_count),
-            amountText: amountText(order)
+            amountText: amountText(order),
+            isCommercial,
+            isTempCustomer: !isCommercial && Boolean(order?.is_temp_customer)
         }
     })
 )
@@ -1248,6 +1268,14 @@ function onRefresh(done: () => void) {
         display: flex;
         align-items: flex-start;
         gap: var(--sp-3);
+    }
+
+    &__tags {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: 8rpx;
+        flex-shrink: 0;
     }
 
     &__title {

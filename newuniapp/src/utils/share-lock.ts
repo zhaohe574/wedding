@@ -95,19 +95,79 @@ function parseQuery(rawUrl?: string): Record<string, string> {
     return result
 }
 
-/** 从 query 提取人员 ID；非正整数返回 0 */
-function extractStaffId(query?: Record<string, any>): number {
-    const raw = query?.id || query?.staff_id || query?.staffId
-    const id = Number(raw || 0)
-    return Number.isFinite(id) && id > 0 ? Math.floor(id) : 0
+/** 安全 decode；失败保留原值 */
+function safeDecode(value: string): string {
+    try {
+        return decodeURIComponent(value)
+    } catch {
+        return value
+    }
 }
 
-/** query 是否带分享标记 */
+/**
+ * 解析微信无限小程序码 `wxa/getwxacodeunlimit` 传入的 scene。
+ *
+ * 兼容 `id=12&s=1`、`sid=12`、纯数字 `12` 三种写法：纯数字视为人员 ID 并自动
+ * 补上分享标记 `s=1`；无法解析时返回空对象。
+ */
+export function parseMiniappScene(rawScene?: unknown): Record<string, string> {
+    const raw = String(rawScene ?? '').trim()
+    if (!raw) return {}
+
+    let decoded = safeDecode(raw)
+    // 部分链路会把整串 scene 再编码一层，残留 %3D / %26 时安全再解一次
+    if (/%3D|%26/i.test(decoded)) {
+        decoded = safeDecode(decoded)
+    }
+    decoded = decoded.trim()
+    if (!decoded) return {}
+
+    if (/^\d+$/.test(decoded)) {
+        return { id: decoded, s: '1' }
+    }
+
+    const result: Record<string, string> = {}
+    for (const part of decoded.split('&')) {
+        if (!part) continue
+        const eqIdx = part.indexOf('=')
+        const rawKey = eqIdx >= 0 ? part.slice(0, eqIdx) : part
+        const rawVal = eqIdx >= 0 ? part.slice(eqIdx + 1) : ''
+        const key = safeDecode(rawKey).trim()
+        if (key) result[key] = safeDecode(rawVal).trim()
+    }
+    return result
+}
+
+/** 从 query（含扫码 scene）提取人员 ID；非正整数返回 0 */
+export function extractStaffIdFromQuery(query?: Record<string, any>): number {
+    const toStaffId = (value: unknown): number => {
+        const id = Number(value || 0)
+        return Number.isFinite(id) && id > 0 ? Math.floor(id) : 0
+    }
+
+    const direct = toStaffId(query?.id || query?.staff_id || query?.staffId)
+    if (direct > 0) return direct
+
+    if (query?.scene) {
+        const sceneMap = parseMiniappScene(query.scene)
+        return toStaffId(sceneMap.id || sceneMap.sid || sceneMap.staff_id || sceneMap.staffId)
+    }
+    return 0
+}
+
+/** query 是否带分享标记（兼容扫码 scene 内的 s/share 标记） */
 function hasShareFlag(query?: Record<string, any>): boolean {
-    return (
+    if (
         String(query?.share || '') === '1' ||
         String(query?.from || '').toLowerCase() === 'share'
-    )
+    ) {
+        return true
+    }
+    if (query?.scene) {
+        const sceneMap = parseMiniappScene(query.scene)
+        if (sceneMap.s === '1' || sceneMap.share === '1') return true
+    }
+    return false
 }
 
 /** 场景值是否属于分享 / 扫码进入 */
@@ -170,7 +230,7 @@ export function syncShareLockFromLaunch(options?: {
     const scene = Number(options.scene || 0)
 
     if (STAFF_DETAIL_PATHS.has(path)) {
-        const id = extractStaffId(query)
+        const id = extractStaffIdFromQuery(query)
         if (id > 0 && (hasShareFlag(query) || isShareOrScanScene(scene))) {
             activateShareLock(id)
         }
@@ -224,13 +284,13 @@ export function isUrlAllowedInShareLock(rawUrl?: string): boolean {
     if (STAFF_DETAIL_PATHS.has(path)) {
         // 允许关联角色选人对比，禁止查看其他普通人员
         return (
-            extractStaffId(query) === _lockedStaffId.value ||
+            extractStaffIdFromQuery(query) === _lockedStaffId.value ||
             ALLOWED_PICK_ROLES.has(String(query.pick_role || ''))
         )
     }
 
     if (path === '/packages/pkg-catalog/pages/booking/booking') {
-        return extractStaffId(query) === _lockedStaffId.value
+        return extractStaffIdFromQuery(query) === _lockedStaffId.value
     }
 
     if (path === '/packages/pkg-order/pages/waitlist/apply') {
@@ -275,7 +335,7 @@ export function safeReturnToLockedStaff(): void {
     try {
         const pages = getCurrentPages()
         const top = pages[pages.length - 1] as any
-        const topId = extractStaffId(top?.options)
+        const topId = extractStaffIdFromQuery(top?.options)
         if (
             top?.route === 'packages/pkg-catalog/pages/staff-detail/staff-detail' &&
             (!topId || topId === _lockedStaffId.value)

@@ -141,11 +141,22 @@
                                     ]"
                                     :aria-label="`${month} 月 ${cell.day} 日，${toneLabel(
                                         cell.tone
-                                    )}${cell.isToday ? '，今天' : ''}`"
+                                    )}${cell.isToday ? '，今天' : ''}${
+                                        cell.hasCommercial ? '，含商单' : ''
+                                    }`"
                                     @tap="pickDate(cell.date || '')"
                                 >
                                     <text class="cell__day">{{ cell.day }}</text>
-                                    <view v-if="cell.tone !== 'none'" class="cell__dot" />
+                                    <view
+                                        v-if="cell.tone !== 'none' || cell.hasCommercial"
+                                        class="cell__dots"
+                                    >
+                                        <view v-if="cell.tone !== 'none'" class="cell__dot" />
+                                        <view
+                                            v-if="cell.hasCommercial"
+                                            class="cell__dot cell__dot--commercial"
+                                        />
+                                    </view>
                                 </view>
                             </template>
                         </view>
@@ -174,7 +185,9 @@
                         <view
                             v-if="
                                 (isSelectedFutureOrToday &&
-                                    (canToggleSchedule || selectedIsFree)) ||
+                                    (canToggleSchedule ||
+                                        selectedIsNormalFree ||
+                                        selectedIsCommercialFree)) ||
                                 selectedOrders.length ||
                                 selectedManualSchedules.length
                             "
@@ -189,12 +202,20 @@
                                 @click="onToggleScheduleStatus"
                             />
                             <base-button
-                                v-if="isSelectedFutureOrToday && selectedIsFree"
-                                text="添加线下档期"
+                                v-if="isSelectedFutureOrToday && selectedIsNormalFree"
+                                text="录正常单"
                                 variant="ink"
                                 size="sm"
                                 :disabled="acting"
-                                @click="openAddManual"
+                                @click="goCreateOrder('normal')"
+                            />
+                            <base-button
+                                v-if="isSelectedFutureOrToday && selectedIsCommercialFree"
+                                text="录商单"
+                                variant="ghost"
+                                size="sm"
+                                :disabled="acting"
+                                @click="goCreateOrder('commercial')"
                             />
                             <base-button
                                 v-if="selectedOrders.length || selectedManualSchedules.length"
@@ -206,7 +227,7 @@
                             />
                         </view>
                         <text v-if="!isSelectedFutureOrToday" class="day-card__hint">
-                            历史日期仅可查看，不可调整档期或新增线下安排
+                            历史日期仅可查看，不可调整档期或录单
                         </text>
                     </base-card>
 
@@ -243,21 +264,12 @@
                                 </text>
                                 <view
                                     v-if="
-                                        Number(m.can_edit) === 1 ||
                                         Number(m.can_complete) === 1 ||
                                         Number(m.can_cancel) === 1 ||
                                         Number(m.status) !== 2
                                     "
                                     class="manual__actions"
                                 >
-                                    <base-button
-                                        v-if="Number(m.can_edit) === 1"
-                                        text="编辑"
-                                        variant="ghost"
-                                        size="sm"
-                                        :disabled="acting"
-                                        @click="openEditManual(m)"
-                                    />
                                     <base-button
                                         v-if="Number(m.can_complete) === 1"
                                         text="标记完成"
@@ -308,11 +320,27 @@
                                         '服务订单'
                                     }}</text>
                                 </view>
-                                <status-tag
-                                    :label="orderStatusLabel(o)"
-                                    :tone="orderStatusTone(o)"
-                                    size="sm"
-                                />
+                                <view class="order__tags">
+                                    <status-tag
+                                        v-if="isCommercialOrder(o)"
+                                        label="商单"
+                                        tone="primary"
+                                        size="sm"
+                                        :dot="false"
+                                    />
+                                    <status-tag
+                                        v-else-if="o.is_temp_customer"
+                                        label="临时客户"
+                                        tone="neutral"
+                                        size="sm"
+                                        :dot="false"
+                                    />
+                                    <status-tag
+                                        :label="orderStatusLabel(o)"
+                                        :tone="orderStatusTone(o)"
+                                        size="sm"
+                                    />
+                                </view>
                                 <tn-icon name="right" :size="24" class="order__arrow" />
                             </view>
                         </base-card>
@@ -328,7 +356,7 @@
                 <!-- 本月线下档期一览 -->
                 <view v-if="manualSchedules.length" class="page-pad month-manual">
                     <section-header
-                        title="本月线下档期"
+                        title="历史线下档期"
                         :subtitle="`共 ${manualSchedules.length} 项`"
                     />
                     <view class="orders">
@@ -366,15 +394,6 @@
             </template>
         </view>
         <app-toast />
-
-        <template #bottom>
-            <manual-schedule-sheet
-                v-model="sheetVisible"
-                :initial-date="sheetDate"
-                :editing="editingManual"
-                @saved="onManualSaved"
-            />
-        </template>
     </page-shell>
 </template>
 
@@ -387,11 +406,9 @@
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import {
-    ORDER_STATUS_NAME_MAP,
     ORDER_STATUS_TONE,
     SCHEDULE_STATUS_NAME_MAP,
     ScheduleStatus,
-    resolveStatusLabel,
     resolveTone
 } from '@shared/contracts'
 import {
@@ -401,7 +418,6 @@ import {
     staffManualScheduleComplete,
     staffScheduleSetStatus
 } from '@/api/staff'
-import ManualScheduleSheet from '../../components/manual-schedule-sheet/manual-schedule-sheet.vue'
 import StaffGuard from '../../components/staff-guard/staff-guard.vue'
 import { useStaffGuard } from '@/composables/useStaffGuard'
 import { resolveErrorView } from '@/utils/resolveErrorView'
@@ -423,7 +439,8 @@ const LEGEND = [
     { tone: 'available', label: '可预约' },
     { tone: 'booked', label: '已预约' },
     { tone: 'locked', label: '锁定·预留' },
-    { tone: 'unavailable', label: '不可约' }
+    { tone: 'unavailable', label: '不可约' },
+    { tone: 'commercial', label: '商单' }
 ]
 
 const now = new Date()
@@ -461,15 +478,12 @@ function toneLabel(tone?: string) {
 }
 
 const scheduleMap = ref<Record<string, any>>({})
+const commercialMap = ref<Record<string, any>>({})
 const summary = ref<Record<string, number>>({})
 const pendingOrders = ref<any[]>([])
 const manualSchedules = ref<any[]>([])
 const pendingWaitlistCount = ref(0)
 const selected = ref('')
-
-const sheetVisible = ref(false)
-const sheetDate = ref('')
-const editingManual = ref<Record<string, any> | null>(null)
 
 function pad(n: number) {
     return String(n).padStart(2, '0')
@@ -523,6 +537,50 @@ function normalizeSchedules(raw: unknown): Record<string, any> {
     return map
 }
 
+function isCommercialOrder(o: any): boolean {
+    return Boolean(o?.is_commercial) || Number(o?.order_type) === 4
+}
+
+/** 仅已占用（BOOKED / RESERVED / LOCKED 或带 order_id）的商单行才算占档，已释放回 AVAILABLE 且 order_id=0 的不算 */
+function isCommercialRowOccupied(row: any): boolean {
+    if (!row || typeof row !== 'object') return false
+    const status = Number(row.status)
+    if (
+        status === ScheduleStatus.BOOKED ||
+        status === ScheduleStatus.RESERVED ||
+        status === ScheduleStatus.LOCKED
+    ) {
+        return true
+    }
+    return Number(row.order_id || 0) > 0
+}
+
+/** 兼容服务端返回 { "YYYY-MM-DD": row } 对象或数组形态，仅保留已占用的日期 */
+function normalizeCommercialSchedules(raw: unknown): Record<string, any> {
+    const map: Record<string, any> = {}
+    if (!raw || typeof raw !== 'object') return map
+
+    if (Array.isArray(raw)) {
+        for (const item of raw) {
+            const d = item?.schedule_date || item?.date
+            if (d && isCommercialRowOccupied(item)) map[String(d)] = item
+        }
+        return map
+    }
+
+    for (const [dateKey, slotVal] of Object.entries(raw as Record<string, any>)) {
+        if (!slotVal || typeof slotVal !== 'object') continue
+        const row =
+            'status' in slotVal
+                ? slotVal
+                : slotVal['0'] ?? slotVal[0] ?? Object.values(slotVal)[0]
+        if (row && typeof row === 'object' && isCommercialRowOccupied(row)) {
+            map[dateKey] = row
+        }
+    }
+    return map
+}
+
 function toneOf(status?: number): string {
     if (status === ScheduleStatus.AVAILABLE) return 'available'
     if (status === ScheduleStatus.BOOKED) return 'booked'
@@ -538,7 +596,13 @@ const cells = computed(() => {
     const daysInMonth = new Date(year.value, month.value, 0).getDate()
     const currentToday = getTodayStr()
 
-    const result: Array<{ day?: number; date?: string; tone?: string; isToday?: boolean }> = []
+    const result: Array<{
+        day?: number
+        date?: string
+        tone?: string
+        isToday?: boolean
+        hasCommercial?: boolean
+    }> = []
     for (let i = 0; i < startWeekday; i += 1) result.push({})
     for (let d = 1; d <= daysInMonth; d += 1) {
         const date = `${year.value}-${pad(month.value)}-${pad(d)}`
@@ -547,13 +611,22 @@ const cells = computed(() => {
             day: d,
             date,
             tone: toneOf(row ? Number(row.status) : undefined),
-            isToday: date === currentToday
+            isToday: date === currentToday,
+            hasCommercial:
+                Boolean(commercialMap.value[date]) ||
+                pendingOrders.value.some(
+                    (o) => String(o.service_date || '') === date && isCommercialOrder(o)
+                )
         })
     }
     return result
 })
 
 const selectedRecord = computed(() => (selected.value ? scheduleMap.value[selected.value] || null : null))
+
+const selectedCommercialRecord = computed(() =>
+    selected.value ? commercialMap.value[selected.value] || null : null
+)
 
 const selectedManualSchedules = computed(() =>
     manualSchedules.value.filter((m) => String(m.schedule_date || '') === selected.value)
@@ -563,11 +636,25 @@ const selectedOrders = computed(() =>
     pendingOrders.value.filter((o) => String(o.service_date || '') === selected.value)
 )
 
+const selectedNormalOrders = computed(() =>
+    selectedOrders.value.filter((o) => !isCommercialOrder(o))
+)
+
+const selectedCommercialOrders = computed(() =>
+    selectedOrders.value.filter((o) => isCommercialOrder(o))
+)
+
+const selectedHasCommercial = computed(
+    () => Boolean(selectedCommercialRecord.value) || selectedCommercialOrders.value.length > 0
+)
+
 const selectedInfo = computed(() => {
     if (!selected.value) return ''
     const rec = selectedRecord.value
-    if (!rec) return '可预约（默认空闲）'
-    return (SCHEDULE_STATUS_NAME_MAP as Record<number, string>)[Number(rec.status)] || ''
+    const base = !rec
+        ? '可预约（默认空闲）'
+        : (SCHEDULE_STATUS_NAME_MAP as Record<number, string>)[Number(rec.status)] || ''
+    return selectedHasCommercial.value ? `${base} · 商单已占` : base
 })
 
 const isSelectedFutureOrToday = computed(
@@ -592,9 +679,9 @@ const canToggleSchedule = computed(() => {
     )
 })
 
-const selectedIsFree = computed(() => {
+const selectedIsNormalFree = computed(() => {
     if (!isSelectedFutureOrToday.value) return false
-    if (selectedOrders.value.length > 0) return false
+    if (selectedNormalOrders.value.length > 0) return false
     if (selectedManualSchedules.value.some((m) => Number(m.status) === 0)) return false
     const rec = selectedRecord.value
     if (!rec) return true
@@ -605,6 +692,11 @@ const selectedIsFree = computed(() => {
     )
 })
 
+/** 商单档期独立判定：只要商单档期空闲即可录商单，不受正常订单/档期影响 */
+const selectedIsCommercialFree = computed(
+    () => isSelectedFutureOrToday.value && !selectedHasCommercial.value
+)
+
 function manualStatusTone(m: any): 'info' | 'success' | 'neutral' {
     const st = Number(m?.status)
     if (st === 1) return 'success'
@@ -613,8 +705,7 @@ function manualStatusTone(m: any): 'info' | 'success' | 'neutral' {
 }
 
 function orderStatusLabel(o: any) {
-    const mapped = resolveStatusLabel(ORDER_STATUS_NAME_MAP as any, Number(o.order_status))
-    return mapped.known ? mapped.label : o.status_desc || mapped.label
+    return String(o?.order_status_desc || o?.status_desc || '待服务')
 }
 
 function orderStatusTone(o: any) {
@@ -639,6 +730,9 @@ async function load(forceGuard = false, targetDate = '') {
     try {
         const res = await getStaffScheduleMonth({ year: year.value, month: month.value })
         scheduleMap.value = normalizeSchedules((res as any)?.schedules)
+        commercialMap.value = normalizeCommercialSchedules(
+            (res as any)?.commercial_schedules
+        )
         summary.value = (res as any)?.month_summary || {}
         pendingOrders.value = Array.isArray((res as any)?.pending_service_orders)
             ? (res as any).pending_service_orders
@@ -698,18 +792,15 @@ function onToggleScheduleStatus() {
     })
 }
 
-function openAddManual() {
+function goCreateOrder(mode: 'normal' | 'commercial' = 'normal') {
     if (!guardAllowed.value || acting.value || !selected.value) return
-    editingManual.value = null
-    sheetDate.value = selected.value
-    sheetVisible.value = true
-}
-
-function openEditManual(item: any) {
-    if (!guardAllowed.value || acting.value) return
-    editingManual.value = item
-    sheetDate.value = String(item?.schedule_date || selected.value || '')
-    sheetVisible.value = true
+    navigate({
+        path: '/packages/pkg-staff/pages/order-create/order-create',
+        query:
+            mode === 'commercial'
+                ? { date: selected.value, mode: 'commercial' }
+                : { date: selected.value }
+    })
 }
 
 function onCancelManual(item: any) {
@@ -798,15 +889,6 @@ async function onGenerateManualPoster(item: any) {
     } finally {
         acting.value = false
     }
-}
-
-async function onManualSaved(savedDate: string) {
-    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(savedDate)
-    if (match) {
-        year.value = Number(match[1])
-        month.value = Number(match[2])
-    }
-    await load(false, savedDate)
 }
 
 function prevMonth() {
@@ -1032,11 +1114,20 @@ onLoad(() => void load())
     }
 
     &__dot {
-        position: absolute;
-        bottom: 10rpx;
         width: 8rpx;
         height: 8rpx;
         border-radius: var(--r-pill);
+    }
+
+    &__dots {
+        position: absolute;
+        bottom: 10rpx;
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6rpx;
     }
 
     /* 形状编码：可约=实心点 / 已约=空心圈 / 锁定=斜线（不只靠颜色） */
@@ -1075,6 +1166,16 @@ onLoad(() => void load())
     /* (0,4,0) 稳赢：空心态填回透明，保住「空心圈=已约」的形状编码（色盲用户唯一通道） */
     &__inner.is-selected.is-booked &__dot {
         background: transparent;
+    }
+
+    /* 商单占用点：品牌金实心菱形，与 locked 的蓝色菱形同形不同色；源序放最后压过选中态金色 */
+    &__inner &__dot.cell__dot--commercial {
+        width: 8rpx;
+        height: 8rpx;
+        background: var(--c-brand);
+        border: none;
+        border-radius: 0;
+        transform: rotate(45deg);
     }
 }
 
@@ -1116,6 +1217,11 @@ onLoad(() => void load())
             width: 14rpx;
             height: 4rpx;
             border-radius: var(--r-pill);
+        }
+        &.is-commercial {
+            background: var(--c-brand);
+            border-radius: 0;
+            transform: rotate(45deg);
         }
     }
 
@@ -1239,6 +1345,14 @@ onLoad(() => void load())
 
     &__arrow {
         color: var(--c-ink-3);
+        flex-shrink: 0;
+    }
+
+    &__tags {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: 8rpx;
         flex-shrink: 0;
     }
 }

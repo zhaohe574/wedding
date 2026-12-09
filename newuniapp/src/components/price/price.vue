@@ -2,12 +2,13 @@
     <view
         class="price t-num"
         :class="[`price--${size}`, { 'price--through': lineThrough }]"
+        :style="rootStyle"
         :aria-label="ariaLabel"
     >
-        <text class="price__prefix">{{ prefix }}</text>
+        <text class="price__prefix" :style="prefixStyle">{{ prefix }}</text>
         <text class="price__int" :style="mainStyle">{{ integer }}</text>
         <text v-if="decimals" class="price__dec" :style="minorStyle">{{ decimals }}</text>
-        <text v-if="suffix" class="price__suffix">{{ suffix }}</text>
+        <text v-if="suffix" class="price__suffix" :style="prefixStyle">{{ suffix }}</text>
     </view>
 </template>
 
@@ -41,10 +42,10 @@ const props = withDefaults(
     }>(),
     {
         prec: 2,
-        color: 'var(--c-ink)',
+        color: '',
         size: 'md',
         lineThrough: false,
-        fontWeight: '600',
+        fontWeight: '',
         prefix: '¥',
         suffix: '',
         trimZeros: true
@@ -58,7 +59,28 @@ const SIZE_MAP: Record<'sm' | 'md' | 'lg' | 'xl', { main: string; minor: string 
     xl: { main: 'var(--fs-number)', minor: '40rpx' }
 }
 
-const scale = computed(() => SIZE_MAP[props.size] || SIZE_MAP.md)
+/** 划线原价字号自动收低一档，与现价拉开清晰层级 */
+const THROUGH_SIZE_MAP: Record<
+    'sm' | 'md' | 'lg' | 'xl',
+    { main: string; minor: string; prefix: string }
+> = {
+    sm: { main: '24rpx', minor: '18rpx', prefix: '20rpx' },
+    md: { main: '28rpx', minor: '20rpx', prefix: '22rpx' },
+    lg: { main: '36rpx', minor: '24rpx', prefix: '24rpx' },
+    xl: { main: '48rpx', minor: '30rpx', prefix: '28rpx' }
+}
+
+const scale = computed(() =>
+    props.lineThrough
+        ? THROUGH_SIZE_MAP[props.size] || THROUGH_SIZE_MAP.md
+        : SIZE_MAP[props.size] || SIZE_MAP.md
+)
+
+const resolvedColor = computed(
+    () => props.color || (props.lineThrough ? 'var(--c-ink-3)' : 'var(--c-ink)')
+)
+
+const resolvedWeight = computed(() => props.fontWeight || (props.lineThrough ? '400' : '600'))
 
 const parts = computed(() => {
     // F2：shared/utils/format.ts 已支持 thousand / trimZeros，无需改共享层
@@ -82,17 +104,36 @@ const ariaLabel = computed(() => {
     }`
 })
 
+/** 划线价容器色供贯穿删除线 ::after 复用 currentColor */
+const rootStyle = computed(() =>
+    props.lineThrough
+        ? {
+              color: resolvedColor.value
+          }
+        : undefined
+)
+
+const prefixStyle = computed(() => {
+    if (!props.lineThrough) return undefined
+    const s = THROUGH_SIZE_MAP[props.size] || THROUGH_SIZE_MAP.md
+    return {
+        fontSize: s.prefix,
+        color: resolvedColor.value,
+        fontWeight: resolvedWeight.value as any
+    }
+})
+
 /** 字重是 CSS 联合类型，props 传 string 需要收窄 */
 const mainStyle = computed(() => ({
     fontSize: scale.value.main,
-    color: props.color,
-    fontWeight: props.fontWeight as any
+    color: resolvedColor.value,
+    fontWeight: resolvedWeight.value as any
 }))
 
 const minorStyle = computed(() => ({
     fontSize: scale.value.minor,
-    color: props.color,
-    fontWeight: props.fontWeight as any
+    color: resolvedColor.value,
+    fontWeight: resolvedWeight.value as any
 }))
 </script>
 
@@ -131,13 +172,24 @@ const minorStyle = computed(() => ({
     }
 
     &--through {
-        text-decoration: line-through;
+        position: relative;
+        line-height: var(--lh-none);
+        font-weight: var(--fw-regular);
         color: var(--c-ink-3); /* 去 opacity:.6，避免对比度被拉低 */
-        .price__int,
-        .price__dec,
-        .price__prefix,
-        .price__suffix {
-            color: var(--c-ink-3);
+        text-decoration: none;
+
+        /* inline-flex 容器的 text-decoration 不会传播到子项，且前缀/整数/小数分字号会导致断线；
+           改用贯穿整组的居中横线，深浅主题均清晰可辨 */
+        &::after {
+            content: '';
+            position: absolute;
+            left: -2rpx;
+            right: -2rpx;
+            top: 50%;
+            height: 2rpx;
+            background-color: currentColor;
+            transform: translateY(-50%);
+            pointer-events: none;
         }
     }
 }

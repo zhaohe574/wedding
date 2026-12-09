@@ -76,18 +76,6 @@
                             </template>
                         </base-input>
                     </form-field>
-                    <form-field label="服务时长" :error="errors.duration">
-                        <base-input
-                            type="number"
-                            placeholder="选填，如 8（不填为全天）"
-                            :model-value="form.duration"
-                            @update:model-value="(v: string) => (form.duration = v)"
-                        >
-                            <template #suffix>
-                                <text class="unit">小时</text>
-                            </template>
-                        </base-input>
-                    </form-field>
                     <form-field label="排序权重">
                         <base-input
                             type="number"
@@ -514,7 +502,6 @@ const regionLevelFilter = ref<0 | 1 | 2 | 3>(0)
 const form = reactive({
     name: '',
     original_price: '',
-    duration: '',
     sort: '0',
     description: '',
     is_show: 1 as 0 | 1,
@@ -703,14 +690,6 @@ function validate(): boolean {
         toast.warning(errors.original_price)
         return false
     }
-    if (
-        form.duration.trim() !== '' &&
-        (!/^\d+$/.test(form.duration.trim()) || Number(form.duration) < 0)
-    ) {
-        errors.duration = '服务时长须为非负整数（小时）'
-        toast.warning(errors.duration)
-        return false
-    }
     return true
 }
 
@@ -727,7 +706,6 @@ async function submit() {
             name: form.name.trim(),
             price: derivedPrice.value,
             original_price: form.original_price.trim() ? Number(form.original_price) : 0,
-            duration: form.duration.trim() ? parseInt(form.duration, 10) : 0,
             sort: form.sort.trim() ? Math.max(0, parseInt(form.sort, 10) || 0) : 0,
             description: form.description.trim(),
             image: imageList.value[0] || '',
@@ -808,7 +786,6 @@ async function init(forceGuard = false) {
             form.name = String(detail.name || '')
             form.original_price =
                 Number(detail.original_price || 0) > 0 ? String(detail.original_price) : ''
-            form.duration = Number(detail.duration || 0) > 0 ? String(detail.duration) : ''
             form.sort = String(detail.sort ?? 0)
             form.description = String(detail.description || '')
             form.is_show = Number(detail.is_show ?? 1) === 1 ? 1 : 0

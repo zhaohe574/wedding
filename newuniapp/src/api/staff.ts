@@ -8,7 +8,12 @@ import request from '@/request'
  */
 
 /** @endpoint staff_center.orderLists */
-export function getStaffOrderList(params: { page?: number; page_size?: number; status?: number }) {
+export function getStaffOrderList(params: {
+    page?: number
+    page_size?: number
+    status?: number
+    biz_scope?: 'all' | 'normal' | 'commercial'
+}) {
     return request.get<any>('/staff_center/orderLists', params, { auth: true, silent: true })
 }
 
@@ -236,6 +241,10 @@ export interface StaffServiceDayOrderItem {
     order_sn: string
     order_status: number
     order_status_desc: string
+    order_type?: number
+    order_type_desc?: string
+    is_commercial?: boolean
+    is_temp_customer?: boolean
     pay_status_desc: string
     current_pay_stage_desc: string
     service_date: string
@@ -332,7 +341,10 @@ export interface StaffBusinessCard {
         tags: string[]
         intro: string
         service_desc: string
+        mobile?: string
         mobile_masked: string
+        admin_badges?: Array<{ id: number; name: string; style_key?: string; icon_key?: string }>
+        team_badge?: { label: string; role?: string; team_id?: number } | null
     }
     works: Array<{ id: number; title: string; cover: string }>
     packages: Array<{ id: number; name: string; price: number | string; duration_desc: string }>
@@ -344,16 +356,17 @@ export interface StaffBusinessCard {
     }>
     available_days_14d: number
     qrcode_image_url: string
+    qrcode_source?: 'staff_mnp' | 'global_fallback' | 'none'
+    qrcode_env_version?: string
     share_path: string
 }
 
 /** @endpoint staff_center.businessCard */
-export function getStaffBusinessCard() {
-    return request.get<StaffBusinessCard>(
-        '/staff_center/businessCard',
-        {},
-        { auth: true, silent: true }
-    )
+export function getStaffBusinessCard(params?: { refresh_qrcode?: 0 | 1 }) {
+    return request.get<StaffBusinessCard>('/staff_center/businessCard', params || {}, {
+        auth: true,
+        silent: true
+    })
 }
 
 export interface StaffConfirmLetterVersion {

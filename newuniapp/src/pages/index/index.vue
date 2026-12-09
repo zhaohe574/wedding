@@ -376,6 +376,7 @@
                                 :style-key="topBadgeOf(item).style_key"
                                 :icon-key="topBadgeOf(item).icon_key"
                                 size="xs"
+                                elevated
                             />
                         </view>
                         <view
@@ -556,6 +557,7 @@ import { report } from '@/platform/report'
 import { getDeviceInfo, getNavBarHeight } from '@/platform/device'
 import { bootTrace } from '@/utils/boot-trace'
 import { claimSplashEntry } from '@/utils/splash'
+import { activateShareLock, extractStaffIdFromQuery, STAFF_DETAIL_PATH } from '@/utils/share-lock'
 import HomeMediaShowcase from './components/home-media-showcase.vue'
 
 /** 页面 setup 已执行（用于区分「JS 晚到」还是「框架延迟调 onLoad」） */
@@ -1414,8 +1416,19 @@ onHide(() => {
     mediaShowcaseRef.value?.stopVideo()
 })
 
-onLoad(() => {
+onLoad((options?: Record<string, any>) => {
     bootTrace('index:onLoad')
+    // 微信无限小程序码 scene 误落首页时兜底：解析出人员 ID 直接落到详情并锁定单人分享
+    const sceneStaffId = options?.scene ? extractStaffIdFromQuery({ scene: options.scene }) : 0
+    if (sceneStaffId > 0) {
+        activateShareLock(sceneStaffId)
+        const targetUrl = `${STAFF_DETAIL_PATH}?id=${sceneStaffId}&share=1`
+        uni.redirectTo({
+            url: targetUrl,
+            fail: () => uni.navigateTo({ url: targetUrl })
+        })
+        return
+    }
     // 显式打开「发送给朋友 + 分享到朋友圈」两个入口；缺省时部分基础库只给转发按钮
     enableShareMenu()
     loadAll()

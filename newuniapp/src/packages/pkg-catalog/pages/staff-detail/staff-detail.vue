@@ -397,6 +397,7 @@ import {
 import {
     activateShareLock,
     detectStaffShareOrExternalEntry,
+    extractStaffIdFromQuery,
     getLockedStaffDetailUrl,
     hideNativeHomeButtonIfLocked,
     isShareLocked,
@@ -770,7 +771,7 @@ onShareTimeline(() => buildTimelineShare(staffShareOptions()))
 
 onLoad((options: any) => {
     enableShareMenu()
-    staffId.value = Number(options?.id || options?.staff_id || options?.staffId || 0)
+    staffId.value = extractStaffIdFromQuery(options || {})
     pickRole.value = String(options?.pick_role || '')
     pickPackageId.value = Number(options?.pick_package_id || 0)
     if (!staffId.value) {
