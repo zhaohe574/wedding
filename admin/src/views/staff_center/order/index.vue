@@ -159,10 +159,11 @@
                     </template>
                 </el-table-column>
                 <el-table-column label="创建时间" prop="create_time" width="170" />
-                <el-table-column label="操作" width="380" fixed="right">
+                <el-table-column label="操作" width="440" fixed="right">
                     <template #default="{ row }">
                         <el-button type="primary" link @click="handleDetail(row)">详情</el-button>
                         <el-button type="primary" link @click="handleQuestionnaireTasks(row)">问卷任务</el-button>
+                        <el-button type="primary" link @click="handleWeddingWorkspace(row)">婚礼方案</el-button>
                         <el-button
                             type="warning"
                             link
@@ -392,6 +393,16 @@
                     </div>
                     <el-button type="warning" plain @click="openConfirmLetterForCurrentOrder">
                         打开档期确认函
+                    </el-button>
+                </div>
+
+                <div class="confirm-letter-entry mt-4">
+                    <div class="confirm-letter-entry__main">
+                        <div class="confirm-letter-entry__title">婚礼方案装配台</div>
+                        <div class="confirm-letter-entry__desc">问卷吸取、母版套用、听觉彩排与 A4 流程单。</div>
+                    </div>
+                    <el-button type="primary" plain @click="handleWeddingWorkspace(currentOrder)">
+                        打开婚礼方案
                     </el-button>
                 </div>
 
@@ -629,6 +640,9 @@ import UploadOfflineVoucherModal from '@/views/order/lists/components/dialogs/Up
 
 const router = useRouter()
 const questionnairePath = computed(() => getRoutePath('ops.staff/myCoupleQuestionnaireConfig') || '/staff-center/couple-questionnaire')
+const weddingWorkspacePath = computed(
+    () => getRoutePath('ops.weddingWorkspace/orderLists') || '/staff-center/wedding-workspace'
+)
 
 const queryParams = reactive({
     order_sn: '',
@@ -1149,6 +1163,17 @@ const handleQuestionnaireTasks = (row?: any) => {
             tab: 'tasks',
             ...(row?.order_sn ? { keyword: String(row.order_sn) } : {})
         }
+    })
+}
+
+const handleWeddingWorkspace = (row?: any) => {
+    const orderId = Number(row?.id || row?.order_id || 0)
+    if (orderId <= 0) {
+        return
+    }
+    router.push({
+        path: weddingWorkspacePath.value,
+        query: { order_id: orderId }
     })
 }
 

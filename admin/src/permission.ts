@@ -21,7 +21,7 @@ const loginPath = PageEnum.LOGIN
 const defaultPath = PageEnum.INDEX
 const forcePasswordResetPath = PageEnum.USER_SETTING
 // 免登录白名单
-const whiteList: string[] = [PageEnum.LOGIN, PageEnum.ERROR_403]
+const whiteList: string[] = [PageEnum.LOGIN, PageEnum.ERROR_403, '/wedding-soundpad']
 const hasRoutePermission = (perms: string[], routePerms: unknown) => {
     if (!routePerms) {
         return true
