@@ -40,6 +40,14 @@ class BaseAdminController extends BaseLikeAdminController
     }
 
     /**
+     * @notes 获取当前后台账号绑定的服务人员数据范围 ID（my* 接口必须）
+     */
+    protected function getRequiredStaffScopeId(): int
+    {
+        return StaffService::getStaffScopeId($this->adminId, $this->adminInfo);
+    }
+
+    /**
      * @notes 获取服务人员中心缺少 staff scope 时的提示
      */
     protected function getRequiredStaffScopeDeniedMessage(): string
