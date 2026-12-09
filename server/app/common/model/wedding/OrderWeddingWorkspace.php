@@ -1,0 +1,197 @@
+<?php
+// +----------------------------------------------------------------------
+// | 婚庆服务预约系统 - 订单婚礼协同主舱模型
+// +----------------------------------------------------------------------
+
+declare(strict_types=1);
+
+namespace app\common\model\wedding;
+
+use app\common\model\BaseModel;
+use app\common\service\FileService;
+use think\model\concern\SoftDelete;
+
+/**
+ * 订单婚礼协同主舱模型（一单一舱）
+ * Class OrderWeddingWorkspace
+ * @package app\common\model\wedding
+ */
+class OrderWeddingWorkspace extends BaseModel
+{
+    use SoftDelete;
+
+    protected $name = 'order_wedding_workspace';
+    protected $deleteTime = 'delete_time';
+
+    // 仪式方案状态
+    public const CEREMONY_DRAFT = 'draft';
+    public const CEREMONY_PUBLISHED = 'published';
+    public const CEREMONY_CONFIRMED = 'confirmed';
+
+    // 声音纪念卡状态
+    public const MEMORIAL_NONE = 'none';
+    public const MEMORIAL_DRAFT = 'draft';
+    public const MEMORIAL_PUBLISHED = 'published';
+
+    /**
+     * @notes 生成新人协同分享令牌（32 位随机十六进制）
+     */
+    public static function generateShareToken(): string
+    {
+        return bin2hex(random_bytes(16));
+    }
+
+    /**
+     * @notes 生成 6 位数字场控码
+     */
+    public static function generatePadCode(): string
+    {
+        return str_pad((string)random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+    }
+
+    /**
+     * @notes 输出对齐 WeddingWorkspaceDto
+     * @param array $row
+     * @return array
+     */
+    public static function formatRow(array $row): array
+    {
+        return [
+            'id' => (int)($row['id'] ?? 0),
+            'order_id' => (int)($row['order_id'] ?? 0),
+            'lead_staff_id' => (int)($row['lead_staff_id'] ?? 0),
+            'extra_collaborators' => self::formatCollaborators($row['extra_collaborators_json'] ?? ($row['extra_collaborators'] ?? [])),
+            'groom_name' => (string)($row['groom_name'] ?? ''),
+            'groom_pinyin' => (string)($row['groom_pinyin'] ?? ''),
+            'bride_name' => (string)($row['bride_name'] ?? ''),
+            'bride_pinyin' => (string)($row['bride_pinyin'] ?? ''),
+            'groom_parents' => (string)($row['groom_parents'] ?? ''),
+            'bride_parents' => (string)($row['bride_parents'] ?? ''),
+            'vip_titles' => self::formatVipTitles($row['vip_titles_json'] ?? ($row['vip_titles'] ?? [])),
+            'taboo_alerts' => self::formatTabooAlerts($row['taboo_alerts_json'] ?? ($row['taboo_alerts'] ?? [])),
+            'couple_share_token' => (string)($row['couple_share_token'] ?? ''),
+            'pad_console_code' => (string)($row['pad_console_code'] ?? ''),
+            'pad_console_expire_at' => (int)($row['pad_console_expire_at'] ?? 0),
+            'ceremony_status' => (string)($row['ceremony_status'] ?? self::CEREMONY_DRAFT),
+            'confirmed_version' => (int)($row['confirmed_version'] ?? 0),
+            'confirmed_at' => (int)($row['confirmed_at'] ?? 0),
+            'confirmed_by_name' => (string)($row['confirmed_by_name'] ?? ''),
+            'memorial_status' => (string)($row['memorial_status'] ?? self::MEMORIAL_NONE),
+            'memorial_photos' => self::formatPhotos($row['memorial_photos_json'] ?? ($row['memorial_photos'] ?? [])),
+            'memorial_published_at' => (int)($row['memorial_published_at'] ?? 0),
+            'create_time' => (int)($row['create_time'] ?? 0),
+            'update_time' => (int)($row['update_time'] ?? 0),
+        ];
+    }
+
+    /**
+     * @notes 解码 JSON 数组字段
+     * @param mixed $raw
+     * @return array
+     */
+    public static function decodeArray($raw): array
+    {
+        if (is_array($raw)) {
+            return $raw;
+        }
+        if (is_string($raw) && trim($raw) !== '') {
+            $decoded = json_decode($raw, true);
+            return is_array($decoded) ? $decoded : [];
+        }
+        return [];
+    }
+
+    /**
+     * @notes 格式化增派铁三角成员
+     */
+    private static function formatCollaborators($raw): array
+    {
+        $list = [];
+        foreach (self::decodeArray($raw) as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $staffId = (int)($item['staff_id'] ?? 0);
+            if ($staffId <= 0) {
+                continue;
+            }
+            $role = (string)($item['role'] ?? 'mc');
+            if (!in_array($role, ['mc', 'butler', 'director'], true)) {
+                $role = 'mc';
+            }
+            $avatar = trim((string)($item['avatar'] ?? ''));
+            $item = [
+                'role' => $role,
+                'staff_id' => $staffId,
+                'name' => trim((string)($item['name'] ?? '')),
+                'avatar' => $avatar !== '' ? FileService::getFileUrl($avatar) : '',
+            ];
+            $list[] = $item;
+        }
+        return $list;
+    }
+
+    /**
+     * @notes 格式化证婚人 / 领导头衔与注音
+     */
+    private static function formatVipTitles($raw): array
+    {
+        $list = [];
+        foreach (self::decodeArray($raw) as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $name = trim((string)($item['name'] ?? ''));
+            $title = trim((string)($item['title'] ?? ''));
+            if ($name === '' && $title === '') {
+                continue;
+            }
+            $list[] = [
+                'name' => $name,
+                'title' => $title,
+                'pinyin' => trim((string)($item['pinyin'] ?? '')),
+                'note' => trim((string)($item['note'] ?? '')),
+            ];
+        }
+        return $list;
+    }
+
+    /**
+     * @notes 格式化避讳红线警示
+     */
+    private static function formatTabooAlerts($raw): array
+    {
+        $list = [];
+        foreach (self::decodeArray($raw) as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $content = trim((string)($item['content'] ?? ''));
+            $title = trim((string)($item['title'] ?? ''));
+            if ($content === '' && $title === '') {
+                continue;
+            }
+            $list[] = [
+                'title' => $title !== '' ? $title : '避讳提醒',
+                'content' => $content,
+                'highlight' => (bool)($item['highlight'] ?? true),
+            ];
+        }
+        return $list;
+    }
+
+    /**
+     * @notes 格式化声音纪念卡照片（补全域名）
+     */
+    private static function formatPhotos($raw): array
+    {
+        $photos = [];
+        foreach (self::decodeArray($raw) as $photo) {
+            $value = trim((string)$photo);
+            if ($value !== '') {
+                $photos[] = FileService::getFileUrl($value);
+            }
+        }
+        return $photos;
+    }
+}

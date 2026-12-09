@@ -87,7 +87,8 @@ return [
 
     //上传文件的格式 (文件)
     'file_file' => [
-        'zip','rar','txt','pdf','doc','docx','xls','xlsx','ppt','pptx','csv','txt','ftr','7z','gz'
+        'zip','rar','txt','pdf','doc','docx','xls','xlsx','ppt','pptx','csv','txt','ftr','7z','gz',
+        'mp3','m4a','wav','aac','ogg'
     ],
 
     // 登录设置

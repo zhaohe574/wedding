@@ -1,9 +1,9 @@
 {
-  "generated_at": "2026-12-09T02:34:56.803Z",
+  "generated_at": "2026-12-09T06:19:29.401Z",
   "base": "/api",
-  "controller_count": 27,
-  "endpoint_count": 273,
-  "client_endpoint_count": 172,
+  "controller_count": 30,
+  "endpoint_count": 301,
+  "client_endpoint_count": 200,
   "endpoints": [
     {
       "id": "after_sale.ticketLists",
@@ -2734,6 +2734,286 @@
       "auth": false,
       "client": true,
       "source": "app/api/controller/WechatMediaCheckController.php"
+    },
+    {
+      "id": "wedding_arsenal.overview",
+      "method": "ANY",
+      "path": "/api/wedding_arsenal/overview",
+      "controller": "WeddingArsenal",
+      "action": "overview",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingArsenalController.php"
+    },
+    {
+      "id": "wedding_arsenal.trackLists",
+      "method": "ANY",
+      "path": "/api/wedding_arsenal/trackLists",
+      "controller": "WeddingArsenal",
+      "action": "trackLists",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingArsenalController.php"
+    },
+    {
+      "id": "wedding_arsenal.blockLists",
+      "method": "ANY",
+      "path": "/api/wedding_arsenal/blockLists",
+      "controller": "WeddingArsenal",
+      "action": "blockLists",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingArsenalController.php"
+    },
+    {
+      "id": "wedding_arsenal.flowLists",
+      "method": "ANY",
+      "path": "/api/wedding_arsenal/flowLists",
+      "controller": "WeddingArsenal",
+      "action": "flowLists",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingArsenalController.php"
+    },
+    {
+      "id": "wedding_arsenal.dayPlanLists",
+      "method": "ANY",
+      "path": "/api/wedding_arsenal/dayPlanLists",
+      "controller": "WeddingArsenal",
+      "action": "dayPlanLists",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingArsenalController.php"
+    },
+    {
+      "id": "wedding_arsenal.cloneToStaff",
+      "method": "ANY",
+      "path": "/api/wedding_arsenal/cloneToStaff",
+      "controller": "WeddingArsenal",
+      "action": "cloneToStaff",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingArsenalController.php"
+    },
+    {
+      "id": "wedding_live.cockpit",
+      "method": "ANY",
+      "path": "/api/wedding_live/cockpit",
+      "controller": "WeddingLive",
+      "action": "cockpit",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingLiveController.php"
+    },
+    {
+      "id": "wedding_live.advanceScene",
+      "method": "ANY",
+      "path": "/api/wedding_live/advanceScene",
+      "controller": "WeddingLive",
+      "action": "advanceScene",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingLiveController.php"
+    },
+    {
+      "id": "wedding_live.updatePropHandover",
+      "method": "ANY",
+      "path": "/api/wedding_live/updatePropHandover",
+      "controller": "WeddingLive",
+      "action": "updatePropHandover",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingLiveController.php"
+    },
+    {
+      "id": "wedding_live.shiftTimeline",
+      "method": "ANY",
+      "path": "/api/wedding_live/shiftTimeline",
+      "controller": "WeddingLive",
+      "action": "shiftTimeline",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingLiveController.php"
+    },
+    {
+      "id": "wedding_live.toggleTimelineDone",
+      "method": "ANY",
+      "path": "/api/wedding_live/toggleTimelineDone",
+      "controller": "WeddingLive",
+      "action": "toggleTimelineDone",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingLiveController.php"
+    },
+    {
+      "id": "wedding_live.generatePadCode",
+      "method": "ANY",
+      "path": "/api/wedding_live/generatePadCode",
+      "controller": "WeddingLive",
+      "action": "generatePadCode",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingLiveController.php"
+    },
+    {
+      "id": "wedding_live.saveMemorialPhotos",
+      "method": "ANY",
+      "path": "/api/wedding_live/saveMemorialPhotos",
+      "controller": "WeddingLive",
+      "action": "saveMemorialPhotos",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingLiveController.php"
+    },
+    {
+      "id": "wedding_live.publishMemorial",
+      "method": "ANY",
+      "path": "/api/wedding_live/publishMemorial",
+      "controller": "WeddingLive",
+      "action": "publishMemorial",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingLiveController.php"
+    },
+    {
+      "id": "wedding_live.saveAsTemplate",
+      "method": "ANY",
+      "path": "/api/wedding_live/saveAsTemplate",
+      "controller": "WeddingLive",
+      "action": "saveAsTemplate",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingLiveController.php"
+    },
+    {
+      "id": "wedding_live.padSnapshot",
+      "method": "ANY",
+      "path": "/api/wedding_live/padSnapshot",
+      "controller": "WeddingLive",
+      "action": "padSnapshot",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingLiveController.php"
+    },
+    {
+      "id": "wedding_live.padAdvanceScene",
+      "method": "ANY",
+      "path": "/api/wedding_live/padAdvanceScene",
+      "controller": "WeddingLive",
+      "action": "padAdvanceScene",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingLiveController.php"
+    },
+    {
+      "id": "wedding_live.padUpdateProp",
+      "method": "ANY",
+      "path": "/api/wedding_live/padUpdateProp",
+      "controller": "WeddingLive",
+      "action": "padUpdateProp",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingLiveController.php"
+    },
+    {
+      "id": "wedding_live.memorialCard",
+      "method": "ANY",
+      "path": "/api/wedding_live/memorialCard",
+      "controller": "WeddingLive",
+      "action": "memorialCard",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingLiveController.php"
+    },
+    {
+      "id": "wedding_workspace.coupleHub",
+      "method": "ANY",
+      "path": "/api/wedding_workspace/coupleHub",
+      "controller": "WeddingWorkspace",
+      "action": "coupleHub",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingWorkspaceController.php"
+    },
+    {
+      "id": "wedding_workspace.programDetail",
+      "method": "ANY",
+      "path": "/api/wedding_workspace/programDetail",
+      "controller": "WeddingWorkspace",
+      "action": "programDetail",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingWorkspaceController.php"
+    },
+    {
+      "id": "wedding_workspace.swapTrack",
+      "method": "ANY",
+      "path": "/api/wedding_workspace/swapTrack",
+      "controller": "WeddingWorkspace",
+      "action": "swapTrack",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingWorkspaceController.php"
+    },
+    {
+      "id": "wedding_workspace.sceneFeedback",
+      "method": "ANY",
+      "path": "/api/wedding_workspace/sceneFeedback",
+      "controller": "WeddingWorkspace",
+      "action": "sceneFeedback",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingWorkspaceController.php"
+    },
+    {
+      "id": "wedding_workspace.confirmFinal",
+      "method": "ANY",
+      "path": "/api/wedding_workspace/confirmFinal",
+      "controller": "WeddingWorkspace",
+      "action": "confirmFinal",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingWorkspaceController.php"
+    },
+    {
+      "id": "wedding_workspace.kinCard",
+      "method": "ANY",
+      "path": "/api/wedding_workspace/kinCard",
+      "controller": "WeddingWorkspace",
+      "action": "kinCard",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingWorkspaceController.php"
+    },
+    {
+      "id": "wedding_workspace.materialsAndSpeeches",
+      "method": "ANY",
+      "path": "/api/wedding_workspace/materialsAndSpeeches",
+      "controller": "WeddingWorkspace",
+      "action": "materialsAndSpeeches",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingWorkspaceController.php"
+    },
+    {
+      "id": "wedding_workspace.coupleUpdateMaterial",
+      "method": "ANY",
+      "path": "/api/wedding_workspace/coupleUpdateMaterial",
+      "controller": "WeddingWorkspace",
+      "action": "coupleUpdateMaterial",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingWorkspaceController.php"
+    },
+    {
+      "id": "wedding_workspace.saveSpeech",
+      "method": "ANY",
+      "path": "/api/wedding_workspace/saveSpeech",
+      "controller": "WeddingWorkspace",
+      "action": "saveSpeech",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingWorkspaceController.php"
     }
   ]
 }

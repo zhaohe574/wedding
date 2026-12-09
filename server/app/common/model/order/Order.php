@@ -2843,6 +2843,12 @@ class Order extends BaseModel
         } catch (\Throwable $e) {
             Log::error('订单完成发送通知失败 order_id=' . $orderId . ' error=' . $e->getMessage());
         }
+
+        try {
+            \app\common\service\WeddingLiveExecutionService::onOrderCompleted($orderId);
+        } catch (\Throwable $e) {
+            Log::error('订单完成生成婚礼声音纪念卡草稿失败 order_id=' . $orderId . ' error=' . $e->getMessage());
+        }
     }
 
     /**
