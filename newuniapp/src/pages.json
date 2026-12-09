@@ -1041,6 +1041,103 @@
                     "meta": { "auth": true }
                 }
             ]
+        },
+        {
+            "root": "packages/pkg-wedding",
+            "pages": [
+                {
+                    "path": "pages/couple-hub/couple-hub",
+                    "style": {
+                        // #ifndef H5
+                        "navigationStyle": "custom",
+                        // #endif
+                        // #ifdef H5
+                        "navigationBarTitleText": "专属备婚空间",
+                        // #endif
+                        "enablePullDownRefresh": false
+                    },
+                    "meta": { "auth": false }
+                },
+                {
+                    "path": "pages/audio-rehearsal/audio-rehearsal",
+                    "style": {
+                        // #ifndef H5
+                        "navigationStyle": "custom",
+                        // #endif
+                        // #ifdef H5
+                        "navigationBarTitleText": "听觉彩排",
+                        // #endif
+                        "enablePullDownRefresh": false
+                    },
+                    "meta": { "auth": false }
+                },
+                {
+                    "path": "pages/materials-speech/materials-speech",
+                    "style": {
+                        // #ifndef H5
+                        "navigationStyle": "custom",
+                        // #endif
+                        // #ifdef H5
+                        "navigationBarTitleText": "物资与致辞",
+                        // #endif
+                        "enablePullDownRefresh": false
+                    },
+                    "meta": { "auth": false }
+                },
+                {
+                    "path": "pages/kin-role-card/kin-role-card",
+                    "style": {
+                        // #ifndef H5
+                        "navigationStyle": "custom",
+                        // #endif
+                        // #ifdef H5
+                        "navigationBarTitleText": "亲友任务卡",
+                        // #endif
+                        "enablePullDownRefresh": false
+                    },
+                    "meta": { "auth": false }
+                },
+                {
+                    "path": "pages/director-soundpad/director-soundpad",
+                    "style": {
+                        // #ifndef H5
+                        "navigationStyle": "custom",
+                        // #endif
+                        // #ifdef H5
+                        "navigationBarTitleText": "督导离线音控台",
+                        // #endif
+                        "pageOrientation": "auto",
+                        "enablePullDownRefresh": false
+                    },
+                    "meta": { "auth": false }
+                },
+                {
+                    "path": "pages/live-cockpit/live-cockpit",
+                    "style": {
+                        // #ifndef H5
+                        "navigationStyle": "custom",
+                        // #endif
+                        // #ifdef H5
+                        "navigationBarTitleText": "现场作战舱",
+                        // #endif
+                        "enablePullDownRefresh": false
+                    },
+                    "meta": { "auth": true }
+                },
+                {
+                    "path": "pages/memorial-card/memorial-card",
+                    "style": {
+                        // #ifndef H5
+                        "navigationStyle": "custom",
+                        // #endif
+                        // #ifdef H5
+                        "navigationBarTitleText": "婚礼声音纪念卡",
+                        // #endif
+                        "enablePullDownRefresh": false
+                    },
+                    "meta": { "auth": false }
+                }
+            ]
         }
     ],
     "preloadRule": {

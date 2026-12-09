@@ -190,6 +190,23 @@
                 </view>
             </view>
 
+            <!-- 专属备婚空间：仅有效履约态（待服务 / 服务中 / 已完成 / 已评价） -->
+            <view
+                v-if="showWeddingHub"
+                class="hub-entry"
+                hover-class="is-pressed"
+                @tap="goWeddingHub"
+            >
+                <view class="hub-entry__mark">
+                    <tn-icon name="headset" :size="30" />
+                </view>
+                <view class="hub-entry__body">
+                    <text class="hub-entry__title">专属备婚空间 · 听觉彩排</text>
+                    <text class="hub-entry__desc">逐幕试听与仪式定稿</text>
+                </view>
+                <tn-icon name="right" :size="24" class="hub-entry__arrow" />
+            </view>
+
             <!-- 待办卡：只有真实待办才渲染 -->
             <view v-if="todos.length || order.order_sn" class="card2">
                 <template v-if="todos.length">
@@ -543,6 +560,9 @@ let timer: any = null
 
 const statusNum = computed(() => Number(order.value?.order_status))
 const isTerminal = computed(() => [4, 5, 6, 8, 9, 10].includes(statusNum.value))
+
+/** 专属备婚空间入口：只在有效履约态露出（待服务 / 服务中 / 已完成 / 已评价） */
+const showWeddingHub = computed(() => [2, 3, 4, 5].includes(statusNum.value))
 
 const statusTitle = computed(() => {
     const mapped = resolveStatusLabel(ORDER_STATUS_NAME_MAP as any, statusNum.value)
@@ -1195,6 +1215,13 @@ function goConsult() {
     })
 }
 
+function goWeddingHub() {
+    if (!orderId.value) return
+    uni.navigateTo({
+        url: `/packages/pkg-wedding/pages/couple-hub/couple-hub?order_id=${orderId.value}`
+    })
+}
+
 /* ---------------- 数据 ---------------- */
 
 /** 从预约确认页直达：首屏加载成功且当前确实可支付时，主动拉起一次收银台 */
@@ -1700,6 +1727,55 @@ onUnload(() => stopCountdown())
         font-size: var(--fs-xs);
         font-weight: var(--fw-semibold);
         color: var(--c-ink);
+    }
+}
+
+/* 专属备婚空间入口：紧凑一行，不抢服务信息与待办的主视觉 */
+.hub-entry {
+    display: flex;
+    align-items: center;
+    gap: 18rpx;
+    margin: 21rpx 42rpx 0;
+    padding: 22rpx 26rpx;
+    border-radius: var(--r-md);
+    background: var(--c-surface);
+    border: 1rpx solid var(--c-card-border);
+    box-shadow: var(--shadow-card);
+
+    &__mark {
+        flex: none;
+        width: 68rpx;
+        height: 68rpx;
+        border-radius: var(--r-20);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--c-brand-bg);
+        color: var(--c-brand-text);
+    }
+
+    &__body {
+        flex: 1;
+        min-width: 0;
+    }
+
+    &__title {
+        display: block;
+        font-size: var(--fs-xs);
+        font-weight: var(--fw-medium);
+        color: var(--c-ink);
+    }
+
+    &__desc {
+        display: block;
+        margin-top: 4rpx;
+        font-size: var(--fs-18);
+        color: var(--c-ink-3);
+    }
+
+    &__arrow {
+        flex: none;
+        color: var(--c-ink-3);
     }
 }
 

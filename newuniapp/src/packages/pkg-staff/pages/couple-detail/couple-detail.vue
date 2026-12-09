@@ -110,6 +110,28 @@
                         >
                             <text class="hero-btn__text">作战面板</text>
                         </view>
+                        <view
+                            v-if="
+                                detail.profile.source_type === 'order' &&
+                                detail.profile.order_id > 0
+                            "
+                            hover-class="is-pressed"
+                            class="hero-btn"
+                            @tap="goLiveCockpit"
+                        >
+                            <text class="hero-btn__text">现场作战舱</text>
+                        </view>
+                        <view
+                            v-if="
+                                detail.profile.source_type === 'order' &&
+                                detail.profile.order_id > 0
+                            "
+                            hover-class="is-pressed"
+                            class="hero-btn"
+                            @tap="goAudioRehearsal"
+                        >
+                            <text class="hero-btn__text">听觉彩排</text>
+                        </view>
                     </view>
                 </view>
 
@@ -730,6 +752,22 @@ function goOrderDetail(): void {
     navigate({
         path: '/packages/pkg-staff/pages/order-detail/order-detail',
         query: { id: p.order_id }
+    })
+}
+
+function goLiveCockpit(): void {
+    const oid = Number(detail.value?.profile?.order_id || 0)
+    if (!oid) return
+    uni.navigateTo({
+        url: '/packages/pkg-wedding/pages/live-cockpit/live-cockpit?order_id=' + oid
+    })
+}
+
+function goAudioRehearsal(): void {
+    const oid = Number(detail.value?.profile?.order_id || 0)
+    if (!oid) return
+    uni.navigateTo({
+        url: '/packages/pkg-wedding/pages/audio-rehearsal/audio-rehearsal?order_id=' + oid
     })
 }
 

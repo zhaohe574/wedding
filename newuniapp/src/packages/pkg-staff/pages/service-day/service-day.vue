@@ -384,6 +384,14 @@
                                     @click="goCoupleDetail('order', item.order_id)"
                                 />
                                 <base-button
+                                    v-if="!isCommercialOrder(item)"
+                                    text="现场作战舱"
+                                    variant="ghost"
+                                    size="sm"
+                                    :block="false"
+                                    @click="goLiveCockpit(item.order_id)"
+                                />
+                                <base-button
                                     text="订单详情"
                                     variant="text"
                                     size="sm"
@@ -929,6 +937,13 @@ function goCoupleDetail(sourceType: 'order' | 'manual', targetId: number): void 
     navigate({
         path: '/packages/pkg-staff/pages/couple-detail/couple-detail',
         query: { source: sourceType, id: targetId }
+    })
+}
+
+function goLiveCockpit(orderId: number): void {
+    if (!orderId) return
+    uni.navigateTo({
+        url: '/packages/pkg-wedding/pages/live-cockpit/live-cockpit?order_id=' + orderId
     })
 }
 
