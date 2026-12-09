@@ -289,6 +289,64 @@ class OrderLogic extends BaseLogic
         $data = array_merge($data, Order::getConfirmTimeoutSummary($order));
         $data['refundable_amount'] = OrderRefundService::getRefundableAmount((int)$order->id);
         $data['can_admin_refund'] = OrderRefundService::canAdminApplyRefund($order);
+
+        $isCommercial = $order->isCommercialOrder();
+        $isTempCustomer = !$isCommercial && (int)$order->user_id === 0;
+        $receiptPending = !empty($data['receipt_pending']);
+        $voucherPending = trim((string)($order->pay_voucher ?? '')) !== ''
+            && (int)($order->pay_voucher_status ?? -1) === Order::VOUCHER_STATUS_PENDING;
+        $orderStatus = (int)$order->order_status;
+        $isUnpaidPending = $orderStatus === Order::STATUS_PENDING_PAY && round((float)$order->paid_amount, 2) <= 0;
+
+        $mainItem = null;
+        foreach (($data['items'] ?? []) as $orderItem) {
+            if (
+                (int)($orderItem['item_type'] ?? OrderItem::TYPE_SERVICE) === OrderItem::TYPE_SERVICE
+                && (int)($orderItem['item_status'] ?? 0) !== OrderItem::STATUS_CANCELLED
+            ) {
+                $mainItem = $orderItem;
+                break;
+            }
+        }
+        $data['order_type'] = (int)$order->order_type;
+        $data['order_type_desc'] = Order::getOrderTypeText((int)$order->order_type);
+        $data['is_commercial'] = $isCommercial ? 1 : 0;
+        $data['is_temp_customer'] = $isTempCustomer ? 1 : 0;
+        $data['main_staff_id'] = (int)($mainItem['staff_id'] ?? 0);
+        $data['main_staff_name'] = (string)($mainItem['staff_name'] ?? '');
+        $data['main_package_id'] = (int)($mainItem['package_id'] ?? 0);
+        $data['main_package_name'] = (string)($mainItem['package_name'] ?? '');
+        $data['commercial_title'] = $isCommercial ? (string)($mainItem['package_name'] ?? '') : '';
+        $data['can_bind_user'] = !$isCommercial
+            && (int)$order->user_id === 0
+            && !in_array($orderStatus, [Order::STATUS_CANCELLED, Order::STATUS_USER_DELETED, Order::STATUS_REFUNDED], true)
+            && !$receiptPending
+            && !$voucherPending;
+        $data['can_upload_offline_voucher'] = $orderStatus === Order::STATUS_PENDING_PAY
+            && ($isCommercial || $order->getResolvedPaymentChannel() === Order::PAYMENT_CHANNEL_OFFLINE)
+            && !$receiptPending
+            && !$voucherPending;
+        $data['can_staff_cancel'] = in_array($orderStatus, [Order::STATUS_PENDING_CONFIRM, Order::STATUS_PENDING_PAY], true)
+            && round((float)$order->paid_amount, 2) <= 0
+            && (int)($order->complete_time ?? 0) === 0
+            && !$receiptPending
+            && !$voucherPending;
+        $data['receipt_phases'] = [];
+        if ($orderStatus === Order::STATUS_PENDING_PAY
+            && ($isCommercial || $order->getResolvedPaymentChannel() === Order::PAYMENT_CHANNEL_OFFLINE)) {
+            foreach ([1 => '定金', 2 => '尾款', 3 => '全款'] as $phase => $phaseLabel) {
+                try {
+                    $phaseAmount = \app\common\service\OrderReceiptService::phaseAmount($order, $phase);
+                    $data['receipt_phases'][] = ['value' => $phase, 'label' => $phaseLabel, 'amount' => $phaseAmount];
+                } catch (\Throwable $e) {
+                }
+            }
+        }
+        $data['can_confirm_offline_pay'] = $isCommercial
+            && $orderStatus === Order::STATUS_PENDING_PAY
+            && !$receiptPending;
+        $data['can_edit_unpaid'] = $isUnpaidPending && !$receiptPending && !$voucherPending;
+
         $pendingRefundMap = OrderRefundService::getPendingRefundOrderIdMap([(int)$order->id]);
         $data['can_admin_cancel'] = in_array(
             (int)$order->order_status,
@@ -530,6 +588,75 @@ class OrderLogic extends BaseLogic
     }
 
     /**
+     * @notes 录入商单
+     * @param array $params
+     * @return bool
+     */
+    public static function addCommercial(array $params): bool
+    {
+        try {
+            \app\common\service\ManualOrderService::createCommercial(
+                $params,
+                (int)($params['admin_id'] ?? 0),
+                (int)($params['source'] ?? Order::SOURCE_ADMIN),
+                (int)($params['creator_user_id'] ?? 0)
+            );
+            return true;
+        } catch (\Throwable $e) {
+            self::setError($e->getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * @notes 后台上传线下收款凭证（待审核）
+     * @param array $params
+     * @return bool
+     */
+    public static function uploadOfflineVoucher(array $params): bool
+    {
+        try {
+            \app\common\service\OrderReceiptService::submitByAdmin(
+                (int)($params['admin_id'] ?? 0),
+                [
+                    'order_id' => (int)($params['id'] ?? 0),
+                    'voucher' => (string)($params['voucher'] ?? ''),
+                    'pay_type' => (int)($params['pay_type'] ?? 0),
+                    'collection_owner' => isset($params['collection_owner']) && $params['collection_owner'] !== '' ? (int)$params['collection_owner'] : null,
+                ],
+                (int)($params['staff_scope_id'] ?? 0)
+            );
+            return true;
+        } catch (\Throwable $e) {
+            self::setError($e->getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * @notes 将临时客户订单绑定到线上用户
+     * @param array $params
+     * @return bool
+     */
+    public static function bindUser(array $params): bool
+    {
+        try {
+            \app\common\service\ManualOrderService::bindTempOrderToUser(
+                (int)($params['id'] ?? 0),
+                (int)($params['user_id'] ?? 0),
+                OrderLog::OPERATOR_ADMIN,
+                (int)($params['admin_id'] ?? 0),
+                !empty($params['sync_contact']),
+                !empty($params['switch_to_online_pay'])
+            );
+            return true;
+        } catch (\Throwable $e) {
+            self::setError($e->getMessage());
+            return false;
+        }
+    }
+
+    /**
      * @notes 后台创建订单
      * @param array $params
      * @return bool
@@ -628,8 +755,9 @@ class OrderLogic extends BaseLogic
             ]);
 
             // 创建订单项
+            $createdItems = [];
             foreach ($items as $item) {
-                OrderItem::create([
+                $createdItems[] = OrderItem::create([
                     'order_id' => $order->id,
                     'staff_id' => $item['staff_id'] ?? 0,
                     'package_id' => $item['package_id'] ?? 0,
@@ -653,16 +781,30 @@ class OrderLogic extends BaseLogic
 
             }
 
+            // 人工建单即预占档期：后台旧建单入口同样保持该不变量
+            foreach ($createdItems as $createdItem) {
+                $itemStaffId = (int)$createdItem->staff_id;
+                $itemDate = trim((string)$createdItem->service_date);
+                if ($itemStaffId <= 0 || $itemDate === '') {
+                    continue;
+                }
+                $reservedSchedule = Schedule::reserveForManualOrder(
+                    $itemStaffId,
+                    $itemDate,
+                    (int)$order->id,
+                    Order::SOURCE_ADMIN
+                );
+                $createdItem->schedule_id = (int)$reservedSchedule->id;
+                $createdItem->update_time = time();
+                $createdItem->save();
+            }
+
             Order::syncPendingPayDeadline($order);
 
             // 记录日志
             OrderLog::addLog($order->id, OrderLog::OPERATOR_ADMIN, $params['admin_id'], 'create', 0, Order::STATUS_PENDING_PAY, '后台创建订单');
 
             $createdOrderId = (int)$order->id;
-
-            if ($createdOrderId > 0) {
-                OrderNotificationService::notifyUserOnOrderConfirmed($createdOrderId, '后台已为您创建订单', '订单%s已创建，请尽快完成支付。', '订单已创建，请支付', 'order_created');
-            }
 
             Db::commit();
             // 事务已提交，立即释放命名锁
@@ -690,7 +832,8 @@ class OrderLogic extends BaseLogic
     public static function edit(array $params): bool
     {
         try {
-            $order = Order::find($params['id']);
+            $orderId = (int)$params['id'];
+            $order = Order::find($orderId);
             if (!$order) {
                 self::setError('订单不存在');
                 return false;
@@ -737,10 +880,180 @@ class OrderLogic extends BaseLogic
             if (isset($params['district_name'])) {
                 $params['service_district'] = $params['district_name'];
             }
-            
+
             foreach ($allowFields as $field) {
                 if (isset($params[$field])) {
                     $updateData[$field] = $params[$field];
+                }
+            }
+
+            $newPayAmount = null;
+            if (isset($params['pay_amount']) && $params['pay_amount'] !== '') {
+                $newPayAmount = round((float)$params['pay_amount'], 2);
+                if ($newPayAmount <= 0) {
+                    throw new \RuntimeException('调整后的订单金额必须大于0');
+                }
+            }
+            $packageId = (int)($params['package_id'] ?? 0);
+            $priceEditRequested = $newPayAmount !== null || $packageId > 0;
+            $isUnpaidPending = (int)$order->order_status === Order::STATUS_PENDING_PAY
+                && round((float)$order->paid_amount, 2) <= 0;
+            if ($priceEditRequested && !$isUnpaidPending) {
+                throw new \RuntimeException('仅待支付且未收款订单支持调整报价或套餐');
+            }
+
+            if ($priceEditRequested) {
+                Db::startTrans();
+                try {
+                    $locked = Order::where('id', $orderId)->lock(true)->find();
+                    if (!$locked) {
+                        throw new \RuntimeException('订单不存在');
+                    }
+                    if ((int)$locked->order_status !== Order::STATUS_PENDING_PAY || round((float)$locked->paid_amount, 2) > 0) {
+                        throw new \RuntimeException('仅待支付且未收款订单支持调整报价或套餐');
+                    }
+                    \app\common\service\OrderReceiptService::assertNoPending($orderId);
+                    if ($locked->isOfflineVoucherPending()) {
+                        throw new \RuntimeException('当前订单存在待审核的线下凭证，请先完成凭证审核后再调整');
+                    }
+
+                    $mainItem = OrderItem::where('order_id', $orderId)
+                        ->where('item_type', OrderItem::TYPE_SERVICE)
+                        ->where('item_status', '<>', OrderItem::STATUS_CANCELLED)
+                        ->order('id', 'asc')
+                        ->lock(true)
+                        ->find();
+                    if (!$mainItem) {
+                        throw new \RuntimeException('未找到可编辑的主服务项');
+                    }
+
+                    $packageChanged = false;
+                    if ($packageId > 0) {
+                        if ($locked->isCommercialOrder()) {
+                            throw new \RuntimeException('商单不支持调整服务套餐');
+                        }
+                        $package = ServicePackage::where('id', $packageId)
+                            ->where('staff_id', (int)$mainItem->staff_id)
+                            ->whereNull('delete_time')
+                            ->where('is_show', 1)
+                            ->find();
+                        if (!$package) {
+                            throw new \RuntimeException('套餐不存在、已下架或不属于当前主服务人员');
+                        }
+
+                        $resolved = PackageRegionPriceService::applyResolvedPrices([[
+                            'id' => (int)$package->id,
+                            'price' => (float)$package->price,
+                        ]], [
+                            'province_code' => (string)$locked->service_province_code,
+                            'province_name' => (string)$locked->service_province,
+                            'city_code' => (string)$locked->service_city_code,
+                            'city_name' => (string)$locked->service_city,
+                            'district_code' => (string)$locked->service_district_code,
+                            'district_name' => (string)$locked->service_district,
+                        ], false);
+                        $resolvedPrice = round((float)($resolved[0]['price'] ?? $package->price), 2);
+
+                        $mainItem->package_id = (int)$package->id;
+                        $mainItem->package_name = (string)$package->name;
+                        $mainItem->package_description = OrderItem::resolvePackageDescription(
+                            (int)$package->id,
+                            (string)($package->description ?? '')
+                        );
+                        $packageChanged = true;
+                        if ($newPayAmount === null && $resolvedPrice > 0) {
+                            $newPayAmount = $resolvedPrice;
+                        }
+                    }
+
+                    $oldPayAmount = round((float)$locked->pay_amount, 2);
+                    $priceChanged = $newPayAmount !== null
+                        && $newPayAmount > 0
+                        && round($newPayAmount - $oldPayAmount, 2) !== 0.0;
+                    if ($priceChanged) {
+                        $relatedItemsTotal = round((float)OrderItem::where('order_id', $orderId)
+                            ->where('id', '<>', (int)$mainItem->id)
+                            ->where('item_type', OrderItem::TYPE_RELATED_STAFF)
+                            ->where('item_status', '<>', OrderItem::STATUS_CANCELLED)
+                            ->sum('subtotal'), 2);
+                        $legacyAddonItemsTotal = round((float)OrderItem::where('order_id', $orderId)
+                            ->where('id', '<>', (int)$mainItem->id)
+                            ->where('item_type', OrderItem::TYPE_CUSTOM_OPTION)
+                            ->where('item_status', '<>', OrderItem::STATUS_CANCELLED)
+                            ->sum('subtotal'), 2);
+                        $snapshotAddonTotal = round((float)OrderItemAddon::where('order_id', $orderId)
+                            ->where('status', OrderItemAddon::STATUS_ACTIVE)
+                            ->sum('subtotal'), 2);
+                        $addonTotal = round($legacyAddonItemsTotal + $snapshotAddonTotal, 2);
+                        $discountAmount = round(max((float)$locked->discount_amount, 0), 2);
+                        $newTotalAmount = round(max($newPayAmount + $discountAmount, $newPayAmount), 2);
+                        $newMainItemPrice = round($newTotalAmount - $relatedItemsTotal - $addonTotal, 2);
+                        if ($newMainItemPrice <= 0) {
+                            throw new \RuntimeException('调整后的订单金额不能低于协作服务与附加项合计金额');
+                        }
+                        $locked->total_amount = $newTotalAmount;
+                        $locked->pay_amount = $newPayAmount;
+                        $locked->addon_amount = $addonTotal;
+
+                        if (!$locked->isCommercialOrder()) {
+                            $split = Order::calculatePaymentSplit($newPayAmount);
+                            $locked->deposit_amount = round((float)$split['deposit_amount'], 2);
+                            $locked->balance_amount = round((float)$split['balance_amount'], 2);
+                            $locked->deposit_mode_enabled = (int)$split['deposit_mode_enabled'];
+                            $locked->deposit_type_snapshot = (string)$split['deposit_type'];
+                            $locked->deposit_value_snapshot = (float)$split['deposit_value'];
+                            $locked->deposit_remark_snapshot = (string)$split['deposit_remark'];
+                        } else {
+                            $locked->deposit_mode_enabled = 0;
+                            $locked->deposit_amount = 0;
+                            $locked->balance_amount = 0;
+                            $locked->deposit_type_snapshot = '';
+                            $locked->deposit_value_snapshot = 0;
+                            $locked->deposit_remark_snapshot = '';
+                        }
+
+                        $mainItem->price = $newMainItemPrice;
+                        $mainItem->subtotal = $newMainItemPrice;
+                        $locked->update_time = time();
+                        $locked->save();
+                    }
+
+                    if ($priceChanged || $packageChanged) {
+                        $mainItem->update_time = time();
+                        $mainItem->save();
+                    }
+
+                    if ($priceChanged) {
+                        OrderLog::addLog(
+                            $orderId,
+                            OrderLog::OPERATOR_ADMIN,
+                            (int)$params['admin_id'],
+                            'edit_price',
+                            (int)$locked->order_status,
+                            (int)$locked->order_status,
+                            '调整订单报价：' . number_format($oldPayAmount, 2, '.', '') . ' → '
+                                . number_format($newPayAmount, 2, '.', '') . ($packageChanged ? '，并更换服务套餐' : '')
+                        );
+                    } elseif ($packageChanged) {
+                        OrderLog::addLog(
+                            $orderId,
+                            OrderLog::OPERATOR_ADMIN,
+                            (int)$params['admin_id'],
+                            'edit_package',
+                            (int)$locked->order_status,
+                            (int)$locked->order_status,
+                            '更换服务套餐：' . (string)$mainItem->package_name
+                        );
+                    }
+
+                    if ($packageChanged) {
+                        StaffScheduleConfirmLetterService::markOutdatedByOrderId($orderId);
+                    }
+
+                    Db::commit();
+                } catch (\Throwable $e) {
+                    Db::rollback();
+                    throw $e;
                 }
             }
 
@@ -914,6 +1227,14 @@ class OrderLogic extends BaseLogic
                 throw new \RuntimeException('当前订单状态不允许此操作');
             }
 
+            // 仅商单待收款订单允许后台线下确认收款
+            if (!$order->isCommercialOrder()) {
+                if ($order->getResolvedPaymentChannel() !== Order::PAYMENT_CHANNEL_OFFLINE) {
+                    throw new \RuntimeException('当前订单为线上支付模式，不支持后台线下确认收款');
+                }
+                throw new \RuntimeException('正常订单须先提交线下收款凭证再由后台审核通过，不可跳过审核直接确认收款');
+            }
+
             $order->applyOfflineCollectionPaymentChannelPolicy(false);
 
             if ($order->getResolvedPaymentChannel() !== Order::PAYMENT_CHANNEL_OFFLINE) {
@@ -940,7 +1261,7 @@ class OrderLogic extends BaseLogic
                 throw new \RuntimeException('支付阶段已变化，请刷新订单后重试');
             }
             self::validateOfflinePayAmount($order, $payType, $payAmount, $expectedPayAmount);
-            $receipt = Payment::validateOfflineReceipt($params);
+            $receipt = Payment::validateOfflineReceipt($params, false);
 
             // 先写入支付记录，提交后再处理冲突订单，避免并发抢档交叉持锁。
             if (Order::isFirstPaidStage($payType)) {
@@ -969,14 +1290,12 @@ class OrderLogic extends BaseLogic
             $order->payment_channel = Order::PAYMENT_CHANNEL_OFFLINE;
             $order->paid_amount = round((float)($order->paid_amount ?? 0) + (float)$payAmount, 2);
             StaffScheduleConfirmLetterService::markOutdatedByOrderId((int)$order->id);
-            $voucher = trim((string)($params['voucher'] ?? ''));
-            if ($voucher !== '') {
-                $order->pay_voucher = $voucher;
-                $order->pay_voucher_status = Order::VOUCHER_STATUS_APPROVED;
-                $order->pay_voucher_audit_admin_id = (int)$params['admin_id'];
-                $order->pay_voucher_audit_time = time();
-                $order->pay_voucher_audit_remark = '后台确认线下收款';
-            }
+            $voucher = trim((string)($receipt['pay_voucher'] ?? ''));
+            $order->pay_voucher = $voucher;
+            $order->pay_voucher_status = Order::VOUCHER_STATUS_APPROVED;
+            $order->pay_voucher_audit_admin_id = (int)$params['admin_id'];
+            $order->pay_voucher_audit_time = time();
+            $order->pay_voucher_audit_remark = '后台确认线下收款';
             $order->update_time = time();
             $order->save();
 
@@ -1054,26 +1373,28 @@ class OrderLogic extends BaseLogic
         $startDate = trim((string)($params['start_date'] ?? ''));
         $endDate = trim((string)($params['end_date'] ?? ''));
         $staffId = (int)($params['staff_id'] ?? 0);
+        $bizScope = trim((string)($params['biz_scope'] ?? 'all'));
+        if (!in_array($bizScope, ['all', 'normal', 'commercial'], true)) {
+            $bizScope = 'all';
+        }
 
-        $query = Order::where([]);
+        $startTime = null;
+        $endTime = null;
         if ($startDate !== '' || $endDate !== '') {
             $startTime = strtotime($startDate !== '' ? $startDate : '1970-01-01');
             $endTime = strtotime(($endDate !== '' ? $endDate : date('Y-m-d')) . ' 23:59:59');
-            $query->whereBetween('create_time', [$startTime, $endTime]);
         }
 
-        if ($staffId > 0) {
-            $query->whereIn('id', function ($subQuery) use ($staffId) {
-                $subQuery->name('order_item')
-                    ->where('staff_id', $staffId)
-                    ->field('order_id');
-            });
-        }
+        // 三组业务口径明细：全部 / 正常订单 / 商单
+        $bizSummary = [
+            'all' => self::buildBizSummary(null, $startTime, $endTime, $staffId),
+            'normal' => self::buildBizSummary('normal', $startTime, $endTime, $staffId),
+            'commercial' => self::buildBizSummary('commercial', $startTime, $endTime, $staffId),
+        ];
 
-        // 总订单数
-        $totalOrders = (clone $query)->count();
-
-        // 各状态订单数
+        // 各状态订单数（按业务范围筛选）
+        $statusQuery = self::buildOrderStatisticsQuery($startTime, $endTime, $staffId);
+        self::applyBizScopeFilter($statusQuery, $bizScope);
         $statusCounts = [];
         foreach ([
             Order::STATUS_PENDING_CONFIRM => '待确认',
@@ -1091,11 +1412,82 @@ class OrderLogic extends BaseLogic
             $statusCounts[] = [
                 'status' => $status,
                 'label' => $label,
-                'count' => (clone $query)->where('order_status', $status)->count(),
+                'count' => (clone $statusQuery)->where('order_status', $status)->count(),
             ];
         }
 
-        // 总金额
+        // 今日数据（全平台合并口径）
+        $todayQuery = self::buildOrderStatisticsQuery(strtotime(date('Y-m-d')), time(), $staffId);
+        $todayPaidOrders = (clone $todayQuery)->where('paid_amount', '>', 0)->count();
+
+        return [
+            'total_orders' => $bizSummary['all']['orders'],
+            'status_counts' => $statusCounts,
+            'total_amount' => $bizSummary['all']['total_amount'],
+            'paid_amount' => $bizSummary['all']['paid_amount'],
+            'today' => [
+                'orders' => $bizSummary['all']['today_orders'],
+                'paid_orders' => $todayPaidOrders,
+                'amount' => $bizSummary['all']['today_amount'],
+            ],
+            'biz_summary' => $bizSummary,
+        ];
+    }
+
+    /**
+     * @notes 构建订单统计基础查询
+     * @param int|null $startTime
+     * @param int|null $endTime
+     * @param int $staffId
+     * @return mixed
+     */
+    private static function buildOrderStatisticsQuery(?int $startTime, ?int $endTime, int $staffId)
+    {
+        $query = Order::where([]);
+        if ($startTime !== null && $endTime !== null) {
+            $query->whereBetween('create_time', [$startTime, $endTime]);
+        }
+        if ($staffId > 0) {
+            $query->whereIn('id', function ($subQuery) use ($staffId) {
+                $subQuery->name('order_item')
+                    ->where('staff_id', $staffId)
+                    ->field('order_id');
+            });
+        }
+        return $query;
+    }
+
+    /**
+     * @notes 按业务范围附加订单类型过滤
+     * @param mixed $query
+     * @param string $bizScope
+     * @return void
+     */
+    private static function applyBizScopeFilter($query, string $bizScope): void
+    {
+        if ($bizScope === 'normal') {
+            $query->where('order_type', '<>', Order::TYPE_COMMERCIAL);
+        } elseif ($bizScope === 'commercial') {
+            $query->where('order_type', '=', Order::TYPE_COMMERCIAL);
+        }
+    }
+
+    /**
+     * @notes 汇总单组业务口径的订单数与金额
+     * @param string|null $bizScope
+     * @param int|null $startTime
+     * @param int|null $endTime
+     * @param int $staffId
+     * @return array
+     */
+    private static function buildBizSummary(?string $bizScope, ?int $startTime, ?int $endTime, int $staffId): array
+    {
+        $query = self::buildOrderStatisticsQuery($startTime, $endTime, $staffId);
+        if ($bizScope !== null) {
+            self::applyBizScopeFilter($query, $bizScope);
+        }
+
+        $orders = (clone $query)->count();
         if ($staffId > 0) {
             $scopedOrders = (clone $query)->with(['items' => function ($itemQuery) {
                 $itemQuery->with(['addons' => function ($addonQuery) {
@@ -1110,48 +1502,36 @@ class OrderLogic extends BaseLogic
                 $paidAmount += (float)($masked['paid_amount'] ?? 0);
             }
         } else {
-            $totalAmount = (clone $query)->sum('total_amount');
-            $paidAmount = (clone $query)->sum('paid_amount');
+            $totalAmount = (float)(clone $query)->sum('total_amount');
+            $paidAmount = (float)(clone $query)->sum('paid_amount');
         }
 
-        // 今日数据
-        $todayStart = strtotime(date('Y-m-d'));
-        $todayEnd = time();
-        $todayQuery = Order::whereBetween('create_time', [$todayStart, $todayEnd]);
-        if ($staffId > 0) {
-            $todayQuery->whereIn('id', function ($subQuery) use ($staffId) {
-                $subQuery->name('order_item')
-                    ->where('staff_id', $staffId)
-                    ->field('order_id');
-            });
+        $todayQuery = self::buildOrderStatisticsQuery(strtotime(date('Y-m-d')), time(), $staffId);
+        if ($bizScope !== null) {
+            self::applyBizScopeFilter($todayQuery, $bizScope);
         }
         $todayOrders = (clone $todayQuery)->count();
-        $todayPaidOrders = (clone $todayQuery)->where('paid_amount', '>', 0)->count();
         if ($staffId > 0) {
-            $todayScopedOrders = (clone $todayQuery)->where('paid_amount', '>', 0)->with(['items' => function ($itemQuery) {
+            $todayRows = (clone $todayQuery)->with(['items' => function ($itemQuery) {
                 $itemQuery->with(['addons' => function ($addonQuery) {
                     $addonQuery->where('status', OrderItemAddon::STATUS_ACTIVE);
                 }]);
             }])->select()->toArray();
             $todayAmount = 0.0;
-            foreach ($todayScopedOrders as $scopedOrder) {
-                $masked = self::applyStaffVisibleOrderAmounts($scopedOrder, $staffId);
+            foreach ($todayRows as $todayRow) {
+                $masked = self::applyStaffVisibleOrderAmounts($todayRow, $staffId);
                 $todayAmount += (float)($masked['paid_amount'] ?? 0);
             }
         } else {
-            $todayAmount = (clone $todayQuery)->sum('paid_amount');
+            $todayAmount = (float)(clone $todayQuery)->sum('paid_amount');
         }
 
         return [
-            'total_orders' => $totalOrders,
-            'status_counts' => $statusCounts,
+            'orders' => $orders,
             'total_amount' => round($totalAmount, 2),
             'paid_amount' => round($paidAmount, 2),
-            'today' => [
-                'orders' => $todayOrders,
-                'paid_orders' => $todayPaidOrders,
-                'amount' => round($todayAmount, 2),
-            ],
+            'today_orders' => $todayOrders,
+            'today_amount' => round($todayAmount, 2),
         ];
     }
 
@@ -1198,6 +1578,12 @@ class OrderLogic extends BaseLogic
 
             if ((int)$order->order_status !== Order::STATUS_PENDING_PAY) {
                 throw new \RuntimeException('当前订单状态不允许此操作');
+            }
+
+            if (!$order->isCommercialOrder()
+                && (int)$order->user_id > 0
+                && $order->getResolvedPaymentChannel() === Order::PAYMENT_CHANNEL_ONLINE) {
+                throw new \RuntimeException('线上用户订单强制走线上收款，不支持线下凭证审核');
             }
 
             if ($order->getResolvedPaymentChannel() !== Order::PAYMENT_CHANNEL_OFFLINE) {

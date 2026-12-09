@@ -142,6 +142,7 @@ class ScheduleController extends BaseAdminController
                 return $this->fail('无权限操作');
             }
         }
+        $params['allow_admin_force'] = $staffScopeId <= 0;
         $result = ScheduleLogic::unlockSchedule($params);
         if (true === $result) {
             return $this->success('释放成功');
@@ -288,6 +289,7 @@ class ScheduleController extends BaseAdminController
             return $this->fail('无权限操作');
         }
         $params['admin_id'] = $this->adminId;
+        $params['allow_admin_force'] = false;
         $result = ScheduleLogic::unlockSchedule($params);
         if (true === $result) {
             return $this->success('释放成功', [], 1, 1);

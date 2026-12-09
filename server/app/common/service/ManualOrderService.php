@@ -30,34 +30,51 @@ use think\facade\Db;
 /** 后台与服务人员共用的手动建单规则，调用方负责授权与参数限制。 */
 class ManualOrderService
 {
-    private const PAYMENT_ENTRY_MODE_ONLINE_PENDING = 'online_pending';
-    private const PAYMENT_ENTRY_MODE_OFFLINE_VOUCHER = 'offline_voucher';
+    public const PAYMENT_ENTRY_MODE_ONLINE_PENDING = 'online_pending';
+    public const PAYMENT_ENTRY_MODE_OFFLINE_VOUCHER = 'offline_voucher';
     private const PAYMENT_ENTRY_MODE_OFFLINE_PAID = 'offline_paid';
 
+    /**
+     * 按客户绑定方式解析付款录入方式，兼容未选人时按前端意图预览。
+     */
     public static function resolveOfflinePaymentEntryMode(array $params): string
     {
-        $mode = trim((string)($params['payment_entry_mode'] ?? ''));
-        return match ($mode) {
-            self::PAYMENT_ENTRY_MODE_ONLINE_PENDING,
-            self::PAYMENT_ENTRY_MODE_OFFLINE_VOUCHER => $mode,
-            default => self::PAYMENT_ENTRY_MODE_OFFLINE_PAID,
-        };
+        $bindMode = trim((string)($params['bind_mode'] ?? ''));
+        $requested = trim((string)($params['payment_entry_mode'] ?? ''));
+        if (
+            $bindMode === 'user'
+            && (int)($params['user_id'] ?? 0) <= 0
+            && in_array($requested, [self::PAYMENT_ENTRY_MODE_ONLINE_PENDING, self::PAYMENT_ENTRY_MODE_OFFLINE_VOUCHER], true)
+        ) {
+            return $requested;
+        }
+
+        return OrderCreationService::resolvePaymentEntryMode(
+            $params,
+            (int)($params['user_id'] ?? 0),
+            Order::SOURCE_ADMIN,
+            false
+        );
+    }
+
+    /**
+     * 严格解析付款录入方式：显式传入非法组合时直接拒绝建单。
+     */
+    public static function resolveStrictPaymentEntryMode(array $params, int $userId): string
+    {
+        return OrderCreationService::resolvePaymentEntryMode($params, $userId, Order::SOURCE_ADMIN, true);
     }
 
     public static function getOfflinePaymentEntryModeDesc(string $entryMode): string
     {
-        return match ($entryMode) {
-            self::PAYMENT_ENTRY_MODE_ONLINE_PENDING => '待线上支付',
-            self::PAYMENT_ENTRY_MODE_OFFLINE_VOUCHER => '待上传线下凭证',
-            default => '线下已支付',
-        };
+        return OrderCreationService::getPaymentEntryModeDesc($entryMode);
     }
 
     public static function buildOfflineEstimatePayload(array $summary, float $discountAmount, string $entryMode): array
     {
         $payAmount = round(max((float)$summary['total_amount'] - $discountAmount, 0), 2);
-        $isOfflinePaid = $entryMode === self::PAYMENT_ENTRY_MODE_OFFLINE_PAID;
         $paymentSplit = Order::calculatePaymentSplit($payAmount);
+        $depositModeEnabled = (int)$paymentSplit['deposit_mode_enabled'] === 1;
         $paymentChannel = $entryMode === self::PAYMENT_ENTRY_MODE_ONLINE_PENDING
             ? Order::PAYMENT_CHANNEL_ONLINE
             : Order::PAYMENT_CHANNEL_OFFLINE;
@@ -73,15 +90,11 @@ class ManualOrderService
             'payment_entry_mode_desc' => self::getOfflinePaymentEntryModeDesc($entryMode),
             'payment_channel' => $paymentChannel,
             'payment_channel_desc' => Order::getPaymentChannelText($paymentChannel),
-            'payment_mode' => (int)$paymentSplit['deposit_mode_enabled'] === 1 ? 'deposit' : 'full',
-            'payment_mode_desc' => $isOfflinePaid
-                ? '线下已支付'
-                : ((int)$paymentSplit['deposit_mode_enabled'] === 1 ? '定金支付' : '全款支付'),
-            'deposit_amount' => $isOfflinePaid ? 0 : round((float)$paymentSplit['deposit_amount'], 2),
-            'balance_amount' => $isOfflinePaid ? 0 : round((float)$paymentSplit['balance_amount'], 2),
-            'deposit_remark' => $isOfflinePaid
-                ? '后台直接登记为线下已收款'
-                : (string)$paymentSplit['deposit_remark'],
+            'payment_mode' => $depositModeEnabled ? 'deposit' : 'full',
+            'payment_mode_desc' => $depositModeEnabled ? '定金支付' : '全款支付',
+            'deposit_amount' => round((float)$paymentSplit['deposit_amount'], 2),
+            'balance_amount' => round((float)$paymentSplit['balance_amount'], 2),
+            'deposit_remark' => (string)$paymentSplit['deposit_remark'],
         ];
     }
 
@@ -163,361 +176,406 @@ class ManualOrderService
 
     public static function create(array $params, int $source = Order::SOURCE_ADMIN, int $creatorUserId = 0): array
     {
+        $userId = self::resolveOfflineOrderUserId($params);
+        $receipt = null;
+        if (!empty($params['receipt']) && is_array($params['receipt'])) {
+            $receipt = $params['receipt'];
+        } elseif (
+            !empty($params['voucher'])
+            && self::resolveOfflinePaymentEntryMode($params) === self::PAYMENT_ENTRY_MODE_OFFLINE_VOUCHER
+        ) {
+            $receipt = [
+                'voucher' => $params['voucher'],
+                'collection_owner' => $params['collection_owner'] ?? null,
+                'pay_type' => $params['pay_type'] ?? 0,
+            ];
+        }
+
+        return OrderCreationService::createNormalOrder($params, [
+            'source' => $source,
+            'user_id' => $userId,
+            'creator_user_id' => $creatorUserId,
+            'admin_id' => (int)($params['admin_id'] ?? 0),
+            'allow_collaborators' => $source !== Order::SOURCE_STAFF,
+            'discount_amount' => $source === Order::SOURCE_ADMIN ? (float)($params['discount_amount'] ?? 0) : 0.0,
+            'verify_quote_hash' => (string)($params['quote_hash'] ?? ''),
+            'submit_key' => (string)($params['submit_key'] ?? ''),
+            'receipt' => $receipt,
+            'staff_model' => $params['_staff_model'] ?? null,
+        ]);
+    }
+
+    /**
+     * 录入商单：独立于正常婚庆档期，按「人员 + 日期」占用商单档期，固定为待收款。
+     */
+    public static function createCommercial(
+        array $params,
+        int $adminId,
+        int $source = Order::SOURCE_ADMIN,
+        int $creatorUserId = 0,
+        bool $useRedisLock = true
+    ): array {
+        $staffId = (int)($params['staff_id'] ?? $params['main_staff_id'] ?? 0);
+        $staff = $staffId > 0
+            ? Staff::where('id', $staffId)->where('status', 1)->whereNull('delete_time')->find()
+            : null;
+        if (!$staff) {
+            throw new \InvalidArgumentException('请选择有效的服务人员');
+        }
+
+        $serviceDate = trim((string)($params['service_date'] ?? ''));
+        $parsedDate = \DateTimeImmutable::createFromFormat('!Y-m-d', $serviceDate);
+        if (!$parsedDate || $parsedDate->format('Y-m-d') !== $serviceDate) {
+            throw new \InvalidArgumentException('请选择有效的服务日期');
+        }
+
+        $commercialTitle = trim((string)($params['commercial_title'] ?? ''));
+        $titleLength = mb_strlen($commercialTitle);
+        if ($titleLength < 1 || $titleLength > 100) {
+            throw new \InvalidArgumentException('请填写商单名称（1~100字）');
+        }
+
+        $contactName = trim((string)($params['contact_name'] ?? ''));
+        $contactNameLength = mb_strlen($contactName);
+        if ($contactNameLength < 1 || $contactNameLength > 50) {
+            throw new \InvalidArgumentException('请填写联系人（1~50字）');
+        }
+
+        $contactMobile = trim((string)($params['contact_mobile'] ?? ''));
+        $contactMobileLength = mb_strlen($contactMobile);
+        if ($contactMobileLength < 5 || $contactMobileLength > 20) {
+            throw new \InvalidArgumentException('请填写有效的联系电话');
+        }
+
+        $payAmount = round((float)($params['pay_amount'] ?? 0), 2);
+        if ($payAmount <= 0) {
+            throw new \InvalidArgumentException('商单金额必须大于0');
+        }
+
+        $payMode = trim((string)($params['commercial_pay_mode'] ?? 'pending'));
+        if ($payMode === '') {
+            $payMode = 'pending';
+        }
+        if ($payMode !== 'pending') {
+            throw new \InvalidArgumentException('商单录入仅支持登记为待收款，不能直接建立已收款订单');
+        }
+
+        $adminRemark = trim((string)($params['admin_remark'] ?? ''));
+        $receiptInput = !empty($params['receipt']) && is_array($params['receipt']) && !empty($params['receipt']['voucher'])
+            ? $params['receipt']
+            : null;
+        $now = time();
+
+        $lockKey = 'commercial_schedule:' . $staffId . ':' . $serviceDate;
+        $lockToken = $useRedisLock ? RedisLockService::acquire($lockKey, 10) : false;
         $transactionStarted = false;
-        $guardLocks = [];
-        $notifyOrderId = 0;
-        $notifyPayType = Payment::TYPE_FULL;
-        $notifyStatusText = '';
-        $notifyContentTemplate = '';
-        $notifyTitle = '';
         try {
-            $selection = self::buildOfflineSelection($params);
-            $userId = self::resolveOfflineOrderUserId($params);
-
-            // 同一用户同日同人员不可重复预约：先串行化，再做冲突校验
-            $guardLocks = UserBookingConflictService::acquireForItems($userId, $selection['selected_items']);
-
-            $summary = $selection['summary'];
-            $discountAmount = round(max((float) ($params['discount_amount'] ?? 0), 0), 2);
-            $payAmount = round(max((float) $summary['total_amount'] - $discountAmount, 0), 2);
-            $entryMode = self::resolveOfflinePaymentEntryMode($params);
-            if ($userId <= 0 && $entryMode === self::PAYMENT_ENTRY_MODE_ONLINE_PENDING) {
-                throw new \InvalidArgumentException('临时客户未绑定账号，不支持待线上支付模式');
-            }
-            $isOfflinePaid = $entryMode === self::PAYMENT_ENTRY_MODE_OFFLINE_PAID;
-            $receipt = $isOfflinePaid ? Payment::validateOfflineReceipt($params) : [];
-            $paymentChannel = $entryMode === self::PAYMENT_ENTRY_MODE_ONLINE_PENDING
-                ? Order::PAYMENT_CHANNEL_ONLINE
-                : Order::PAYMENT_CHANNEL_OFFLINE;
-            $paymentSplit = Order::calculatePaymentSplit($payAmount);
-            $now = time();
-
             Db::startTrans();
             $transactionStarted = true;
-            // 当前读锁定用户订单范围 + 冲突校验，防止并发穿透
-            $scopeOrderIds = UserBookingConflictService::lockUserScope($userId);
-            UserBookingConflictService::assertItemsBookable($userId, $selection['selected_items'], 0, '创建预约', $scopeOrderIds);
+
+            ScheduleOccupancyService::assertCommercialDateFree($staffId, $serviceDate, 0, '录入商单', true);
 
             $order = Order::create([
                 'order_sn' => Order::generateOrderSn(),
-                'user_id' => $userId,
-                'order_type' => Order::TYPE_NORMAL,
-                'order_status' => $isOfflinePaid ? Order::STATUS_PENDING_SERVICE : Order::STATUS_PENDING_PAY,
-                'pay_status' => $isOfflinePaid ? Order::PAY_STATUS_PAID : Order::PAY_STATUS_UNPAID,
-                'paid_amount' => $isOfflinePaid ? $payAmount : 0,
-                'total_amount' => round((float) $summary['total_amount'], 2),
-                'addon_amount' => round((float) $summary['addon_amount'], 2),
-                'discount_amount' => $discountAmount,
+                'user_id' => 0,
+                'order_type' => Order::TYPE_COMMERCIAL,
+                'order_status' => Order::STATUS_PENDING_PAY,
+                'pay_status' => Order::PAY_STATUS_UNPAID,
+                'total_amount' => $payAmount,
+                'addon_amount' => 0,
+                'discount_amount' => 0,
                 'pay_amount' => $payAmount,
-                'deposit_amount' => $isOfflinePaid ? 0 : round((float) $paymentSplit['deposit_amount'], 2),
-                'balance_amount' => $isOfflinePaid ? 0 : round((float) $paymentSplit['balance_amount'], 2),
-                'deposit_mode_enabled' => $isOfflinePaid ? 0 : (int) $paymentSplit['deposit_mode_enabled'],
-                'deposit_type_snapshot' => $isOfflinePaid ? '' : (string) $paymentSplit['deposit_type'],
-                'deposit_value_snapshot' => $isOfflinePaid ? 0 : (float) $paymentSplit['deposit_value'],
-                'deposit_remark_snapshot' => $isOfflinePaid ? '' : (string) $paymentSplit['deposit_remark'],
+                'paid_amount' => 0,
+                'deposit_amount' => 0,
+                'balance_amount' => 0,
+                'deposit_mode_enabled' => 0,
                 'deposit_paid' => 0,
-                'balance_paid' => $isOfflinePaid ? 1 : 0,
-                'service_date' => $params['service_date'] ?? null,
-                'service_time_slot' => 0,
-                'service_address' => $params['service_address'] ?? '',
-                'service_province_code' => $selection['region_context']['province_code'] ?? '',
-                'service_province' => $selection['region_context']['province_name'] ?? '',
-                'service_city_code' => $selection['region_context']['city_code'] ?? '',
-                'service_city' => $selection['region_context']['city_name'] ?? '',
-                'service_district_code' => $selection['region_context']['district_code'] ?? '',
-                'service_district' => $selection['region_context']['district_name'] ?? '',
-                'contact_name' => $params['contact_name'] ?? '',
-                'contact_mobile' => $params['contact_mobile'] ?? '',
-                'admin_remark' => $params['admin_remark'] ?? '',
+                'balance_paid' => 0,
+                'service_date' => $serviceDate,
+                'service_time_slot' => Schedule::TIME_SLOT_COMMERCIAL,
+                'service_address' => (string)($params['service_address'] ?? ''),
+                'service_province_code' => (string)($params['province_code'] ?? ''),
+                'service_province' => (string)($params['province_name'] ?? ''),
+                'service_city_code' => (string)($params['city_code'] ?? ''),
+                'service_city' => (string)($params['city_name'] ?? ''),
+                'service_district_code' => (string)($params['district_code'] ?? ''),
+                'service_district' => (string)($params['district_name'] ?? ''),
+                'contact_name' => $contactName,
+                'contact_mobile' => $contactMobile,
+                'admin_remark' => $adminRemark,
                 'source' => $source,
                 'creator_user_id' => $creatorUserId,
-                'pay_type' => $isOfflinePaid ? Order::PAY_WAY_OFFLINE : Order::PAY_WAY_NONE,
-                'pay_voucher' => $receipt['pay_voucher'] ?? '',
-                'pay_voucher_status' => $isOfflinePaid ? Order::VOUCHER_STATUS_APPROVED : Order::VOUCHER_STATUS_PENDING,
-                'pay_voucher_audit_admin_id' => $isOfflinePaid ? (int)$params['admin_id'] : 0,
-                'pay_voucher_audit_time' => $isOfflinePaid ? $now : 0,
-                'payment_channel' => $paymentChannel,
-                'pay_time' => $isOfflinePaid ? $now : 0,
+                'pay_type' => Order::PAY_WAY_NONE,
+                'payment_channel' => Order::PAYMENT_CHANNEL_OFFLINE,
+                'pay_voucher' => '',
+                'pay_voucher_status' => null,
+                'pay_voucher_audit_admin_id' => 0,
+                'pay_voucher_audit_time' => 0,
+                'pay_time' => 0,
                 'confirm_deadline_time' => 0,
                 'pay_deadline_time' => 0,
                 'create_time' => $now,
                 'update_time' => $now,
             ]);
 
-            $mainOrderItemId = 0;
-            foreach ($selection['selected_items'] as $item) {
-                $orderItem = OrderItem::create([
-                    'order_id' => (int) $order->id,
-                    'staff_id' => (int) ($item['staff_id'] ?? 0),
-                    'package_id' => (int) ($item['package_id'] ?? 0),
-                    'schedule_id' => 0,
-                    'service_date' => (string) ($item['service_date'] ?? ''),
-                    'time_slot' => 0,
-                    'staff_name' => (string) ($item['staff_name'] ?? ''),
-                    'package_name' => (string) ($item['package_name'] ?? ''),
-                    'package_description' => OrderItem::resolvePackageDescription(
-                        (int) ($item['package_id'] ?? 0),
-                        (string) ($item['package_description'] ?? '')
-                    ),
-                    'price' => round((float) ($item['price'] ?? 0), 2),
-                    'quantity' => 1,
-                    'subtotal' => round((float) ($item['price'] ?? 0), 2),
-                    'item_type' => (int) ($item['item_type'] ?? OrderItem::TYPE_SERVICE),
-                    'item_meta' => $item['item_meta'] ?? [],
-                    'confirm_status' => 1,
-                    'remark' => (string) ($item['remark'] ?? ''),
-                    'create_time' => $now,
-                    'update_time' => $now,
-                ]);
+            $orderItem = OrderItem::create([
+                'order_id' => (int)$order->id,
+                'staff_id' => $staffId,
+                'package_id' => 0,
+                'schedule_id' => 0,
+                'service_date' => $serviceDate,
+                'time_slot' => Schedule::TIME_SLOT_COMMERCIAL,
+                'staff_name' => (string)$staff->name,
+                'package_name' => $commercialTitle,
+                'package_description' => '商单',
+                'price' => $payAmount,
+                'quantity' => 1,
+                'subtotal' => $payAmount,
+                'item_type' => OrderItem::TYPE_SERVICE,
+                'item_meta' => ['biz_type' => 'commercial'],
+                'confirm_status' => 1,
+                'remark' => $adminRemark,
+                'create_time' => $now,
+                'update_time' => $now,
+            ]);
 
-                if ((int) ($item['item_type'] ?? OrderItem::TYPE_SERVICE) === OrderItem::TYPE_SERVICE) {
-                    $mainOrderItemId = (int) $orderItem->id;
-                }
+            $reserved = Schedule::reserveCommercialSchedule($staffId, $serviceDate, (int)$order->id);
+            $orderItem->schedule_id = (int)$reserved->id;
+            $orderItem->update_time = $now;
+            $orderItem->save();
 
-            }
-
-            if ($mainOrderItemId > 0 && !empty($selection['addons'])) {
-                OrderItemAddon::createSnapshots(
-                    (int) $order->id,
-                    $mainOrderItemId,
-                    $selection['addons'],
-                    OrderItemAddon::SOURCE_ORDER
+            if ($source === Order::SOURCE_STAFF) {
+                OrderLog::addLog(
+                    (int)$order->id,
+                    OrderLog::OPERATOR_USER,
+                    $creatorUserId,
+                    'create_commercial',
+                    0,
+                    (int)$order->order_status,
+                    '服务人员录入商单，待收款'
+                );
+            } else {
+                OrderLog::addLog(
+                    (int)$order->id,
+                    OrderLog::OPERATOR_ADMIN,
+                    $adminId,
+                    'create_commercial',
+                    0,
+                    (int)$order->order_status,
+                    '录入商单，待收款'
                 );
             }
 
-            if ($isOfflinePaid) {
-                Order::lockSchedulesAfterFirstPayment($order);
-                $payment = Payment::create([
-                    'payment_sn' => Payment::generatePaymentSn(),
-                    'order_id' => (int) $order->id,
-                    'order_sn' => (string) $order->order_sn,
-                    'user_id' => $userId,
-                    'pay_type' => Payment::TYPE_FULL,
-                    'pay_way' => Payment::WAY_OFFLINE,
-                    'collection_owner' => $receipt['collection_owner'],
-                    'pay_voucher' => $receipt['pay_voucher'],
-                    'pay_amount' => $payAmount,
-                    'pay_status' => Payment::STATUS_PAID,
-                    'pay_time' => $now,
-                    'create_time' => $now,
-                    'update_time' => $now,
-                ]);
-                self::recordSuccessfulPaymentFlow($order, $payment, (int)($params['admin_id'] ?? 0));
-            } else {
-                Order::syncPendingPayDeadline($order, $now);
-            }
-
-            $logAction = 'create_offline';
-            $logContent = '后台创建线下订单并登记为待服务';
-            $afterStatus = Order::STATUS_PENDING_SERVICE;
-            if ($entryMode === self::PAYMENT_ENTRY_MODE_ONLINE_PENDING) {
-                $logAction = 'create_online_pending';
-                $logContent = '后台创建订单，待用户线上支付';
-                $afterStatus = Order::STATUS_PENDING_PAY;
-                $notifyStatusText = '后台已创建订单，待线上支付';
-                $notifyContentTemplate = '订单%s已创建，请尽快完成线上支付。';
-                $notifyTitle = '后台已为您创建订单';
-            } elseif ($entryMode === self::PAYMENT_ENTRY_MODE_OFFLINE_VOUCHER) {
-                $logAction = 'create_offline_voucher';
-                $logContent = '后台创建订单，待用户上传线下支付凭证';
-                $afterStatus = Order::STATUS_PENDING_PAY;
-                $notifyStatusText = '后台已创建订单，待上传线下凭证';
-                $notifyContentTemplate = '订单%s已创建，请线下付款后上传支付凭证。';
-                $notifyTitle = '后台已为您创建订单';
-            }
-
-            if ($source === Order::SOURCE_STAFF) {
-                $logContent = '服务人员录入本人订单，待付款或收款审核';
-                $notifyTitle = '服务人员已为您录入订单';
-                $notifyStatusText = '已录入订单，待付款';
-                $notifyContentTemplate = $paymentChannel === Order::PAYMENT_CHANNEL_ONLINE
-                    ? '订单%s已录入，请核对信息后完成支付。'
-                    : '订单%s已录入，线下收款待后台核实。';
-            }
-            OrderLog::addLog(
-                (int) $order->id,
-                $creatorUserId > 0 ? OrderLog::OPERATOR_USER : OrderLog::OPERATOR_ADMIN,
-                $creatorUserId > 0 ? $creatorUserId : (int) ($params['admin_id'] ?? 0),
-                $logAction,
-                0,
-                $afterStatus,
-                $logContent
-            );
-
-            $notifyOrderId = (int)$order->id;
-
-            if ($isOfflinePaid && $notifyOrderId > 0) {
-                OrderNotificationService::notifyUserAndStaffOnPaymentSuccess($notifyOrderId, $notifyPayType, true);
-            } elseif ($notifyOrderId > 0) {
-                OrderNotificationService::notifyUserOnOrderConfirmed($notifyOrderId, $notifyStatusText, $notifyContentTemplate, $notifyTitle, 'order_created');
+            // 商单可选随单提交全款线下收款凭证，与建单同一事务原子落库
+            if ($receiptInput !== null) {
+                OrderReceiptService::submitLocked(
+                    $order,
+                    array_merge($receiptInput, ['pay_type' => Payment::TYPE_FULL]),
+                    $source === Order::SOURCE_STAFF ? OrderReceiptService::SUBMIT_ROLE_STAFF : OrderReceiptService::SUBMIT_ROLE_ADMIN,
+                    $creatorUserId,
+                    $adminId,
+                    $staffId
+                );
             }
 
             Db::commit();
-            // 事务已提交，立即释放命名锁，避免通知耗时占住同日期的新请求
-            UserBookingConflictService::releaseLocks($guardLocks);
-            $guardLocks = [];
-
-            if ($isOfflinePaid && $notifyOrderId > 0) {
-                OrderNotificationService::notifyUserAndStaffOnPaymentSuccess($notifyOrderId, $notifyPayType);
-            }
-
-            if (!$isOfflinePaid && $notifyOrderId > 0) {
-                OrderNotificationService::notifyUserOnOrderConfirmed($notifyOrderId, $notifyStatusText, $notifyContentTemplate, $notifyTitle, 'order_created');
-            }
-
-            return ['order_id' => (int)$order->id, 'order_sn' => (string)$order->order_sn, 'order_status' => (int)$order->order_status];
         } catch (\Throwable $e) {
             if ($transactionStarted) {
                 Db::rollback();
             }
             throw $e;
         } finally {
+            if ($lockToken !== false && $lockToken !== '') {
+                RedisLockService::release($lockKey, (string)$lockToken);
+            }
+        }
+
+        return [
+            'order_id' => (int)$order->id,
+            'order_sn' => (string)$order->order_sn,
+            'order_status' => (int)$order->order_status,
+        ];
+    }
+
+    /**
+     * 临时客户订单绑定线上用户：后台与小程序共用同一事务口径。
+     */
+    public static function bindTempOrderToUser(
+        int $orderId,
+        int $targetUserId,
+        int $operatorType = OrderLog::OPERATOR_ADMIN,
+        int $operatorId = 0,
+        bool $syncContact = false,
+        bool $switchToOnlinePay = false
+    ): array {
+        if ($orderId <= 0) {
+            throw new \RuntimeException('订单不存在');
+        }
+        if ($targetUserId <= 0) {
+            throw new \RuntimeException('请选择要绑定的线上用户');
+        }
+
+        $guardLocks = [];
+        try {
+            $snapshot = Order::find($orderId);
+            if (!$snapshot) {
+                throw new \RuntimeException('订单不存在');
+            }
+            if ($snapshot->isCommercialOrder()) {
+                throw new \RuntimeException('商单不支持绑定线上用户');
+            }
+            if ((int)$snapshot->user_id > 0) {
+                throw new \RuntimeException('该订单已绑定线上用户，请勿重复绑定');
+            }
+            $guardItems = OrderItem::where('order_id', $orderId)
+                ->where('item_status', '<>', OrderItem::STATUS_CANCELLED)
+                ->field('staff_id, service_date, time_slot, item_type, staff_name')
+                ->select()
+                ->toArray();
+            $guardLocks = UserBookingConflictService::acquireForItems($targetUserId, $guardItems);
+        } catch (\Throwable $e) {
+            UserBookingConflictService::releaseLocks($guardLocks);
+            throw $e;
+        }
+
+        $switchedToOnlinePay = false;
+        Db::startTrans();
+        try {
+            $order = Order::where('id', $orderId)->lock(true)->find();
+            if (!$order) {
+                throw new \RuntimeException('订单不存在');
+            }
+            if ($order->isCommercialOrder()) {
+                throw new \RuntimeException('商单不支持绑定线上用户');
+            }
+            if ((int)$order->user_id > 0) {
+                throw new \RuntimeException('该订单已绑定线上用户，请勿重复绑定');
+            }
+            if (in_array((int)$order->order_status, [Order::STATUS_CANCELLED, Order::STATUS_USER_DELETED, Order::STATUS_REFUNDED], true)) {
+                throw new \RuntimeException('当前订单状态不允许绑定线上用户');
+            }
+            OrderReceiptService::assertNoPending($orderId);
+            if ($order->isOfflineVoucherPending()) {
+                throw new \RuntimeException('当前订单存在待审核的线下凭证，请先完成凭证审核后再绑定用户');
+            }
+
+            $user = User::where('id', $targetUserId)->where('is_disable', 0)->lock(true)->find();
+            if (!$user) {
+                throw new \RuntimeException('目标用户不存在或已被禁用');
+            }
+
+            $scopeOrderIds = UserBookingConflictService::lockUserScope($targetUserId);
+            UserBookingConflictService::assertItemsBookable($targetUserId, $guardItems, $orderId, '绑定线上用户', $scopeOrderIds);
+
+            $order->user_id = $targetUserId;
+            if ($syncContact) {
+                $nickname = trim((string)($user->nickname ?? ''));
+                $mobile = trim((string)($user->mobile ?? ''));
+                if ($nickname !== '') {
+                    $order->contact_name = $nickname;
+                }
+                if ($mobile !== '') {
+                    $order->contact_mobile = $mobile;
+                }
+            }
+
+            if (
+                $switchToOnlinePay
+                && (int)$order->order_status === Order::STATUS_PENDING_PAY
+                && round((float)$order->paid_amount, 2) <= 0
+            ) {
+                $order->payment_channel = Order::PAYMENT_CHANNEL_ONLINE;
+                $order->pay_voucher = '';
+                $order->pay_voucher_status = null;
+                $order->pay_voucher_audit_admin_id = 0;
+                $order->pay_voucher_audit_time = 0;
+                $order->pay_voucher_audit_remark = '';
+                $split = Order::calculatePaymentSplit((float)$order->pay_amount);
+                $order->deposit_amount = round((float)$split['deposit_amount'], 2);
+                $order->balance_amount = round((float)$split['balance_amount'], 2);
+                $order->deposit_mode_enabled = (int)$split['deposit_mode_enabled'];
+                $order->deposit_type_snapshot = (string)$split['deposit_type'];
+                $order->deposit_value_snapshot = (float)$split['deposit_value'];
+                $order->deposit_remark_snapshot = (string)$split['deposit_remark'];
+                Order::syncPendingPayDeadline($order, time(), false);
+                $switchedToOnlinePay = true;
+            }
+
+            $order->update_time = time();
+            $order->save();
+
+            foreach (['payment', 'refund', 'financial_flow', 'package_booking', 'order_change', 'order_pause', 'service_callback'] as $table) {
+                Db::name($table)
+                    ->where('order_id', $orderId)
+                    ->where('user_id', 0)
+                    ->update(['user_id' => $targetUserId]);
+            }
+
+            $prefix = $operatorType === OrderLog::OPERATOR_USER ? '服务人员绑定线上用户 ID：' : '绑定线上用户 ID：';
+            $channelSuffix = $switchedToOnlinePay
+                ? '，并切换为线上支付'
+                : ((int)$order->payment_channel === Order::PAYMENT_CHANNEL_OFFLINE ? '，保留线下收款方式' : '');
+            OrderLog::addLog(
+                $orderId,
+                $operatorType,
+                $operatorId,
+                'bind_user',
+                (int)$order->order_status,
+                (int)$order->order_status,
+                $prefix . $targetUserId . $channelSuffix
+            );
+
+            Db::commit();
+        } catch (\Throwable $e) {
+            Db::rollback();
+            throw $e;
+        } finally {
             UserBookingConflictService::releaseLocks($guardLocks);
         }
+
+        if (round((float)$order->paid_amount, 2) > 0) {
+            try {
+                CrmOrderSyncService::syncOnOrderPaid($orderId);
+            } catch (\Throwable $e) {
+                // CRM 同步失败不阻塞主流程
+            }
+        }
+
+        if ($switchedToOnlinePay) {
+            OrderNotificationService::notifyUserOnOrderConfirmed(
+                $orderId,
+                '订单已绑定到您的账号，请线上支付',
+                '订单%s已关联到您的账号，请尽快完成线上支付。',
+                '您有一笔待支付订单',
+                'order_created'
+            );
+        } elseif ((int)$order->order_status === Order::STATUS_PENDING_PAY) {
+            try {
+                OrderNotificationService::notifyUserOnOrderConfirmed(
+                    $orderId,
+                    '订单已关联到您的账号',
+                    '订单%s已关联到您的账号，请核对订单信息。',
+                    '订单已关联',
+                    'order_created'
+                );
+            } catch (\Throwable $e) {
+                // 绑定通知失败不阻塞主流程
+            }
+        }
+
+        return ['order_id' => $orderId, 'user_id' => $targetUserId, 'switched_to_online_pay' => $switchedToOnlinePay];
     }
 
     public static function buildOfflineSelection(array $params): array
     {
-        $serviceDate = trim((string) ($params['service_date'] ?? ''));
-        $mainStaffId = (int) ($params['main_staff_id'] ?? 0);
-        $mainPackageId = (int) ($params['main_package_id'] ?? 0);
-        if ($serviceDate === '') {
-            throw new \InvalidArgumentException('请选择服务日期');
-        }
-        if ($mainStaffId <= 0) {
-            throw new \InvalidArgumentException('请选择主服务人员');
-        }
-        if ($mainPackageId <= 0) {
-            throw new \InvalidArgumentException('请选择主套餐');
-        }
+        $source = (int)($params['source'] ?? Order::SOURCE_ADMIN);
 
-        [$available, $message] = Schedule::checkAvailabilityWithReason($mainStaffId, $serviceDate, 0);
-        if (!$available) {
-            throw new \InvalidArgumentException($message ?: '主服务档期不可用');
-        }
-
-        $regionContext = self::resolveOfflineRegionContext($params);
-        $packages = self::getOfflinePackagesByStaff($mainStaffId, $regionContext);
-        $packageMap = [];
-        foreach ($packages as $package) {
-            $packageMap[(int) ($package['id'] ?? 0)] = $package;
-        }
-
-        $mainPackage = $packageMap[$mainPackageId] ?? null;
-        if (!$mainPackage) {
-            throw new \InvalidArgumentException('主套餐不存在、已下架或当前地区不可用');
-        }
-
-        $mainPackageAvailability = \app\common\model\package\PackageBooking::checkAvailability(
-            $mainPackageId,
-            $serviceDate,
-            $mainStaffId,
-            0
-        );
-        if (!($mainPackageAvailability['available'] ?? false)) {
-            throw new \InvalidArgumentException((string) ($mainPackageAvailability['message'] ?? '主套餐已被占用'));
-        }
-
-        $selectedItems = [[
-            'staff_id' => $mainStaffId,
-            'package_id' => $mainPackageId,
-            'service_date' => $serviceDate,
-            'staff_name' => (string) ($mainPackage['staff_name'] ?? ''),
-            'package_name' => (string) ($mainPackage['name'] ?? ''),
-            'package_description' => (string) ($mainPackage['description'] ?? ''),
-            'price' => round((float) ($mainPackage['price'] ?? 0), 2),
-            'item_type' => OrderItem::TYPE_SERVICE,
-            'item_meta' => [
-                'role_key' => '',
-                'role_label' => '',
-            ],
-            'remark' => '',
-        ]];
-
-        $addons = BookingFlowService::resolveSelectedAddons(
-            $mainStaffId,
-            $mainPackageId,
-            BookingFlowService::normalizeAddonIds($params['addon_ids'] ?? [])
-        );
-
-        $relatedItems = [];
-        foreach ([
-            BookingFlowService::ROLE_BUTLER => [
-                'staff_id' => (int) ($params['butler_staff_id'] ?? 0),
-                'package_id' => (int) ($params['butler_package_id'] ?? 0),
-            ],
-            BookingFlowService::ROLE_DIRECTOR => [
-                'staff_id' => (int) ($params['director_staff_id'] ?? 0),
-                'package_id' => (int) ($params['director_package_id'] ?? 0),
-            ],
-        ] as $roleKey => $selection) {
-            $selectedStaffId = (int) ($selection['staff_id'] ?? 0);
-            $selectedPackageId = (int) ($selection['package_id'] ?? 0);
-            if (($selectedStaffId > 0 && $selectedPackageId <= 0) || ($selectedStaffId <= 0 && $selectedPackageId > 0)) {
-                throw new \InvalidArgumentException('协作角色请选择完整的人员与套餐');
-            }
-            if ($selectedStaffId <= 0) {
-                continue;
-            }
-
-            $candidate = BookingFlowService::resolveSelectedRoleCandidate(
-                $mainStaffId,
-                $roleKey,
-                $selectedStaffId,
-                $selectedPackageId,
-                $regionContext,
-                $serviceDate
-            );
-
-            $candidatePackageAvailability = \app\common\model\package\PackageBooking::checkAvailability(
-                (int) ($candidate['package_id'] ?? 0),
-                $serviceDate,
-                (int) ($candidate['staff_id'] ?? 0),
-                0
-            );
-            if (!($candidatePackageAvailability['available'] ?? false)) {
-                throw new \InvalidArgumentException((string) ($candidatePackageAvailability['message'] ?? '协作角色套餐已被占用'));
-            }
-
-            $relatedItems[] = [
-                'staff_id' => (int) ($candidate['staff_id'] ?? 0),
-                'package_id' => (int) ($candidate['package_id'] ?? 0),
-                'service_date' => $serviceDate,
-                'staff_name' => (string) ($candidate['name'] ?? ''),
-                'package_name' => (string) ($candidate['package_name'] ?? ''),
-                'package_description' => (string) ($candidate['package_description'] ?? ''),
-                'price' => round((float) ($candidate['price'] ?? 0), 2),
-                'item_type' => OrderItem::TYPE_RELATED_STAFF,
-                'item_meta' => [
-                    'role_key' => $roleKey,
-                    'role_label' => (string) ($candidate['role_label'] ?? BookingFlowService::getRoleLabel($roleKey)),
-                ],
-                'remark' => '',
-            ];
-        }
-
-        $selectedItems = array_merge($selectedItems, $relatedItems);
-
-        $mainAmount = round((float) ($selectedItems[0]['price'] ?? 0), 2);
-        $relatedAmount = round(array_reduce($relatedItems, static function (float $carry, array $item): float {
-            return $carry + round((float) ($item['price'] ?? 0), 2);
-        }, 0.0), 2);
-        $addonAmount = round(array_reduce($addons, static function (float $carry, array $addon): float {
-            return $carry + round((float) ($addon['price'] ?? 0), 2);
-        }, 0.0), 2);
-
-        return [
-            'region_context' => $regionContext,
-            'main_package' => $mainPackage,
-            'addons' => $addons,
-            'selected_items' => $selectedItems,
-            'summary' => [
-                'main_amount' => $mainAmount,
-                'related_amount' => $relatedAmount,
-                'addon_amount' => $addonAmount,
-                'total_amount' => round($mainAmount + $relatedAmount + $addonAmount, 2),
-            ],
-        ];
+        return OrderCreationService::buildSelection($params, [
+            'source' => $source,
+            'user_id' => (int)($params['user_id'] ?? 0),
+            'allow_collaborators' => $source !== Order::SOURCE_STAFF,
+            'check_package_booking' => true,
+        ]);
     }
 
     public static function resolveOfflineOrderUserId(array $params): int
@@ -529,6 +587,9 @@ class ManualOrderService
 
         $userId = (int) ($params['user_id'] ?? 0);
         if ($userId <= 0) {
+            if ($bindMode === '') {
+                return 0;
+            }
             throw new \InvalidArgumentException('请选择用户');
         }
 
@@ -547,7 +608,7 @@ class ManualOrderService
             ->whereNull('delete_time')
             ->where('is_show', 1)
             ->order('sort desc, id desc')
-            ->field('id, staff_id, category_id, name, price, original_price, description, image, sort, is_show, is_recommend')
+            ->field('id, staff_id, category_id, name, price, original_price, description, image, sort, is_show, is_recommend, include_butler, include_director')
             ->select()
             ->toArray();
 

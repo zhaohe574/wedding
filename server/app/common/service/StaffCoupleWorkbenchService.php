@@ -47,6 +47,7 @@ class StaffCoupleWorkbenchService extends BaseLogic
                 },
             ])
             ->whereNotIn('order_status', self::getExcludedOrderStatuses())
+            ->where('order_type', '<>', Order::TYPE_COMMERCIAL)
             ->whereIn('id', function ($subQuery) use ($staffId) {
                 $subQuery->name('order_item')
                     ->where('staff_id', $staffId)
@@ -892,6 +893,7 @@ class StaffCoupleWorkbenchService extends BaseLogic
         }
 
         $orderCount = (int)Order::whereNotIn('order_status', self::getExcludedOrderStatuses())
+            ->where('order_type', '<>', Order::TYPE_COMMERCIAL)
             ->whereIn('id', function ($subQuery) use ($staffId) {
                 $subQuery->name('order_item')
                     ->where('staff_id', $staffId)
@@ -918,6 +920,7 @@ class StaffCoupleWorkbenchService extends BaseLogic
         if ($sourceType === 'order') {
             $order = Order::where('id', $targetId)
                 ->whereNotIn('order_status', self::getExcludedOrderStatuses())
+                ->where('order_type', '<>', Order::TYPE_COMMERCIAL)
                 ->whereIn('id', function ($subQuery) use ($staffId, $targetId) {
                     $subQuery->name('order_item')
                         ->where('order_id', $targetId)

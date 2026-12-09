@@ -3,6 +3,8 @@ CREATE TABLE IF NOT EXISTS `la_order_receipt_request` (
   `order_id` int unsigned NOT NULL,
   `staff_id` int unsigned NOT NULL,
   `submit_user_id` int unsigned NOT NULL,
+  `submit_role` tinyint unsigned NOT NULL DEFAULT 2 COMMENT '1用户上传 2服务人员提审 3管理员上传',
+  `submit_admin_id` int unsigned NOT NULL DEFAULT 0 COMMENT '后台提交管理员ID',
   `submit_key` char(64) NOT NULL,
   `request_hash` char(64) NOT NULL,
   `pay_type` tinyint unsigned NOT NULL,

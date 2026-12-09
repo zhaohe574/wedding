@@ -1,8 +1,8 @@
 {
-  "generated_at": "2026-12-07T00:21:03.250Z",
+  "generated_at": "2026-12-09T02:34:56.803Z",
   "base": "/api",
   "controller_count": 27,
-  "endpoint_count": 271,
+  "endpoint_count": 273,
   "client_endpoint_count": 172,
   "endpoints": [
     {
@@ -1421,6 +1421,26 @@
       "path": "/api/staff_center/orderReceiptSubmit",
       "controller": "StaffCenter",
       "action": "orderReceiptSubmit",
+      "auth": true,
+      "client": false,
+      "source": "app/api/controller/StaffCenterController.php"
+    },
+    {
+      "id": "staff_center.manualCommercialCreate",
+      "method": "ANY",
+      "path": "/api/staff_center/manualCommercialCreate",
+      "controller": "StaffCenter",
+      "action": "manualCommercialCreate",
+      "auth": true,
+      "client": false,
+      "source": "app/api/controller/StaffCenterController.php"
+    },
+    {
+      "id": "staff_center.orderBindUser",
+      "method": "ANY",
+      "path": "/api/staff_center/orderBindUser",
+      "controller": "StaffCenter",
+      "action": "orderBindUser",
       "auth": true,
       "client": false,
       "source": "app/api/controller/StaffCenterController.php"

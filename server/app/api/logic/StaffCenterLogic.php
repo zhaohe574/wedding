@@ -45,6 +45,7 @@ use app\common\service\StaffBadgeService;
 use app\common\service\StaffContentGuardService;
 use app\common\service\StaffCoupleWorkbenchService;
 use app\common\service\StaffPriceService;
+use app\common\service\StaffMiniappCodeService;
 use app\common\service\StaffScheduleConfirmLetterService;
 use app\common\service\StaffService;
 use app\common\service\StaffSettlementService;
@@ -375,6 +376,8 @@ class StaffCenterLogic extends BaseLogic
                 $orderTable . '.contact_name',
                 $orderTable . '.contact_mobile',
                 $orderTable . '.create_time',
+                $orderTable . '.order_type',
+                $orderTable . '.user_id',
             ])
             ->order($orderTable . '.id', 'desc')
             ->limit(5)
@@ -405,6 +408,8 @@ class StaffCenterLogic extends BaseLogic
             return (string) ($item['package_name'] ?? '');
         }, $displayItems))));
         $orderStatus = (int) ($order['order_status'] ?? -1);
+        $orderType = (int) ($order['order_type'] ?? Order::TYPE_NORMAL);
+        $isCommercial = Order::isCommercialOrderType($orderType);
         $pendingConfirmCount = $orderStatus === Order::STATUS_PENDING_CONFIRM
             ? count(array_filter($displayItems, function ($item) {
                 return (int) ($item['confirm_status'] ?? 0) === 0
@@ -425,6 +430,10 @@ class StaffCenterLogic extends BaseLogic
             'item_count' => count($displayItems),
             'package_names' => $packageNames,
             'pending_confirm_count' => $pendingConfirmCount,
+            'order_type' => $orderType,
+            'order_type_desc' => Order::getOrderTypeText($orderType),
+            'is_commercial' => $isCommercial,
+            'is_temp_customer' => !$isCommercial && (int) ($order['user_id'] ?? 0) === 0,
         ], Order::buildPayTimeoutSummaryFromState(
             (int) ($order['order_status'] ?? Order::STATUS_PENDING_PAY),
             (int) ($order['pay_deadline_time'] ?? 0),
@@ -580,8 +589,9 @@ class StaffCenterLogic extends BaseLogic
 
         Db::startTrans();
         try {
+            // 服务分类统一由门店管理员维护，个人资料维护禁止自行修改（与电脑后台一致）
             $oldCategoryId = (int)$staff->category_id;
-            $newCategoryId = (int)($params['category_id'] ?? $oldCategoryId);
+            $newCategoryId = $oldCategoryId;
 
             // 严格局部合并：只写本次提交的字段，未提交字段保持原值，
             // 避免资料页与展示页局部保存互相覆盖；avatar 未提交时不读 getter 默认图。
@@ -618,7 +628,6 @@ class StaffCenterLogic extends BaseLogic
             if (array_key_exists('long_detail', $params)) {
                 $update['long_detail'] = (string)($params['long_detail'] ?? '');
             }
-            $update['category_id'] = $newCategoryId;
 
             $staff->save($update);
 
@@ -641,11 +650,6 @@ class StaffCenterLogic extends BaseLogic
                         'submit_user_id' => $userId,
                     ]
                 );
-            }
-
-            if ($newCategoryId > 0 && $newCategoryId !== $oldCategoryId) {
-                self::syncOwnedPackageCategory((int)$staff->id, $newCategoryId);
-                self::syncOwnedAddonCategory((int)$staff->id, $newCategoryId);
             }
 
             if (
@@ -1588,6 +1592,20 @@ class StaffCenterLogic extends BaseLogic
         }
 
         $schedules = Schedule::getMonthSchedule($staffId, $year, $month);
+        $startDate = sprintf('%04d-%02d-01', $year, $month);
+        $endDate = date('Y-m-t', strtotime($startDate));
+        $commercialRows = Schedule::where('staff_id', $staffId)
+            ->whereBetween('schedule_date', [$startDate, $endDate])
+            ->where('time_slot', Schedule::TIME_SLOT_COMMERCIAL)
+            ->select()
+            ->toArray();
+        $commercialSchedules = [];
+        foreach ($commercialRows as $cRow) {
+            $d = (string)($cRow['schedule_date'] ?? '');
+            if ($d !== '') {
+                $commercialSchedules[$d] = $cRow;
+            }
+        }
         $pendingServiceOrders = self::getSchedulePendingServiceOrders($staffId, $year, $month);
         $manualSchedules = ManualSchedule::where('staff_id', $staffId)
             ->whereBetween('schedule_date', [sprintf('%04d-%02d-01', $year, $month), date('Y-m-t', strtotime(sprintf('%04d-%02d-01', $year, $month)))])
@@ -1598,6 +1616,7 @@ class StaffCenterLogic extends BaseLogic
             'year' => $year,
             'month' => $month,
             'schedules' => $schedules,
+            'commercial_schedules' => $commercialSchedules,
             'month_summary' => self::buildScheduleMonthSummary($year, $month, $schedules, $pendingServiceOrders, $staffId, $manualSchedules),
             'pending_service_orders' => $pendingServiceOrders,
             'manual_schedules' => $manualSchedules,
@@ -1671,41 +1690,8 @@ class StaffCenterLogic extends BaseLogic
 
     public static function manualScheduleAdd(int $userId, array $params): array|false
     {
-        $staffId = self::getStaffId($userId);
-        if ($staffId <= 0) {
-            self::setError('未绑定服务人员');
-            return false;
-        }
-        $requestId = trim((string)($params['request_id'] ?? ''));
-        try {
-            if ($requestId === '' || strlen($requestId) > 64) {
-                throw new \RuntimeException('请求编号无效，请重新打开添加档期');
-            }
-            // 重试返回首次写入结果，即使服务日已过去也不重复创建。
-            $existing = ManualSchedule::where('staff_id', $staffId)->where('request_id', $requestId)->find();
-            if ($existing) {
-                return $existing->toDetail();
-            }
-            $payload = self::manualPayload($params);
-            return Db::transaction(function () use ($staffId, $requestId, $payload) {
-                $manual = ManualSchedule::create(array_merge($payload, [
-                    'staff_id' => $staffId, 'status' => ManualSchedule::STATUS_PENDING,
-                    'source_month' => date('Y-m'), 'request_id' => $requestId, 'version' => 1,
-                    'create_time' => time(), 'update_time' => time(),
-                ]));
-                $schedule = self::claimManualDate($staffId, $payload['schedule_date'], (int)$manual->id);
-                $manual->save(['schedule_id' => (int)$schedule->id]);
-                return $manual->toDetail();
-            });
-        } catch (\Throwable $e) {
-            $existing = $requestId !== '' ? ManualSchedule::where('staff_id', $staffId)->where('request_id', $requestId)->find() : null;
-            if ($existing) {
-                return $existing->toDetail();
-            }
-            self::setError(str_contains($e->getMessage(), '1062') || str_contains($e->getMessage(), '1213')
-                ? '该日期已被占用，请刷新后重试' : $e->getMessage());
-            return false;
-        }
+        self::setError('线下档期已升级为平台线下录单，请通过「线下录单」提交');
+        return false;
     }
 
     public static function manualScheduleDetail(int $userId, int $id): array|false
@@ -1856,12 +1842,24 @@ class StaffCenterLogic extends BaseLogic
                 'o.contact_name',
                 'o.contact_mobile',
                 'o.service_address',
+                'o.order_type',
+                'o.user_id',
+                'o.source',
             ])
             ->where('oi.staff_id', $staffId)
             ->whereIn('oi.item_type', self::getStaffStatItemTypes())
             ->where('oi.item_status', '<>', OrderItem::STATUS_CANCELLED)
             ->whereBetween('oi.service_date', [$startDate, $endDate])
-            ->where('o.order_status', Order::STATUS_PENDING_SERVICE)
+            ->where(function ($query) {
+                $query->whereIn('o.order_status', [Order::STATUS_PENDING_SERVICE, Order::STATUS_IN_SERVICE])
+                    ->whereOr(function ($sub) {
+                        $sub->where('o.order_status', Order::STATUS_PENDING_PAY)
+                            ->where(function ($payQuery) {
+                                $payQuery->whereIn('o.source', [Order::SOURCE_STAFF, Order::SOURCE_ADMIN])
+                                    ->whereOr('o.order_type', Order::TYPE_COMMERCIAL);
+                            });
+                    });
+            })
             ->whereNull('o.delete_time')
             ->order('oi.service_date', 'asc')
             ->order('oi.order_id', 'asc')
@@ -1872,6 +1870,8 @@ class StaffCenterLogic extends BaseLogic
         foreach ($rows as $row) {
             $groupKey = (string)$row['service_date'] . '#' . (int)$row['order_id'];
             if (!isset($grouped[$groupKey])) {
+                $orderType = (int)($row['order_type'] ?? Order::TYPE_NORMAL);
+                $isCommercial = Order::isCommercialOrderType($orderType);
                 $grouped[$groupKey] = [
                     'order_id' => (int)$row['order_id'],
                     'order_sn' => (string)($row['order_sn'] ?? ''),
@@ -1884,6 +1884,10 @@ class StaffCenterLogic extends BaseLogic
                     'order_status' => (int)($row['order_status'] ?? Order::STATUS_PENDING_SERVICE),
                     'order_status_desc' => self::getStatusDesc((int)($row['order_status'] ?? Order::STATUS_PENDING_SERVICE)),
                     'can_staff_start' => (int)($row['order_status'] ?? Order::STATUS_PENDING_SERVICE) === Order::STATUS_PENDING_SERVICE ? 1 : 0,
+                    'order_type' => $orderType,
+                    'order_type_desc' => Order::getOrderTypeText($orderType),
+                    'is_commercial' => $isCommercial,
+                    'is_temp_customer' => !$isCommercial && (int)($row['user_id'] ?? 0) === 0,
                 ];
             }
 
@@ -1929,7 +1933,20 @@ class StaffCenterLogic extends BaseLogic
         $today = date('Y-m-d');
         $startDate = sprintf('%04d-%02d-01', $year, $month);
         $endDate = date('Y-m-t', strtotime($startDate));
-        $pendingServiceDates = array_flip(array_column($pendingServiceOrders, 'service_date'));
+        $pendingServiceDates = [];
+        $commercialCount = 0;
+        foreach ($pendingServiceOrders as $orderRow) {
+            if (!empty($orderRow['is_commercial'])) {
+                $commercialCount++;
+                continue;
+            }
+            if (empty($orderRow['is_commercial']) && in_array((int)($orderRow['order_status'] ?? 0), [Order::STATUS_PENDING_SERVICE, Order::STATUS_IN_SERVICE], true)) {
+                $d = (string)($orderRow['service_date'] ?? '');
+                if ($d !== '') {
+                    $pendingServiceDates[$d] = true;
+                }
+            }
+        }
 
         // 未取消的线下档期同样占用该日（可能尚未同步到 la_schedule）
         $manualDates = [];
@@ -1990,6 +2007,7 @@ class StaffCenterLogic extends BaseLogic
             'occupied_days' => $occupiedDays,
             'unavailable_days' => $unavailableDays,
             'pending_service_count' => count($pendingServiceOrders),
+            'commercial_count' => $commercialCount,
         ];
     }
 
@@ -2113,6 +2131,13 @@ class StaffCenterLogic extends BaseLogic
             $query->where('order_status', $status);
         }
 
+        $bizScope = trim((string)($params['biz_scope'] ?? 'all'));
+        if ($bizScope === 'commercial') {
+            $query->where('order_type', Order::TYPE_COMMERCIAL);
+        } elseif ($bizScope === 'normal') {
+            $query->where('order_type', '<>', Order::TYPE_COMMERCIAL);
+        }
+
         if (!empty($params['keyword'])) {
             $query->where('order_sn|contact_name|contact_mobile', 'like', '%' . $params['keyword'] . '%');
         }
@@ -2132,10 +2157,42 @@ class StaffCenterLogic extends BaseLogic
             ->paginate($pageSize)
             ->toArray();
 
+        $pendingReceiptMap = \app\common\service\OrderReceiptService::pendingMap(array_column($list['data'], 'id'));
+
         foreach ($list['data'] as &$item) {
             $item = self::applyStaffOrderAmounts($item);
             $item['order_status_desc'] = self::getStatusDesc((int) $item['order_status']);
             $item['pay_status_desc'] = self::getPayStatusDesc((int) $item['pay_status']);
+            $orderType = (int)($item['order_type'] ?? Order::TYPE_NORMAL);
+            $isCommercial = Order::isCommercialOrderType($orderType);
+            $item['order_type'] = $orderType;
+            $item['order_type_desc'] = Order::getOrderTypeText($orderType);
+            $item['is_commercial'] = $isCommercial;
+            $item['is_temp_customer'] = !$isCommercial && (int)($item['user_id'] ?? 0) === 0;
+            $item['receipt_pending'] = !empty($pendingReceiptMap[(int)($item['id'] ?? 0)]);
+            $item['is_offline_voucher_pending'] = (int)($item['payment_channel'] ?? 0) === Order::PAYMENT_CHANNEL_OFFLINE
+                && trim((string)($item['pay_voucher'] ?? '')) !== ''
+                && (int)($item['pay_voucher_status'] ?? -1) === Order::VOUCHER_STATUS_PENDING;
+            if (trim((string)($item['package_name'] ?? '')) === '') {
+                $allItems = array_values((array)($item['items'] ?? []));
+                $displayItems = array_values(array_filter($allItems, [self::class, 'isStaffDisplayOrderItem']));
+                $nameItems = $displayItems !== [] ? $displayItems : $allItems;
+                $names = [];
+                foreach ($nameItems as $nameItem) {
+                    $name = trim((string)($nameItem['package_name'] ?? ''));
+                    if ($name !== '' && !in_array($name, $names, true)) {
+                        $names[] = $name;
+                    }
+                }
+                if (count($names) === 1) {
+                    $item['package_name'] = $names[0];
+                } elseif (count($names) > 1) {
+                    $item['package_name'] = $names[0] . ' 等 ' . count($names) . ' 项';
+                }
+            }
+            if (trim((string)($item['service_date'] ?? '')) === '') {
+                $item['service_date'] = $item['items'][0]['service_date'] ?? '';
+            }
             $canManageWholeOrder = Order::isWholeOrderOwnedByStaff((int)($item['id'] ?? 0), $staffId);
             $item['can_staff_confirm'] = self::canStaffConfirmOrder((int)($item['order_status'] ?? -1), (array)($item['items'] ?? []));
             $item['can_staff_start'] = (int)($item['order_status'] ?? -1) === Order::STATUS_PENDING_SERVICE
@@ -2201,6 +2258,23 @@ class StaffCenterLogic extends BaseLogic
         $data = array_merge($data, Order::getConfirmTimeoutSummary($order));
         $canManageWholeOrder = Order::isWholeOrderOwnedByStaff((int)$order->id, $staffId);
         $data['is_whole_order'] = $canManageWholeOrder;
+
+        $orderType = (int)($order->order_type ?? Order::TYPE_NORMAL);
+        $isCommercial = $order->isCommercialOrder();
+        $isTempCustomer = !$isCommercial && (int)$order->user_id === 0;
+        $isOfflineVoucherPending = $order->isOfflineVoucherPending();
+        $resolvedChannel = $order->getResolvedPaymentChannel();
+        $data['order_type'] = $orderType;
+        $data['order_type_desc'] = Order::getOrderTypeText($orderType);
+        $data['is_commercial'] = $isCommercial;
+        $data['is_temp_customer'] = $isTempCustomer;
+        $data['payment_channel'] = $resolvedChannel;
+        $data['payment_channel_desc'] = Order::getPaymentChannelText($resolvedChannel);
+        $data['pay_voucher_url'] = trim((string)($order->pay_voucher ?? '')) !== '' ? \app\common\service\FileService::getFileUrl((string)$order->pay_voucher) : '';
+        $data['pay_voucher_status'] = $order->pay_voucher_status;
+        $data['pay_voucher_status_desc'] = (string)($order->pay_voucher_status_desc ?? '');
+        $data['pay_voucher_audit_remark'] = (string)($order->pay_voucher_audit_remark ?? '');
+        $data['is_offline_voucher_pending'] = $isOfflineVoucherPending;
 
         // 本单轻量全量项：用于判定当前服务人员的角色（主服务 / 协作）与协作项是否仍生效
         $allOrderItems = OrderItem::where('order_id', (int)$order->id)
@@ -2309,8 +2383,16 @@ class StaffCenterLogic extends BaseLogic
 
         $data['source_desc'] = (int)$order->source === Order::SOURCE_STAFF ? '服务人员录入' : ((int)$order->source === Order::SOURCE_ADMIN ? '后台' : '小程序');
         $data['receipt_requests'] = $canManageWholeOrder ? \app\common\service\OrderReceiptService::history((int)$order->id) : [];
-        $data['can_submit_receipt'] = $canManageWholeOrder && (int)$order->order_status === Order::STATUS_PENDING_PAY
-            && !$order->isOfflineVoucherPending();
+        $data['can_submit_receipt'] = $canManageWholeOrder
+            && ($isCommercial || $resolvedChannel === Order::PAYMENT_CHANNEL_OFFLINE)
+            && (int)$order->order_status === Order::STATUS_PENDING_PAY
+            && empty($data['receipt_pending'])
+            && !$isOfflineVoucherPending;
+        $data['can_bind_user'] = $canManageWholeOrder
+            && $isTempCustomer
+            && !in_array((int)$order->order_status, [Order::STATUS_CANCELLED, Order::STATUS_USER_DELETED, Order::STATUS_REFUNDED], true)
+            && empty($data['receipt_pending'])
+            && !$isOfflineVoucherPending;
         $data['receipt_phases'] = [];
         if ($data['can_submit_receipt']) {
             foreach ([1 => '定金', 2 => '尾款', 3 => '全款'] as $phase => $label) {
@@ -2620,7 +2702,7 @@ class StaffCenterLogic extends BaseLogic
             return $disabled('服务已完成，尾款应收不可取消，请通过售后处理');
         }
 
-        if (!empty($detailData['receipt_pending'])) {
+        if (!empty($detailData['receipt_pending']) || $order->isOfflineVoucherPending()) {
             return $disabled('存在待审核的线下付款凭证，暂无法取消订单');
         }
 
@@ -3562,7 +3644,7 @@ class StaffCenterLogic extends BaseLogic
     }
 
     /**
-     * @notes 结算列表
+     * @notes 结算列表（小程序端按 userId 入口）
      */
     public static function settlementLists(int $userId, array $params): array
     {
@@ -3572,6 +3654,14 @@ class StaffCenterLogic extends BaseLogic
             return [];
         }
 
+        return self::settlementListsByStaffId($staffId, $params);
+    }
+
+    /**
+     * @notes 结算列表（按 staffId 统一查询，供小程序与电脑后台「我的结算」共用）
+     */
+    public static function settlementListsByStaffId(int $staffId, array $params = []): array
+    {
         $pageNo = max(1, (int)($params['page_no'] ?? 1));
         $pageSize = max(1, min((int)($params['page_size'] ?? 15), 50));
         $onlyDue = (int)($params['only_due'] ?? 0) === 1;
@@ -3580,6 +3670,28 @@ class StaffCenterLogic extends BaseLogic
             ->where('staff_id', $staffId);
         if (isset($params['status']) && $params['status'] !== '') {
             $query->where('status', (int)$params['status']);
+        }
+        $settlementSn = trim((string)($params['settlement_sn'] ?? ''));
+        if ($settlementSn !== '') {
+            $query->where('settlement_sn', 'like', '%' . $settlementSn . '%');
+        }
+        $orderSn = trim((string)($params['order_sn'] ?? ''));
+        if ($orderSn !== '') {
+            $query->where('order_sn', 'like', '%' . $orderSn . '%');
+        }
+        $startDate = trim((string)($params['start_date'] ?? ''));
+        if ($startDate !== '') {
+            $ts = strtotime($startDate . ' 00:00:00');
+            if ($ts) {
+                $query->where('create_time', '>=', $ts);
+            }
+        }
+        $endDate = trim((string)($params['end_date'] ?? ''));
+        if ($endDate !== '') {
+            $ts = strtotime($endDate . ' 23:59:59');
+            if ($ts) {
+                $query->where('create_time', '<=', $ts);
+            }
         }
         if ($onlyDue) {
             // 只看待补交平台抽成：非取消且应补金额仍大于已补金额
@@ -3608,6 +3720,43 @@ class StaffCenterLogic extends BaseLogic
             'page_size' => $pageSize,
             'summary' => self::buildSettlementSummary($staffId),
         ];
+    }
+
+    /**
+     * @notes 本人单笔结算详情（按 staffId 隔离，供电脑后台使用）
+     */
+    public static function settlementDetailByStaffId(int $staffId, int $settlementId): ?array
+    {
+        if ($staffId <= 0 || $settlementId <= 0) {
+            self::setError('参数错误');
+            return null;
+        }
+        $row = StaffSettlement::with(['order', 'orderItem', 'transfers'])
+            ->where('id', $settlementId)
+            ->where('staff_id', $staffId)
+            ->find();
+        if (!$row) {
+            self::setError('结算记录不存在或无权限查看');
+            return null;
+        }
+        $item = $row->toArray();
+        $refundBlockMap = self::buildSettlementRefundBlockMap([(int)($item['order_id'] ?? 0)]);
+        return self::formatSettlementItem($item, !empty($refundBlockMap[(int)($item['order_id'] ?? 0)]));
+    }
+
+    /**
+     * @notes 按 staffId 同步单笔转账状态（供电脑后台使用）
+     */
+    public static function settlementSyncByStaffId(int $staffId, int $settlementId): array|bool
+    {
+        $settlement = StaffSettlement::where('id', $settlementId)
+            ->where('staff_id', $staffId)
+            ->find();
+        if (!$settlement) {
+            self::setError('结算记录不存在或无权限');
+            return false;
+        }
+        return (new StaffSettlementService())->syncTransferStatus($settlementId, 20);
     }
 
     /**
@@ -4128,11 +4277,18 @@ class StaffCenterLogic extends BaseLogic
                 ];
             }
 
+            $orderType = (int)($orderModel->order_type ?? Order::TYPE_NORMAL);
+            $isCommercial = $orderModel->isCommercialOrder();
+
             $orders[] = [
                 'order_id' => $oid,
                 'order_sn' => (string)($orderModel->order_sn ?? ''),
                 'order_status' => $status,
                 'order_status_desc' => self::getStatusDesc($status),
+                'order_type' => $orderType,
+                'order_type_desc' => Order::getOrderTypeText($orderType),
+                'is_commercial' => $isCommercial,
+                'is_temp_customer' => !$isCommercial && (int)$orderModel->user_id === 0,
                 'pay_status_desc' => self::getPayStatusDesc((int)$orderModel->pay_status),
                 'current_pay_stage_desc' => (string)($paymentSummary['current_pay_stage_desc'] ?? ''),
                 'service_date' => $targetDate,
@@ -4202,7 +4358,7 @@ class StaffCenterLogic extends BaseLogic
     /**
      * @notes 获取服务人员电子名片数据
      */
-    public static function businessCard(int $userId): array
+    public static function businessCard(int $userId, bool $refreshQrcode = false): array
     {
         $staff = Staff::where('user_id', $userId)->find();
         if (!$staff) {
@@ -4290,7 +4446,7 @@ class StaffCenterLogic extends BaseLogic
             ];
         }
 
-        $qrcodeConfig = StaffScheduleConfirmLetterService::getGlobalQrcodeConfig();
+        $qrcodeMeta = StaffMiniappCodeService::getStaffDetailCode($staffId, $refreshQrcode);
 
         $badgeInjected = StaffBadgeService::injectBadgesAndTeamToRow(
             ['id' => $staffId, 'category_id' => (int)($row['category_id'] ?? 0)],
@@ -4314,6 +4470,7 @@ class StaffCenterLogic extends BaseLogic
                 'tags' => array_values($tags),
                 'intro' => trim((string)($row['profile'] ?? '')),
                 'service_desc' => trim((string)($row['service_desc'] ?? '')),
+                'mobile' => trim($rawMobile),
                 'mobile_masked' => self::maskMobileNumber($rawMobile),
                 'admin_badges' => $badgeInjected['admin_badges'] ?? [],
                 'team_badge' => $badgeInjected['team_badge'] ?? null,
@@ -4322,7 +4479,9 @@ class StaffCenterLogic extends BaseLogic
             'packages' => $packages,
             'upcoming_availability' => $availability,
             'available_days_14d' => $availableDays14d,
-            'qrcode_image_url' => (string)($qrcodeConfig['schedule_qrcode_image_url'] ?? ''),
+            'qrcode_image_url' => (string)($qrcodeMeta['url'] ?? ''),
+            'qrcode_source' => (string)($qrcodeMeta['source'] ?? StaffMiniappCodeService::SOURCE_NONE),
+            'qrcode_env_version' => (string)($qrcodeMeta['env_version'] ?? StaffMiniappCodeService::resolveEnvVersion()),
             'share_path' => '/packages/pkg-catalog/pages/staff-detail/staff-detail?id=' . $staffId . '&share=1',
         ];
     }

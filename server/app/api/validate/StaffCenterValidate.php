@@ -124,6 +124,7 @@ class StaffCenterValidate extends BaseValidate
         'target_staff_id' => 'integer|gt:0',
         'filter' => 'in:all,upcoming,followup,completed',
         'scope' => 'in:pending,overdue,today,week,done,all',
+        'biz_scope' => 'in:all,normal,commercial',
     ];
 
     protected $message = [
@@ -244,6 +245,7 @@ class StaffCenterValidate extends BaseValidate
         'target_staff_id.gt' => '服务人员参数错误',
         'filter.in' => '筛选条件参数错误',
         'scope.in' => '提醒范围参数错误',
+        'biz_scope.in' => '业务类型筛选参数错误',
     ];
 
     public function sceneProfile(): StaffCenterValidate
@@ -379,7 +381,7 @@ class StaffCenterValidate extends BaseValidate
 
     public function sceneOrderLists(): StaffCenterValidate
     {
-        return $this->only(['status', 'keyword', 'page_no', 'page_size']);
+        return $this->only(['status', 'biz_scope', 'keyword', 'page_no', 'page_size']);
     }
 
     public function sceneDynamicLists(): StaffCenterValidate

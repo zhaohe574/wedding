@@ -87,35 +87,36 @@ class StaffTeamWorkbenchService extends BaseLogic
 
         $today = date('Y-m-d');
         $end14 = date('Y-m-d', strtotime($today . ' +13 days'));
-        $end7 = date('Y-m-d', strtotime($today . ' +6 days'));
         $monthStart = date('Y-m-01');
         $monthEnd = date('Y-m-t');
         $weekNames = ['日', '一', '二', '三', '四', '五', '六'];
 
-        // 近 14 天逐日可约状态（统一口径：稀疏存储，非不可接即可用）
-        $availabilityBatch = ScheduleStatsService::getStaffWindowAvailabilityBatch($allStaffIds, $today, $end14, null, false);
-
-        // 本月已占用天数（过期临时锁不计入，多来源按日期去重）
-        $monthBookedMap = ScheduleStatsService::getStaffOccupiedCountBatch($allStaffIds, $monthStart, $monthEnd, null, false);
-
-        // 待确认订单统计
-        $pendingConfirmRows = OrderItem::alias('oi')
-            ->join('order o', 'o.id = oi.order_id')
-            ->whereIn('oi.staff_id', $allStaffIds)
-            ->where('o.order_status', Order::STATUS_PENDING_CONFIRM)
-            ->where('oi.confirm_status', 0)
-            ->where('oi.item_status', '<>', OrderItem::STATUS_CANCELLED)
-            ->whereNull('o.delete_time')
-            ->field('oi.staff_id, COUNT(DISTINCT oi.order_id) AS cnt')
-            ->group('oi.staff_id')
-            ->select()
-            ->toArray();
+        // 仅队长需要团队运营数据与成员 14 天排班热力图；普通队员接口层不查询也不下发
+        $availabilityBatch = $isLeader
+            ? ScheduleStatsService::getStaffWindowAvailabilityBatch($allStaffIds, $today, $end14, null, false)
+            : [];
+        $monthBookedMap = $isLeader
+            ? ScheduleStatsService::getStaffOccupiedCountBatch($allStaffIds, $monthStart, $monthEnd, null, false)
+            : [];
         $pendingConfirmMap = [];
-        foreach ($pendingConfirmRows as $pr) {
-            $pendingConfirmMap[(int)$pr['staff_id']] = (int)$pr['cnt'];
+        if ($isLeader) {
+            $pendingConfirmRows = OrderItem::alias('oi')
+                ->join('order o', 'o.id = oi.order_id')
+                ->whereIn('oi.staff_id', $allStaffIds)
+                ->where('o.order_status', Order::STATUS_PENDING_CONFIRM)
+                ->where('oi.confirm_status', 0)
+                ->where('oi.item_status', '<>', OrderItem::STATUS_CANCELLED)
+                ->whereNull('o.delete_time')
+                ->field('oi.staff_id, COUNT(DISTINCT oi.order_id) AS cnt')
+                ->group('oi.staff_id')
+                ->select()
+                ->toArray();
+            foreach ($pendingConfirmRows as $pr) {
+                $pendingConfirmMap[(int)$pr['staff_id']] = (int)$pr['cnt'];
+            }
         }
 
-        // 构造单人 14 天热力图方法
+        // 构造单人卡片（队长含 14 天热力图与单量指标；普通队员仅返回基础名片）
         $buildMemberCard = static function (int $sid, int $memberId, int $memberStatus, bool $rowIsLeader) use (
             $staffMap,
             $availabilityBatch,
@@ -127,26 +128,8 @@ class StaffTeamWorkbenchService extends BaseLogic
         ): array {
             $st = $staffMap[$sid] ?? null;
             $rawMobile = $st ? trim((string)($st->getData('mobile_full') ?: $st->getData('mobile'))) : '';
-            $dayStates = $availabilityBatch[$sid]['days'] ?? [];
 
-            $upcoming14d = [];
-            $availableDays = 0;
-            for ($i = 0; $i < 14; $i++) {
-                $ts = strtotime($today . ' +' . $i . ' days');
-                $d = date('Y-m-d', $ts);
-                $available = (bool)($dayStates[$d]['available'] ?? true);
-                if ($available) {
-                    $availableDays++;
-                }
-                $upcoming14d[] = [
-                    'date' => $d,
-                    'md_label' => date('m.d', $ts),
-                    'weekday' => '周' . ($weekNames[(int)date('w', $ts)] ?? ''),
-                    'available' => $available,
-                ];
-            }
-
-            return [
+            $card = [
                 'member_id' => $memberId,
                 'staff_id' => $sid,
                 'is_leader' => $rowIsLeader,
@@ -159,13 +142,35 @@ class StaffTeamWorkbenchService extends BaseLogic
                 'mobile_masked' => self::maskMobile($rawMobile),
                 'status' => $memberStatus,
                 'status_desc' => $rowIsLeader ? '队长' : StaffTeamMember::getStatusDesc($memberStatus),
-                'available_days_14d' => $availableDays,
-                'month_booked_days' => (int)($monthBookedMap[$sid] ?? 0),
-                'pending_confirm_count' => $pendingConfirmMap[$sid] ?? 0,
-                'upcoming_14d' => $upcoming14d,
                 'can_toggle' => $isLeader && !$rowIsLeader,
                 'can_remove' => $isLeader && !$rowIsLeader,
             ];
+
+            if ($isLeader) {
+                $dayStates = $availabilityBatch[$sid]['days'] ?? [];
+                $upcoming14d = [];
+                $availableDays = 0;
+                for ($i = 0; $i < 14; $i++) {
+                    $ts = strtotime($today . ' +' . $i . ' days');
+                    $d = date('Y-m-d', $ts);
+                    $available = (bool)($dayStates[$d]['available'] ?? true);
+                    if ($available) {
+                        $availableDays++;
+                    }
+                    $upcoming14d[] = [
+                        'date' => $d,
+                        'md_label' => date('m.d', $ts),
+                        'weekday' => '周' . ($weekNames[(int)date('w', $ts)] ?? ''),
+                        'available' => $available,
+                    ];
+                }
+                $card['available_days_14d'] = $availableDays;
+                $card['month_booked_days'] = (int)($monthBookedMap[$sid] ?? 0);
+                $card['pending_confirm_count'] = $pendingConfirmMap[$sid] ?? 0;
+                $card['upcoming_14d'] = $upcoming14d;
+            }
+
+            return $card;
         };
 
         $members = [];
@@ -186,36 +191,45 @@ class StaffTeamWorkbenchService extends BaseLogic
             $members[] = $buildMemberCard($sid, (int)$mr->id, $st, false);
         }
 
-        // 团队本月订单与近 7 日排班数
-        $monthOrderIds = OrderItem::alias('oi')
-            ->join('order o', 'o.id = oi.order_id')
-            ->whereIn('oi.staff_id', $activeStaffIds)
-            ->whereBetween('oi.service_date', [$monthStart, $monthEnd])
-            ->whereNotIn('o.order_status', [
-                Order::STATUS_CANCELLED,
-                Order::STATUS_REFUNDED,
-                Order::STATUS_USER_DELETED,
-            ])
-            ->where('oi.item_status', '<>', OrderItem::STATUS_CANCELLED)
-            ->whereNull('o.delete_time')
-            ->distinct(true)
-            ->column('oi.order_id');
-        $monthOrderCount = count($monthOrderIds);
+        $summary = [
+            'total_members' => count($members),
+            'enabled_members' => $enabledCount,
+        ];
 
-        $upcoming7dSchedules = 0;
-        for ($i = 0; $i < 7; $i++) {
-            $d = date('Y-m-d', strtotime($today . ' +' . $i . ' days'));
-            foreach ($activeStaffIds as $sid) {
-                $state = $availabilityBatch[$sid]['days'][$d]['state'] ?? 'available';
-                if (in_array($state, ['booked', 'reserved'], true)) {
-                    $upcoming7dSchedules++;
+        // 团队本月订单、近 7 日排班与待确认数仅队长可见
+        if ($isLeader) {
+            $monthOrderIds = OrderItem::alias('oi')
+                ->join('order o', 'o.id = oi.order_id')
+                ->whereIn('oi.staff_id', $activeStaffIds)
+                ->whereBetween('oi.service_date', [$monthStart, $monthEnd])
+                ->whereNotIn('o.order_status', [
+                    Order::STATUS_CANCELLED,
+                    Order::STATUS_REFUNDED,
+                    Order::STATUS_USER_DELETED,
+                ])
+                ->where('oi.item_status', '<>', OrderItem::STATUS_CANCELLED)
+                ->whereNull('o.delete_time')
+                ->distinct(true)
+                ->column('oi.order_id');
+            $summary['month_order_count'] = count($monthOrderIds);
+
+            $upcoming7dSchedules = 0;
+            for ($i = 0; $i < 7; $i++) {
+                $d = date('Y-m-d', strtotime($today . ' +' . $i . ' days'));
+                foreach ($activeStaffIds as $sid) {
+                    $state = $availabilityBatch[$sid]['days'][$d]['state'] ?? 'available';
+                    if (in_array($state, ['booked', 'reserved'], true)) {
+                        $upcoming7dSchedules++;
+                    }
                 }
             }
-        }
+            $summary['upcoming_7d_schedules'] = $upcoming7dSchedules;
 
-        $totalPendingConfirm = 0;
-        foreach ($activeStaffIds as $sid) {
-            $totalPendingConfirm += $pendingConfirmMap[$sid] ?? 0;
+            $totalPendingConfirm = 0;
+            foreach ($activeStaffIds as $sid) {
+                $totalPendingConfirm += $pendingConfirmMap[$sid] ?? 0;
+            }
+            $summary['pending_confirm_orders'] = $totalPendingConfirm;
         }
 
         $leaderStaff = $staffMap[$leaderStaffId] ?? null;
@@ -233,13 +247,7 @@ class StaffTeamWorkbenchService extends BaseLogic
                 'leader_staff_id' => $leaderStaffId,
                 'leader_name' => $leaderStaff ? (string)$leaderStaff->name : '',
             ],
-            'summary' => [
-                'total_members' => count($members),
-                'enabled_members' => $enabledCount,
-                'month_order_count' => $monthOrderCount,
-                'upcoming_7d_schedules' => $upcoming7dSchedules,
-                'pending_confirm_orders' => $totalPendingConfirm,
-            ],
+            'summary' => $summary,
             'members' => $members,
         ];
     }

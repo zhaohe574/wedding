@@ -281,4 +281,55 @@ class SettlementController extends BaseAdminController
         }
         return $this->success('删除成功');
     }
+
+    /**
+     * @notes 服务人员本人结算列表（按当前账号对应 staff_id 隔离）
+     */
+    public function myLists()
+    {
+        $staffScopeId = $this->getRequiredStaffScopeId();
+        if ($staffScopeId <= 0) {
+            return $this->failRequiredStaffScope();
+        }
+        $params = $this->request->get();
+        $result = \app\api\logic\StaffCenterLogic::settlementListsByStaffId($staffScopeId, $params);
+        return $this->success('获取成功', $result);
+    }
+
+    /**
+     * @notes 服务人员本人结算详情
+     */
+    public function myDetail()
+    {
+        $staffScopeId = $this->getRequiredStaffScopeId();
+        if ($staffScopeId <= 0) {
+            return $this->failRequiredStaffScope();
+        }
+        $id = (int)$this->request->get('id/d', 0);
+        $result = \app\api\logic\StaffCenterLogic::settlementDetailByStaffId($staffScopeId, $id);
+        if ($result === null) {
+            return $this->fail(\app\api\logic\StaffCenterLogic::getError() ?: '获取失败');
+        }
+        return $this->success('获取成功', $result);
+    }
+
+    /**
+     * @notes 服务人员同步本人单笔转账状态
+     */
+    public function mySync()
+    {
+        $staffScopeId = $this->getRequiredStaffScopeId();
+        if ($staffScopeId <= 0) {
+            return $this->failRequiredStaffScope();
+        }
+        $id = (int)$this->request->post('id/d', 0);
+        if ($id <= 0) {
+            return $this->fail('请选择要同步的结算记录');
+        }
+        $result = \app\api\logic\StaffCenterLogic::settlementSyncByStaffId($staffScopeId, $id);
+        if ($result === false) {
+            return $this->fail(\app\api\logic\StaffCenterLogic::getError() ?: '同步失败');
+        }
+        return $this->success('同步成功', is_array($result) ? $result : []);
+    }
 }

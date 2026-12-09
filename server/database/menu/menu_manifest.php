@@ -33,6 +33,7 @@ return [
             'page.tools.quick.human_split',
             'page.tools.quick.compress',
             'page.tools.quick.convert',
+            'page.help.center',
         ],
         'staff_only' => [
             'nav.staff-center',
@@ -159,6 +160,16 @@ return [
                             'component' => 'staff_center/aftersale/index',
                             'perms' => 'ops.aftersaleTicket/myTicketLists',
                             'legacy_ids' => [361],
+                        ],
+                        [
+                            'key' => 'page.staff_center.settlement',
+                            'type' => 'C',
+                            'name' => '我的结算',
+                            'sort' => 45,
+                            'path' => 'settlement',
+                            'component' => 'staff_center/settlement/index',
+                            'perms' => 'finance.settlement/myLists',
+                            'legacy_ids' => [],
                         ],
                         [
                             'key' => 'page.staff_center.booking',
@@ -1779,6 +1790,18 @@ return [
                     'legacy_ids' => [238],
                 ],
             ],
+        ],
+        // ================================================== 12. 帮助中心（全角色公共只读入口）
+        [
+            'key' => 'page.help.center',
+            'type' => 'C',
+            'name' => '帮助中心',
+            'icon' => 'el-icon-QuestionFilled',
+            'sort' => 350,
+            'path' => 'help-center',
+            'component' => 'help/index',
+            'perms' => '',
+            'legacy_ids' => [],
         ],
         // ================================================== 历史顶层空壳（保留 menu_key 覆盖，不改布局）
         [

@@ -121,6 +121,14 @@ class OrderLists extends BaseAdminDataLists implements ListsExcelInterface, List
             $where[] = ['pay_voucher_status', '=', (int)$this->params['pay_voucher_status']];
         }
 
+        // 业务范围：全部 / 正常订单 / 商单
+        $bizScope = trim((string)($this->params['biz_scope'] ?? ''));
+        if ($bizScope === 'normal') {
+            $where[] = ['order_type', '<>', Order::TYPE_COMMERCIAL];
+        } elseif ($bizScope === 'commercial') {
+            $where[] = ['order_type', '=', Order::TYPE_COMMERCIAL];
+        }
+
         return $where;
     }
 
@@ -168,6 +176,7 @@ class OrderLists extends BaseAdminDataLists implements ListsExcelInterface, List
         $latestPendingReceiptMap = [];
         $refundableAmountMap = [];
         $pendingRefundMap = [];
+        $mainItemMap = [];
         if (!empty($lists)) {
             $orderIds = array_column($lists, 'id');
             $totalRows = OrderItem::whereIn('order_id', $orderIds)
@@ -199,6 +208,21 @@ class OrderLists extends BaseAdminDataLists implements ListsExcelInterface, List
             $latestPendingReceiptMap = \app\common\service\OrderReceiptService::latestPendingMap($orderIds);
             $refundableAmountMap = OrderRefundService::getRefundableAmountMap($orderIds);
             $pendingRefundMap = OrderRefundService::getPendingRefundOrderIdMap($orderIds);
+
+            // 批量预取每笔订单主服务项摘要（服务人员 / 套餐），供商单与列表摘要展示
+            $mainRows = OrderItem::whereIn('order_id', $orderIds)
+                ->where('item_type', OrderItem::TYPE_SERVICE)
+                ->where('item_status', '<>', OrderItem::STATUS_CANCELLED)
+                ->field('order_id, staff_id, staff_name, package_id, package_name')
+                ->order('id', 'asc')
+                ->select()
+                ->toArray();
+            foreach ($mainRows as $mainRow) {
+                $mainOrderId = (int)$mainRow['order_id'];
+                if (!isset($mainItemMap[$mainOrderId])) {
+                    $mainItemMap[$mainOrderId] = $mainRow;
+                }
+            }
         }
 
         foreach ($lists as &$item) {
@@ -259,6 +283,63 @@ class OrderLists extends BaseAdminDataLists implements ListsExcelInterface, List
                 $staffScopeId,
                 !empty($item['can_staff_manage_payment'])
             ) ? 1 : 0;
+
+            // 商单与临时客户识别、可执行动作标记
+            $isCommercial = (int)($item['order_type'] ?? Order::TYPE_NORMAL) === Order::TYPE_COMMERCIAL;
+            $mainItem = $mainItemMap[$orderId] ?? [];
+            $voucherPending = (string)($item['pay_voucher'] ?? '') !== ''
+                && (int)($item['pay_voucher_status'] ?? -1) === Order::VOUCHER_STATUS_PENDING;
+            $item['order_type'] = (int)($item['order_type'] ?? Order::TYPE_NORMAL);
+            $item['order_type_desc'] = Order::getOrderTypeText((int)$item['order_type']);
+            $item['is_commercial'] = $isCommercial ? 1 : 0;
+            $item['is_temp_customer'] = !$isCommercial && (int)($item['user_id'] ?? 0) === 0 ? 1 : 0;
+            $item['commercial_title'] = $isCommercial ? (string)($mainItem['package_name'] ?? '') : '';
+            $item['main_staff_name'] = (string)($mainItem['staff_name'] ?? '');
+            $item['main_package_name'] = (string)($mainItem['package_name'] ?? '');
+            $item['main_staff_id'] = (int)($mainItem['staff_id'] ?? 0);
+            $item['main_package_id'] = (int)($mainItem['package_id'] ?? 0);
+            $item['can_bind_user'] = !$isCommercial
+                && (int)($item['user_id'] ?? 0) === 0
+                && !in_array((int)($item['order_status'] ?? -1), [Order::STATUS_CANCELLED, Order::STATUS_USER_DELETED, Order::STATUS_REFUNDED], true)
+                && empty($item['receipt_pending'])
+                && !$voucherPending
+                && !empty($item['can_staff_manage_payment']);
+            $item['can_upload_offline_voucher'] = !empty($item['can_staff_manage_payment'])
+                && (int)($item['order_status'] ?? -1) === Order::STATUS_PENDING_PAY
+                && ($isCommercial || (int)($item['payment_channel'] ?? 0) === Order::PAYMENT_CHANNEL_OFFLINE)
+                && empty($item['receipt_pending'])
+                && !$voucherPending;
+            $item['can_staff_cancel'] = in_array(
+                (int)($item['order_status'] ?? -1),
+                [Order::STATUS_PENDING_CONFIRM, Order::STATUS_PENDING_PAY],
+                true
+            )
+                && round((float)($item['paid_amount'] ?? 0), 2) <= 0
+                && (int)($item['complete_time'] ?? 0) === 0
+                && empty($item['receipt_pending'])
+                && !$voucherPending
+                && !empty($item['can_staff_manage_payment']);
+            $item['can_confirm_offline_pay'] = $isCommercial
+                && (int)($item['order_status'] ?? -1) === Order::STATUS_PENDING_PAY
+                && empty($item['receipt_pending']);
+            $item['can_edit_unpaid'] = (int)($item['order_status'] ?? -1) === Order::STATUS_PENDING_PAY
+                && round((float)($item['paid_amount'] ?? 0), 2) <= 0
+                && empty($item['receipt_pending'])
+                && !$voucherPending;
+
+            if ($isCommercial) {
+                // 商单待支付/待服务/服务中也可直接改期（无暂停且无待处理变更）
+                $item['can_direct_reschedule'] = in_array(
+                    (int)($item['order_status'] ?? -1),
+                    [Order::STATUS_PENDING_PAY, Order::STATUS_PENDING_SERVICE, Order::STATUS_IN_SERVICE],
+                    true
+                )
+                    && empty($item['is_paused'])
+                    && empty($pendingChangeMap[$orderId])
+                    ? 1
+                    : 0;
+            }
+
             $item = array_merge(
                 $item,
                 Order::buildPayTimeoutSummaryFromState(
@@ -322,6 +403,7 @@ class OrderLists extends BaseAdminDataLists implements ListsExcelInterface, List
     {
         return [
             'order_sn' => '订单编号',
+            'order_type_desc' => '订单类型',
             'user.nickname' => '用户昵称',
             'user.mobile' => '用户手机',
             'order_status_desc' => '订单状态',

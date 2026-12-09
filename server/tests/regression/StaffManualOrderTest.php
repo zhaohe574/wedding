@@ -96,7 +96,10 @@ try {
     $check((int)$order->user_id === 0 && (float)$order->pay_amount === 1000.0, '不接受伪造客户编号和价格');
     $check((int)$order->source === Order::SOURCE_STAFF && (int)$order->creator_user_id === 31001, '记录服务人员来源和创建人');
     $check(Db::name('order_item')->where('order_id', $orderId)->count() === 1, '不能添加协作人员');
-    $check(Db::name('schedule')->where('order_id', $orderId)->count() === 0 && (float)$order->paid_amount === 0.0, '建单不到账、不锁档');
+    $reservedRow = Db::name('schedule')->where('order_id', $orderId)->find();
+    $check($reservedRow && (int)$reservedRow['status'] === \app\common\model\schedule\Schedule::STATUS_RESERVED && (float)$order->paid_amount === 0.0, '建单立即预占档期防撞单且不记实收');
+    $reject(fn () => Manual::create(31001, array_replace($params, ['submit_key' => 'manual_same_day_conflict_001'])), '同日已被预占禁止重复录单撞单');
+    $check(\app\api\logic\StaffCenterLogic::manualScheduleAdd(31001, ['request_id' => 'ms-disabled', 'date' => date('Y-m-d', strtotime('+40 days')), 'service_name' => '私单']) === false, '已停用脱离平台的私单线下档期新建入口');
     $again = Manual::create(31001, $params);
     $check((int)$again['order_id'] === $orderId, '重复建单返回同一订单');
     $reject(fn () => Manual::create(31001, array_replace($params, ['contact_name' => '篡改'])), '同一标识不能修改订单');
@@ -117,6 +120,7 @@ try {
     $reject(fn () => Manual::preview(31001, $params), '下架套餐不可预览');
     Db::name('service_package')->where('id', $packageId)->update(['is_show' => 1]);
 
+    // 定金模式下首笔仍允许直接提交全款凭证（pay_type = 3）
     $receiptParams = ['order_id' => $orderId, 'submit_key' => 'receipt_full_submit_001', 'pay_type' => 3, 'voucher' => 'uploads/test-receipt.png', 'collection_owner' => 2, 'amount' => 1];
     $request = Receipt::submit(31001, $receiptParams);
     $check(Receipt::pending($orderId) && (float)Db::name('order_receipt_request')->where('id', $request['id'])->value('amount') === 1000.0, '收款金额由阶段决定，忽略伪造金额');
@@ -136,24 +140,39 @@ try {
     Receipt::audit($orderId, $request2['id'], $reviewer->id, true, '');
     $check(Payment::where('order_id', $orderId)->count() === 1, '重复审核不重复创建支付');
     $check(Db::name('financial_flow')->where('order_id', $orderId)->count() === 0, '人员代收不计为平台收入');
-    $check(Db::name('schedule')->where('order_id', $orderId)->count() > 0, '首次付款审核通过才锁档');
+    $check(Db::name('schedule')->where('order_id', $orderId)->where('status', \app\common\model\schedule\Schedule::STATUS_BOOKED)->count() === 1, '首次付款审核通过将预占档期升级为正式已预约');
     $check(count(Receipt::history($orderId)) === 2, '重新提交不覆盖原申请');
     $reject(fn () => Receipt::submit(31001, array_replace($receiptParams, ['submit_key' => 'receipt_overpay_002'])), '已全款不能重复收款');
 
-    $params2 = array_replace($params, ['service_date' => date('Y-m-d', strtotime('+31 days')), 'submit_key' => 'manual_deposit_order_001', 'selection_token' => $customers[0]['selection_token']]);
+    $params2 = array_replace($params, ['service_date' => date('Y-m-d', strtotime('+31 days')), 'submit_key' => 'manual_user_online_001', 'selection_token' => $customers[0]['selection_token'], 'payment_entry_mode' => 'online_pending']);
     $quote2 = Manual::preview(31001, $params2);
     $params2['quote_hash'] = $quote2['quote_hash'];
-    $params2['receipt'] = ['pay_type' => 1, 'voucher' => 'uploads/deposit.png', 'collection_owner' => 1];
+    $reject(fn () => Manual::create(31001, array_replace($params2, [
+        'submit_key' => 'manual_user_voucher_001',
+        'receipt' => ['pay_type' => 1, 'voucher' => 'uploads/deposit.png', 'collection_owner' => 1],
+    ])), '选择线上用户提交线下收款凭证被拒绝');
     $result2 = Manual::create(31001, $params2);
     $id2 = (int)$result2['order_id'];
-    $check((int)Order::find($id2)->user_id === 31002, '选择凭据明确关联客户');
-    $deposit = Receipt::audit($id2, (int)$result2['receipt']['id'], $reviewer->id, true, '');
-    $check((float)Order::find($id2)->paid_amount === (float)$quote2['deposit_amount'], '线下定金审核支持阶段实收');
-    Order::where('id', $id2)->update(['order_status' => Order::STATUS_PENDING_PAY, 'complete_time' => time()]);
-    $balance = Receipt::submit(31001, ['order_id' => $id2, 'submit_key' => 'receipt_balance_submit_001', 'pay_type' => 2, 'voucher' => 'uploads/balance.png', 'collection_owner' => 1]);
-    Receipt::audit($id2, $balance['id'], $reviewer->id, true, '');
-    $check((float)Order::find($id2)->paid_amount === 1000.0 && (int)Order::find($id2)->order_status === Order::STATUS_COMPLETED, '尾款审核完成支付状态');
-    $check((float)Db::name('financial_flow')->where('order_id', $id2)->sum('amount') === 1000.0, '平台收款各阶段账本合计正确');
+    $order2 = Order::find($id2);
+    $check((int)$order2->user_id === 31002, '选择凭据明确关联客户');
+    $check((int)$order2->payment_channel === Order::PAYMENT_CHANNEL_ONLINE && (int)$order2->order_status === Order::STATUS_PENDING_PAY, '线上用户强制生成线上待支付订单');
+    $check((float)$order2->paid_amount === 0.0 && !isset($result2['receipt']), '线上待支付订单不生成线下收款申请');
+
+    // 关联客户也可选线下凭证：选择线上用户 + offline_voucher 可随单提交首笔定金凭证
+    $voucherParams = array_replace($params, [
+        'service_date' => date('Y-m-d', strtotime('+36 days')),
+        'submit_key' => 'manual_user_voucher_ok_001',
+        'selection_token' => $customers[0]['selection_token'],
+        'payment_entry_mode' => 'offline_voucher',
+    ]);
+    $voucherParams['quote_hash'] = Manual::preview(31001, $voucherParams)['quote_hash'];
+    $voucherParams['receipt'] = ['pay_type' => 1, 'voucher' => 'uploads/user-deposit.png', 'collection_owner' => 2];
+    $result3 = Manual::create(31001, $voucherParams);
+    $order3 = Order::find((int)$result3['order_id']);
+    $check((int)$order3->user_id === 31002, '关联客户选择线下凭证仍绑定明确客户');
+    $check((int)$order3->payment_channel === Order::PAYMENT_CHANNEL_OFFLINE, '关联客户选择线下凭证保留线下收款渠道');
+    $voucherRequest = Db::name('order_receipt_request')->where('order_id', (int)$order3->id)->where('status', 0)->find();
+    $check($voucherRequest && (int)$voucherRequest['pay_type'] === 1, '关联客户线下凭证支持首笔定金凭证待审');
     $parallel = static function (array $payload) use ($database, $check): array {
         $processes = [];
         for ($i = 0; $i < 2; $i++) {
@@ -182,18 +201,18 @@ try {
     $check((int)$parallelAudits[0]['payment_id'] === (int)$parallelAudits[1]['payment_id'], '并发审核返回同一支付记录');
     $check((float)Db::name('financial_flow')->where('order_id', $id3)->sum('amount') === 1000.0, '并发审核仅记账一次');
 
-    $conflictParams = array_replace($params, ['service_date' => date('Y-m-d', strtotime('+33 days')), 'submit_key' => 'manual_conflict_order_001']);
-    $conflictParams['quote_hash'] = Manual::preview(31001, $conflictParams)['quote_hash'];
-    $first = Manual::create(31001, $conflictParams);
-    $second = Manual::create(31001, array_replace($conflictParams, ['submit_key' => 'manual_conflict_order_002']));
-    $firstReceipt = Receipt::submit(31001, ['order_id' => $first['order_id'], 'submit_key' => 'manual_conflict_receipt_001', 'pay_type' => 3, 'voucher' => 'uploads/first.png', 'collection_owner' => 1]);
-    $secondReceipt = Receipt::submit(31001, ['order_id' => $second['order_id'], 'submit_key' => 'manual_conflict_receipt_002', 'pay_type' => 3, 'voucher' => 'uploads/second.png', 'collection_owner' => 1]);
-    Receipt::audit($first['order_id'], $firstReceipt['id'], $reviewer->id, true, '');
-    $reject(fn () => Receipt::audit($second['order_id'], $secondReceipt['id'], $reviewer->id, true, ''), '档期冲突禁止审核通过');
-    $check(Receipt::pending($second['order_id']) && (float)Order::find($second['order_id'])->paid_amount === 0.0, '冲突时保留待审核并回滚实收');
-    $check(Payment::where('order_id', $second['order_id'])->count() === 0 && Db::name('financial_flow')->where('order_id', $second['order_id'])->count() === 0, '冲突不生成支付和账本');
-    $check((string)Db::name('order_receipt_request')->where('id', $secondReceipt['id'])->value('reason') !== '', '档期冲突记录待处理原因');
-    $check((int)Order::find($second['order_id'])->order_status === Order::STATUS_PENDING_PAY, '冲突待审核订单不会自动取消');
+    // 管理员后台日历强制释放测试：待审凭证期间拦截，驳回后允许强制释放并同步取消预占订单
+    $forceParams = array_replace($params, ['service_date' => date('Y-m-d', strtotime('+33 days')), 'submit_key' => 'manual_force_release_001']);
+    $forceParams['quote_hash'] = Manual::preview(31001, $forceParams)['quote_hash'];
+    $forceOrder = Manual::create(31001, $forceParams);
+    $forceSchedule = Db::name('schedule')->where('order_id', $forceOrder['order_id'])->find();
+    $check($forceSchedule && (int)$forceSchedule['status'] === \app\common\model\schedule\Schedule::STATUS_RESERVED, '待释放订单已预占档期');
+    $forceReceipt = Receipt::submit(31001, ['order_id' => $forceOrder['order_id'], 'submit_key' => 'manual_force_receipt_001', 'pay_type' => 3, 'voucher' => 'uploads/force.png', 'collection_owner' => 1]);
+    $check(!\app\adminapi\logic\schedule\ScheduleLogic::unlockSchedule(['id' => (int)$forceSchedule['id'], 'admin_id' => (int)$reviewer->id, 'allow_admin_force' => true, 'reason' => '测试']), '存在待审核收款凭证时禁止日历直接强制释放');
+    Receipt::audit($forceOrder['order_id'], $forceReceipt['id'], $reviewer->id, false, '凭证无效');
+    $check(\app\adminapi\logic\schedule\ScheduleLogic::unlockSchedule(['id' => (int)$forceSchedule['id'], 'admin_id' => (int)$reviewer->id, 'allow_admin_force' => true, 'reason' => '客户取消']), '驳回凭证后管理员可在日历强制释放预占档期');
+    $check((int)Order::find($forceOrder['order_id'])->order_status === Order::STATUS_CANCELLED, '强制释放同步取消未付款预占订单');
+    $check((int)Db::name('schedule')->where('id', $forceSchedule['id'])->value('status') === \app\common\model\schedule\Schedule::STATUS_AVAILABLE, '强制释放后档期恢复可预约');
 
     $rollbackParams = array_replace($params, ['service_date' => date('Y-m-d', strtotime('+34 days')), 'submit_key' => 'manual_rollback_order_001']);
     $rollbackParams['quote_hash'] = Manual::preview(31001, $rollbackParams)['quote_hash'];

@@ -8,13 +8,18 @@ declare(strict_types=1);
 namespace app\adminapi\logic\schedule;
 
 use app\common\logic\BaseLogic;
+use app\common\model\order\Order;
+use app\common\model\order\OrderLog;
 use app\common\model\schedule\CalendarEvent;
+use app\common\model\schedule\ManualSchedule;
 use app\common\model\schedule\Schedule;
 use app\common\model\schedule\ScheduleLock;
 use app\common\model\schedule\ScheduleRule;
 use app\common\model\schedule\Waitlist;
 use app\common\model\staff\Staff;
+use app\common\service\OrderReceiptService;
 use app\common\service\ScheduleStatsService;
+use app\common\service\StaffScheduleConfirmLetterService;
 use think\facade\Db;
 
 /**
@@ -63,7 +68,8 @@ class ScheduleLogic extends BaseLogic
         if ($staffId > 0) {
             $query->where('staff_id', $staffId);
         }
-        $schedules = $query->where('time_slot', Schedule::TIME_SLOT_ALL)->select()->toArray();
+        $schedules = $query->whereIn('time_slot', [Schedule::TIME_SLOT_ALL, Schedule::TIME_SLOT_COMMERCIAL])->select()->toArray();
+        $schedules = self::attachCalendarScheduleRelations($schedules);
         $calendarEvents = CalendarEvent::getMonthCalendar((int)$year, (int)$month);
 
         // 按日期组织数据
@@ -109,6 +115,10 @@ class ScheduleLogic extends BaseLogic
                 ->find();
 
             if ($schedule) {
+                if ((int)$schedule->order_id > 0 || (int)$schedule->manual_schedule_id > 0) {
+                    self::setError('该日期已关联订单或历史线下档期，请通过释放操作或订单管理处理');
+                    return false;
+                }
                 $previousStatus = (int)$schedule->status;
                 $schedule->status = $params['status'];
                 $schedule->remark = $params['remark'] ?? '';
@@ -285,27 +295,208 @@ class ScheduleLogic extends BaseLogic
     }
 
     /**
-     * @notes 释放锁定
+     * @notes 为日历档期行批量挂载订单与历史线下档期摘要，供管理端透明监管
+     */
+    private static function attachCalendarScheduleRelations(array $schedules): array
+    {
+        if (empty($schedules)) {
+            return $schedules;
+        }
+
+        $orderIds = [];
+        $manualIds = [];
+        foreach ($schedules as $row) {
+            $oid = (int)($row['order_id'] ?? 0);
+            $mid = (int)($row['manual_schedule_id'] ?? 0);
+            if ($oid > 0) {
+                $orderIds[$oid] = $oid;
+            }
+            if ($mid > 0) {
+                $manualIds[$mid] = $mid;
+            }
+        }
+
+        $orderMap = [];
+        if (!empty($orderIds)) {
+            $pendingMap = OrderReceiptService::pendingMap(array_values($orderIds));
+            $orders = Order::whereIn('id', array_values($orderIds))
+                ->field('id, order_sn, order_type, order_status, source, contact_name, contact_mobile, pay_amount, paid_amount')
+                ->select();
+            $serviceTitleMap = [];
+            $serviceRows = \app\common\model\order\OrderItem::whereIn('order_id', array_values($orderIds))
+                ->where('item_type', \app\common\model\order\OrderItem::TYPE_SERVICE)
+                ->where('item_status', '<>', \app\common\model\order\OrderItem::STATUS_CANCELLED)
+                ->field('order_id, package_name')
+                ->order('id', 'asc')
+                ->select()
+                ->toArray();
+            foreach ($serviceRows as $serviceRow) {
+                $serviceOrderId = (int)$serviceRow['order_id'];
+                if (!isset($serviceTitleMap[$serviceOrderId])) {
+                    $serviceTitleMap[$serviceOrderId] = (string)$serviceRow['package_name'];
+                }
+            }
+            foreach ($orders as $order) {
+                $oid = (int)$order->id;
+                $orderMap[$oid] = [
+                    'id' => $oid,
+                    'order_sn' => (string)$order->order_sn,
+                    'order_type' => (int)$order->order_type,
+                    'order_type_desc' => Order::getOrderTypeText((int)$order->order_type),
+                    'is_commercial' => Order::isCommercialOrderType((int)$order->order_type) ? 1 : 0,
+                    'service_title' => (string)($serviceTitleMap[$oid] ?? ''),
+                    'order_status' => (int)$order->order_status,
+                    'order_status_desc' => (string)$order->order_status_desc,
+                    'source' => (int)$order->source,
+                    'source_desc' => (string)$order->source_desc,
+                    'contact_name' => (string)$order->contact_name,
+                    'contact_mobile' => (string)$order->contact_mobile,
+                    'pay_amount' => (float)$order->pay_amount,
+                    'paid_amount' => (float)$order->paid_amount,
+                    'receipt_pending' => !empty($pendingMap[$oid]),
+                ];
+            }
+        }
+
+        $manualMap = [];
+        if (!empty($manualIds)) {
+            $manuals = ManualSchedule::whereIn('id', array_values($manualIds))->select();
+            foreach ($manuals as $manual) {
+                $manualMap[(int)$manual->id] = [
+                    'id' => (int)$manual->id,
+                    'service_name' => (string)$manual->service_name,
+                    'customer_name' => (string)$manual->customer_name,
+                    'customer_mobile' => (string)$manual->customer_mobile,
+                    'region_name' => (string)$manual->region_name,
+                    'status' => (int)$manual->status,
+                    'status_desc' => (string)$manual->status_desc,
+                ];
+            }
+        }
+
+        foreach ($schedules as &$row) {
+            $oid = (int)($row['order_id'] ?? 0);
+            $mid = (int)($row['manual_schedule_id'] ?? 0);
+            $timeSlot = (int)($row['time_slot'] ?? Schedule::TIME_SLOT_ALL);
+            $row['order_info'] = $oid > 0 ? ($orderMap[$oid] ?? null) : null;
+            $row['manual_schedule_info'] = $mid > 0 ? ($manualMap[$mid] ?? null) : null;
+            $row['is_commercial'] = $timeSlot === Schedule::TIME_SLOT_COMMERCIAL ? 1 : 0;
+            $row['time_slot_desc'] = match ($timeSlot) {
+                Schedule::TIME_SLOT_COMMERCIAL => '商单档期',
+                default => '全天',
+            };
+        }
+        unset($row);
+
+        return $schedules;
+    }
+
+    /**
+     * @notes 释放锁定 / 管理员强制释放未付款预占或历史线下档期
      * @param array $params
      * @return bool
      */
     public static function unlockSchedule(array $params): bool
     {
+        $adminId = (int)($params['admin_id'] ?? 0);
+        $allowAdminForce = !empty($params['allow_admin_force']);
+        $reason = trim((string)($params['reason'] ?? ''));
+
+        $scheduleSnapshot = Schedule::find((int)($params['id'] ?? 0));
+        if (!$scheduleSnapshot) {
+            self::setError('档期不存在');
+            return false;
+        }
+        if ((int)$scheduleSnapshot->status !== Schedule::STATUS_LOCKED && (int)$scheduleSnapshot->status !== Schedule::STATUS_RESERVED) {
+            self::setError('该档期未被锁定或预占');
+            return false;
+        }
+
+        // 商单档期由订单管理统一取消或改期，日历不可直接释放
+        if ((int)$scheduleSnapshot->time_slot === Schedule::TIME_SLOT_COMMERCIAL && (int)$scheduleSnapshot->order_id > 0) {
+            self::setError('商单档期请前往订单管理（商单）执行取消或改期');
+            return false;
+        }
+
+        // 场景 A：关联平台未付款本人录单预占（order_id > 0）
+        $linkedOrderId = (int)$scheduleSnapshot->order_id;
+        if ((int)$scheduleSnapshot->status === Schedule::STATUS_RESERVED && $linkedOrderId > 0) {
+            if (!$allowAdminForce) {
+                self::setError('订单预占档期请在订单管理中取消订单');
+                return false;
+            }
+            if (OrderReceiptService::pending($linkedOrderId)) {
+                self::setError('该订单存在待审核收款凭证，请先前往订单详情审核或驳回凭证后再释放');
+                return false;
+            }
+            $cancelReason = $reason !== '' ? ('管理员日历强制释放档期：' . $reason) : '管理员日历强制释放未付款预占档期';
+            [$cancelled, $cancelMsg] = Order::cancelOrder(
+                $linkedOrderId,
+                $adminId,
+                OrderLog::OPERATOR_ADMIN,
+                $cancelReason,
+                static function (Order $order): array {
+                    if ((float)($order->paid_amount ?? 0) > 0) {
+                        return [false, '该订单已有实收款项，请在订单管理走取消/退款流程'];
+                    }
+                    if (!in_array((int)$order->order_status, [Order::STATUS_PENDING_CONFIRM, Order::STATUS_PENDING_PAY], true)) {
+                        return [false, '当前订单状态不支持从日历直接释放'];
+                    }
+                    return [true, ''];
+                }
+            );
+            if (!$cancelled) {
+                self::setError($cancelMsg ?: '释放订单预占失败');
+                return false;
+            }
+            Waitlist::notifyWaitlistUsers(
+                (int)$scheduleSnapshot->staff_id,
+                (string)$scheduleSnapshot->schedule_date,
+                Schedule::TIME_SLOT_ALL
+            );
+            return true;
+        }
+
         Db::startTrans();
         try {
-            $schedule = Schedule::find($params['id']);
+            $schedule = Schedule::where('id', (int)$params['id'])->lock(true)->find();
             if (!$schedule) {
                 self::setError('档期不存在');
                 return false;
             }
 
-            if ($schedule->status != Schedule::STATUS_LOCKED && $schedule->status != Schedule::STATUS_RESERVED) {
-                self::setError('该档期未被锁定');
+            if ((int)$schedule->status !== Schedule::STATUS_LOCKED && (int)$schedule->status !== Schedule::STATUS_RESERVED) {
+                self::setError('该档期未被锁定或预占');
                 return false;
             }
 
-            if (!Schedule::releaseLock($schedule->id)) {
-                throw new \RuntimeException('线下业务档期须由本人取消，或档期已被更新');
+            $manualId = (int)$schedule->manual_schedule_id;
+            if ($manualId > 0) {
+                if (!$allowAdminForce) {
+                    throw new \RuntimeException('历史线下档期须由管理员强制释放或在原记录中取消');
+                }
+                $manual = ManualSchedule::where('id', $manualId)->lock(true)->find();
+                if (!Schedule::forceReleaseManualByAdmin((int)$schedule->id, $manualId, (int)$schedule->version)) {
+                    throw new \RuntimeException('档期已被更新，请刷新后重试');
+                }
+                if ($manual && (int)$manual->status === ManualSchedule::STATUS_PENDING) {
+                    $manual->save([
+                        'status' => ManualSchedule::STATUS_CANCELLED,
+                        'cancel_time' => time(),
+                        'remark' => mb_substr(
+                            trim(($manual->remark ? $manual->remark . '；' : '') . '管理员强制释放' . ($reason !== '' ? '：' . $reason : '')),
+                            0,
+                            255
+                        ),
+                        'version' => (int)$manual->version + 1,
+                        'update_time' => time(),
+                    ]);
+                }
+                StaffScheduleConfirmLetterService::markOutdatedByManualId($manualId);
+            } else {
+                if (!Schedule::releaseLock((int)$schedule->id)) {
+                    throw new \RuntimeException('档期已被更新，请刷新后重试');
+                }
             }
 
             // 更新锁定记录
@@ -315,7 +506,7 @@ class ScheduleLogic extends BaseLogic
                     'status' => 0,
                     'active_key' => null,
                     'release_time' => time(),
-                    'release_reason' => $params['reason'] ?? '管理员手动释放',
+                    'release_reason' => $reason !== '' ? $reason : '管理员手动释放',
                     'update_time' => time(),
                 ]);
 

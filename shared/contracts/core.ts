@@ -69,7 +69,7 @@ export interface OfflineReceiptRequest {
     pay_type: 2 | 3
     pay_amount: MoneyValue
     collection_owner: CollectionOwner
-    voucher: string
+    voucher?: string
 }
 
 export interface OaBindingStatus {

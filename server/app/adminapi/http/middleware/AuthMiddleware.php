@@ -195,6 +195,10 @@ class AuthMiddleware
             'ops.order/myOrderStartService',
             'ops.order/myOrderComplete',
             'ops.order/myOrderDirectReschedule',
+            'ops.order/addCommercial',
+            'ops.order/uploadOfflineVoucher',
+            'ops.order/bindUser',
+            'ops.order/myOrderCancel',
             'ops.schedule/myCalendarBatchSet',
             'ops.schedule/myCalendarSetStatus',
             'ops.schedule/myCalendarUnlock',
@@ -210,6 +214,9 @@ class AuthMiddleware
             'growth.dynamic/myDynamicAdd',
             'growth.dynamic/myDynamicEdit',
             'growth.dynamic/myDynamicDelete',
+            'finance.settlement/myLists',
+            'finance.settlement/myDetail',
+            'finance.settlement/mySync',
         ];
 
         $leaderServiceUris = [

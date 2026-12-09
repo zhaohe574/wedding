@@ -45,6 +45,7 @@ class OrderValidate extends BaseValidate
         'amount' => 'float|gt:0',
         'voucher' => 'require|max:500',
         'waitlist_id' => 'integer|gt:0',
+        'quote_hash' => 'max:128',
     ];
 
     protected $message = [
@@ -122,7 +123,8 @@ class OrderValidate extends BaseValidate
             'butler_needed',
             'director_staff_id',
             'director_package_id',
-            'director_needed'
+            'director_needed',
+            'quote_hash'
         ]);
     }
 

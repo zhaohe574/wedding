@@ -14,6 +14,7 @@ use app\common\model\service\ServicePackage;
 use app\common\model\staff\Staff;
 use app\common\model\user\User;
 use app\common\service\CoupleQuestionnaireService;
+use app\common\service\ScheduleOccupancyService;
 use app\common\service\StaffScheduleConfirmLetterService;
 use app\common\service\UserBookingConflictService;
 use think\model\concern\SoftDelete;
@@ -327,7 +328,9 @@ class OrderChange extends BaseModel
                 throw new \RuntimeException('订单不存在');
             }
 
-            if (!in_array((int)$order->order_status, [Order::STATUS_PAID, Order::STATUS_IN_SERVICE], true)) {
+            if (!in_array((int)$order->order_status, $order->isCommercialOrder()
+                ? [Order::STATUS_PENDING_PAY, Order::STATUS_PAID, Order::STATUS_IN_SERVICE]
+                : [Order::STATUS_PAID, Order::STATUS_IN_SERVICE], true)) {
                 throw new \RuntimeException('当前订单状态不支持变更');
             }
 
@@ -367,8 +370,8 @@ class OrderChange extends BaseModel
                 'change_status' => self::STATUS_APPROVED,
                 'old_service_date' => $oldServiceDate ?: null,
                 'new_service_date' => $newDate,
-                'old_time_slot' => 0,
-                'new_time_slot' => 0,
+                'old_time_slot' => $order->isCommercialOrder() ? Schedule::TIME_SLOT_COMMERCIAL : 0,
+                'new_time_slot' => $order->isCommercialOrder() ? Schedule::TIME_SLOT_COMMERCIAL : 0,
                 'apply_reason' => $reason,
                 'audit_admin_id' => $adminId,
                 'audit_time' => $now,
@@ -957,6 +960,7 @@ class OrderChange extends BaseModel
     {
         // 当前读锁定用户订单范围，防止事务快照看不到并发提交的重复预约
         $scopeOrderIds = UserBookingConflictService::lockUserScope((int)$order->user_id);
+        $isCommercialOrder = $order->isCommercialOrder();
 
         $items = OrderItem::where('order_id', $order->id)
             ->where('item_status', '<>', OrderItem::STATUS_CANCELLED)
@@ -986,6 +990,18 @@ class OrderChange extends BaseModel
                 $scopeOrderIds
             );
 
+            if ($isCommercialOrder) {
+                // 商单与正常全天档期隔离：只校验当日是否已有其他商单
+                ScheduleOccupancyService::assertCommercialDateFree(
+                    (int)$item->staff_id,
+                    (string)$change->new_service_date,
+                    (int)$order->id,
+                    '执行改期',
+                    true
+                );
+                continue;
+            }
+
             $available = Schedule::checkAvailable((int)$item->staff_id, (string)$change->new_service_date, 0);
             if (!$available) {
                 $staffName = $item->staff_name ?: "人员ID:{$item->staff_id}";
@@ -1006,10 +1022,44 @@ class OrderChange extends BaseModel
             }
         }
 
+        $isPaidCommercialOrder = $isCommercialOrder
+            && ((float)$order->paid_amount > 0 || (int)$order->pay_status === Order::PAY_STATUS_PAID);
+
         foreach ($items as $item) {
             // 释放原档期（只释放仍归属本订单的记录，避免误释放他人新占用的档期）
             if ($item->schedule_id > 0) {
                 Schedule::releaseBookingForOrder((int)$item->schedule_id, (int)$order->id);
+            }
+
+            if ($isCommercialOrder) {
+                if ($isPaidCommercialOrder) {
+                    $lockResult = Schedule::confirmCommercialBooking(
+                        (int)$item->staff_id,
+                        (string)$change->new_service_date,
+                        (int)$order->id
+                    );
+                } else {
+                    try {
+                        $reservedSchedule = Schedule::reserveCommercialSchedule(
+                            (int)$item->staff_id,
+                            (string)$change->new_service_date,
+                            (int)$order->id
+                        );
+                        $lockResult = [true, '商单档期预占成功', (int)$reservedSchedule->id, 'schedule_id' => (int)$reservedSchedule->id];
+                    } catch (\Throwable $e) {
+                        return ['success' => false, 'message' => $e->getMessage()];
+                    }
+                }
+                if (!($lockResult[0] ?? false)) {
+                    return ['success' => false, 'message' => (string)($lockResult[1] ?? '锁定商单档期失败')];
+                }
+
+                $item->service_date = $change->new_service_date;
+                $item->time_slot = Schedule::TIME_SLOT_COMMERCIAL;
+                $item->schedule_id = (int)($lockResult['schedule_id'] ?? ($lockResult[2] ?? 0));
+                $item->update_time = time();
+                $item->save();
+                continue;
             }
 
             // 锁定新档期
@@ -1049,7 +1099,7 @@ class OrderChange extends BaseModel
 
         // 更新订单服务日期
         $order->service_date = $change->new_service_date;
-        $order->service_time_slot = 0;
+        $order->service_time_slot = $isCommercialOrder ? Schedule::TIME_SLOT_COMMERCIAL : 0;
         $order->update_time = time();
         $order->save();
 

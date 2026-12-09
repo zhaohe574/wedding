@@ -59,9 +59,18 @@ class OrderController extends BaseApiController
             return $this->success($result['message'], [
                 'order_id' => $result['order_id'],
                 'order_sn' => $result['order_sn'],
+                'order_status' => (int)($result['order_status'] ?? 0),
+                'need_confirm' => (int)($result['need_confirm'] ?? 1),
             ]);
         }
-        return $this->fail($result['message'], [], 0, 1, $result['error_code'] ?? null);
+        $failData = [];
+        if (!empty($result['quote_changed'])) {
+            $failData = [
+                'quote_changed' => true,
+                'quote' => $result['quote'] ?? null,
+            ];
+        }
+        return $this->fail($result['message'], $failData, 0, 1, $result['error_code'] ?? null);
     }
 
     /**

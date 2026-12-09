@@ -41,6 +41,7 @@ class TransactionSettingsLogic extends BaseLogic
             'staff_confirm_timeout_minutes' => (int) ConfigService::get('transaction', 'staff_confirm_timeout_minutes', 60),
             'verification_orders' => (int) ConfigService::get('transaction', 'verification_orders', 1),
             'verification_orders_times' => (int) ConfigService::get('transaction', 'verification_orders_times', 24),
+            'c_end_skip_confirm' => (int) ConfigService::get('transaction', 'c_end_skip_confirm', 0),
         ];
 
         return $config;
@@ -77,6 +78,9 @@ class TransactionSettingsLogic extends BaseLogic
         }
         if (array_key_exists('verification_orders_times', $params)) {
             ConfigService::set('transaction', 'verification_orders_times', $params['verification_orders_times']);
+        }
+        if (array_key_exists('c_end_skip_confirm', $params)) {
+            ConfigService::set('transaction', 'c_end_skip_confirm', (int) $params['c_end_skip_confirm']);
         }
 
         if (

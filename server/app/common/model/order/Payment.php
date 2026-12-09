@@ -53,13 +53,16 @@ class Payment extends BaseModel
         return (int)$this->collection_owner === self::COLLECTION_PLATFORM;
     }
 
-    public static function validateOfflineReceipt(array $params): array
+    public static function validateOfflineReceipt(array $params, bool $requireVoucher = true): array
     {
         $owner = (int)($params['collection_owner'] ?? 0);
         if (!in_array($owner, [self::COLLECTION_PLATFORM, self::COLLECTION_STAFF], true)) {
             throw new \RuntimeException('请选择平台收款或服务人员代收');
         }
         $voucher = trim((string)($params['voucher'] ?? ''));
+        if ($requireVoucher === false && $voucher === '') {
+            return ['collection_owner' => $owner, 'pay_voucher' => ''];
+        }
         if ($voucher === '' || mb_strlen($voucher) > 500
             || preg_match('/[\x00-\x20]/', $voucher)
             || (!str_starts_with($voucher, 'uploads/') && !str_starts_with($voucher, '/uploads/')

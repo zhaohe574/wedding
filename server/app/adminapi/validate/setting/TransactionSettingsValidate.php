@@ -30,6 +30,7 @@ class TransactionSettingsValidate extends BaseValidate
         'staff_confirm_timeout_enabled' => 'in:0,1',
         'staff_confirm_timeout_action' => 'requireIf:staff_confirm_timeout_enabled,1|in:cancel,auto_confirm',
         'staff_confirm_timeout_minutes' => 'requireIf:staff_confirm_timeout_enabled,1|integer|gt:0',
+        'c_end_skip_confirm' => 'in:0,1',
         'verification_orders' => 'in:0,1',
         'verification_orders_times' => 'requireIf:verification_orders,1|integer|gt:0',
     ];
@@ -64,6 +65,7 @@ class TransactionSettingsValidate extends BaseValidate
             'staff_confirm_timeout_enabled',
             'staff_confirm_timeout_action',
             'staff_confirm_timeout_minutes',
+            'c_end_skip_confirm',
             'verification_orders',
             'verification_orders_times'
         ]);

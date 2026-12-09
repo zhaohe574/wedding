@@ -23,6 +23,7 @@ use app\common\model\schedule\Schedule;
 use app\common\model\service\ServicePackage;
 use app\common\model\staff\Staff;
 use app\common\service\BookingFlowService;
+use app\common\service\OrderCreationService;
 use app\common\service\OrderNotificationService;
 use app\common\service\OrderReceiptService;
 use app\common\service\OrderRefundService;
@@ -1047,51 +1048,30 @@ class OrderLogic extends BaseLogic
     public static function previewOrder(int $userId, array $params): array
     {
         try {
-            $selectedItems = self::buildSelectedItems($params, $userId);
-            self::ensureScheduleAvailable($selectedItems, $userId);
-
-            $summary = self::buildCheckoutSummary($selectedItems);
+            $selection = OrderCreationService::buildSelection($params, [
+                'source' => Order::SOURCE_MINIAPP,
+                'user_id' => $userId,
+                'allow_collaborators' => true,
+                'check_package_booking' => true,
+            ]);
+            $quote = OrderCreationService::buildQuote(
+                $selection,
+                0.0,
+                OrderCreationService::PAYMENT_ENTRY_MODE_ONLINE_PENDING,
+                Order::SOURCE_MINIAPP
+            );
         } catch (UserBookingConflictException | ScheduleOccupancyException $e) {
             return ['success' => false, 'message' => $e->getMessage(), 'error_code' => ErrorCodeEnum::SCHEDULE_LOCKED];
         } catch (\Exception $e) {
             return ['success' => false, 'message' => $e->getMessage()];
         }
 
-        $totalAmount = (float)$summary['total_amount'];
-        $payAmount = max(0, $totalAmount);
-
-        $paymentSplit = Order::calculatePaymentSplit((float) $payAmount);
-        $paymentPreviewState = [
-            'source' => Order::SOURCE_MINIAPP,
-            'total_amount' => round($totalAmount, 2),
-            'pay_amount' => round($payAmount, 2),
-            'deposit_amount' => round((float) $paymentSplit['deposit_amount'], 2),
-            'balance_amount' => round((float) $paymentSplit['balance_amount'], 2),
-            'paid_amount' => 0,
-            'order_status' => Order::STATUS_PENDING_CONFIRM,
-            'pay_status' => Order::PAY_STATUS_UNPAID,
-            'deposit_paid' => 0,
-            'balance_paid' => 0,
-            'payment_channel' => Order::PAYMENT_CHANNEL_ONLINE,
-            'pay_type' => Order::PAY_WAY_NONE,
-            'deposit_remark_snapshot' => (string) $paymentSplit['deposit_remark'],
-        ];
-        $paymentPreviewState['payment_channel'] = Order::resolvePaymentChannelByOfflineCollectionPolicy(
-            $paymentPreviewState,
-            Order::PAYMENT_CHANNEL_ONLINE
-        );
-        $paymentSummary = Order::buildPaymentSummaryFromState($paymentPreviewState);
-
         return [
             'success' => true,
             'data' => array_merge([
-                'items' => $selectedItems,
-                'service_amount' => round((float)$summary['service_amount'], 2),
-                'addon_amount' => round((float)$summary['addon_amount'], 2),
-                'deposit_type' => (string) $paymentSplit['deposit_type'],
-                'deposit_value' => round((float) $paymentSplit['deposit_value'], 2),
-                'deposit_remark' => (string) $paymentSplit['deposit_remark'],
-            ], $paymentSummary)
+                'items' => $selection['preview_items'],
+                'addons' => $selection['addons'],
+            ], $quote),
         ];
     }
 
@@ -1102,75 +1082,30 @@ class OrderLogic extends BaseLogic
      */
     public static function createOrder(array $params): array
     {
-        Db::startTrans();
-        $guardLocks = [];
         try {
-            $userId = (int)$params['user_id'];
-            $selectedItems = self::buildSelectedItems($params, $userId);
-            self::ensureScheduleAvailable($selectedItems, $userId);
-
-            // 同一用户同日同人员不可重复预约：锁覆盖到外层事务提交，避免并发穿透
-            $guardLocks = UserBookingConflictService::acquireForItems($userId, $selectedItems);
-
-            $summary = self::buildCheckoutSummary($selectedItems);
-            $orderInfo = [
-                'order_type' => Order::TYPE_NORMAL,
-                'date' => $params['date'] ?? ($selectedItems[0]['schedule_date'] ?? ''),
-                'service_date' => $params['date'] ?? ($selectedItems[0]['schedule_date'] ?? ''),
-                'service_address' => trim((string)($params['service_address'] ?? '')),
-                'province_code' => trim((string)($params['province_code'] ?? '')),
-                'province_name' => trim((string)($params['province_name'] ?? '')),
-                'city_code' => trim((string)($params['city_code'] ?? '')),
-                'city_name' => trim((string)($params['city_name'] ?? '')),
-                'district_code' => trim((string)($params['district_code'] ?? '')),
-                'district_name' => trim((string)($params['district_name'] ?? '')),
-                'contact_name' => trim((string)($params['contact_name'] ?? '')),
-                'contact_mobile' => trim((string)($params['contact_mobile'] ?? '')),
-                'remark' => trim((string)($params['remark'] ?? '')),
-                'waitlist_id' => (int)($params['waitlist_id'] ?? 0),
-                'discount_amount' => 0,
+            $result = OrderCreationService::createNormalOrder($params, [
                 'source' => Order::SOURCE_MINIAPP,
-                'payment_channel' => Order::PAYMENT_CHANNEL_ONLINE,
-            ];
-
-            // 创建订单
-            [$success, $message, $order] = Order::createOrder($userId, $selectedItems, $orderInfo);
-            
-            if (!$success) {
-                Db::rollback();
-                return ['success' => false, 'message' => $message];
-            }
-
-            // 先提交事务，再发通知：避免事务回滚后出现「通知已发、订单不存在」
-            Db::commit();
-            UserBookingConflictService::releaseLocks($guardLocks);
-            $guardLocks = [];
-
-            // 通知失败不影响下单主流程，仅记录日志
-            try {
-                OrderNotificationService::notifyUserOnOrderCreated((int) $order->id);
-                OrderNotificationService::notifyStaffOnOrderCreated((int) $order->id);
-            } catch (\Throwable $e) {
-                Log::error('订单创建通知发送失败 order_id=' . $order->id . ' error=' . $e->getMessage());
-            }
-
-            $paymentSummary = Order::getPaymentSummary($order);
-
-            return array_merge([
-                'success' => true,
-                'message' => '订单创建成功',
-                'order_id' => $order->id,
-                'order_sn' => $order->order_sn,
-            ], $paymentSummary);
+                'user_id' => (int)$params['user_id'],
+                'creator_user_id' => (int)$params['user_id'],
+                'allow_collaborators' => true,
+                'verify_quote_hash' => trim((string)($params['quote_hash'] ?? '')),
+            ]);
         } catch (UserBookingConflictException | ScheduleOccupancyException $e) {
-            Db::rollback();
             return ['success' => false, 'message' => $e->getMessage(), 'error_code' => ErrorCodeEnum::SCHEDULE_LOCKED];
         } catch (\Exception $e) {
-            Db::rollback();
             return ['success' => false, 'message' => $e->getMessage() ?: '请重新确认预约信息'];
-        } finally {
-            UserBookingConflictService::releaseLocks($guardLocks);
         }
+
+        if (!empty($result['quote_changed'])) {
+            return [
+                'success' => false,
+                'message' => '服务价格或配置已更新，请核对最新报价后重新提交',
+                'quote_changed' => true,
+                'quote' => $result['quote'] ?? null,
+            ];
+        }
+
+        return array_merge(['success' => true, 'message' => '订单创建成功'], $result);
     }
 
     /**
@@ -1372,70 +1307,29 @@ class OrderLogic extends BaseLogic
      */
     public static function uploadPayVoucher(int $orderId, int $userId, string $voucher): array
     {
-        return Db::transaction(static function () use ($orderId, $userId, $voucher) {
-        if (empty($voucher)) {
+        if (trim($voucher) === '') {
             return ['success' => false, 'message' => '请上传支付凭证', 'error_code' => ErrorCodeEnum::VALIDATE_FAILED];
         }
 
-        $order = Order::where('user_id', $userId)->lock(true)->find($orderId);
-        if (!$order) {
-            return ['success' => false, 'message' => '订单不存在', 'error_code' => ErrorCodeEnum::ORDER_NOT_FOUND];
+        try {
+            OrderReceiptService::submitByUser($userId, ['order_id' => $orderId, 'voucher' => $voucher]);
+        } catch (\Throwable $e) {
+            $message = $e->getMessage() ?: '凭证提交失败，请稍后重试';
+            $errorCode = ErrorCodeEnum::VALIDATE_FAILED;
+            if (mb_strpos($message, '订单不存在') !== false) {
+                $errorCode = ErrorCodeEnum::ORDER_NOT_FOUND;
+            } elseif (mb_strpos($message, '审核中') !== false || mb_strpos($message, '待审核') !== false) {
+                $errorCode = ErrorCodeEnum::VOUCHER_PENDING;
+            } elseif (mb_strpos($message, '超时') !== false) {
+                $errorCode = ErrorCodeEnum::PAY_TIMEOUT;
+            } elseif (mb_strpos($message, '不支持') !== false || mb_strpos($message, '仅支持') !== false || mb_strpos($message, '未进入待付款') !== false) {
+                $errorCode = ErrorCodeEnum::ORDER_STATUS_INVALID;
+            }
+
+            return ['success' => false, 'message' => $message, 'error_code' => $errorCode];
         }
-
-        if (Order::syncExpiredAutoCancel($order)) {
-            return ['success' => false, 'message' => '订单支付已超时取消', 'error_code' => ErrorCodeEnum::ORDER_STATUS_INVALID];
-        }
-
-        if ($order->order_status != Order::STATUS_PENDING_PAY) {
-            return ['success' => false, 'message' => '当前订单状态不允许上传凭证', 'error_code' => ErrorCodeEnum::ORDER_STATUS_INVALID];
-        }
-
-        if (Payment::where('order_id', $orderId)->where('pay_status', Payment::STATUS_PENDING)->where('closed_time', 0)->lock(true)->find()) {
-            return ['success' => false, 'message' => '存在进行中的线上支付，请先完成或等待结果同步', 'error_code' => ErrorCodeEnum::ORDER_STATUS_INVALID];
-        }
-
-        $order->applyOfflineCollectionPaymentChannelPolicy(true);
-
-        if ($order->isOfflineVoucherPending()) {
-            return ['success' => false, 'message' => '线下支付凭证审核中，请等待审核结果', 'error_code' => ErrorCodeEnum::VOUCHER_PENDING];
-        }
-
-        $payContext = OrderPayLogic::getCurrentPayContext($order);
-        if ($payContext === false) {
-            return ['success' => false, 'message' => '当前订单状态不允许上传凭证', 'error_code' => ErrorCodeEnum::ORDER_STATUS_INVALID];
-        }
-
-        if (!Order::shouldUseOfflineCollectionForState(
-            $order->toArray() + [
-                'need_pay' => (string)($payContext['need_pay'] ?? ''),
-                'current_pay_stage' => (string)($payContext['need_pay'] ?? ''),
-            ]
-        )) {
-            return ['success' => false, 'message' => '当前阶段仅支持前台支付，暂不支持上传线下凭证', 'error_code' => ErrorCodeEnum::ORDER_STATUS_INVALID];
-        }
-
-        $order->pay_type = Order::PAY_WAY_OFFLINE;
-        $order->payment_channel = Order::PAYMENT_CHANNEL_OFFLINE;
-        $order->pay_voucher = $voucher;
-        $order->pay_voucher_status = Order::VOUCHER_STATUS_PENDING;
-        $order->pay_voucher_audit_admin_id = 0;
-        $order->pay_voucher_audit_time = 0;
-        $order->pay_voucher_audit_remark = '';
-        $order->update_time = time();
-        $order->save();
-
-        OrderLog::addLog(
-            $order->id,
-            OrderLog::OPERATOR_USER,
-            $userId,
-            'upload_voucher',
-            $order->order_status,
-            $order->order_status,
-            '上传线下支付凭证'
-        );
 
         return ['success' => true, 'message' => '凭证已提交，请等待审核'];
-        });
     }
 
     /**

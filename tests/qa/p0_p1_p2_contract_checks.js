@@ -205,9 +205,12 @@ check('LOCK-001', '套餐临时锁必须使用事务、行锁和 900 秒有效�
 
 check('LOCK-002', '未支付订单生成只能校验档期，首笔支付成功后才锁档', () => {
   const src = orderLogic()
-  assertRegex(src, /public\s+static\s+function\s+createOrder[\s\S]*Db::startTrans\(\)/, 'createOrder must start a transaction')
-  assertIncludes(src, 'ensureScheduleAvailable', 'API logic must verify schedule availability before order creation')
-  assertIncludes(src, 'Order::createOrder($userId, $selectedItems, $params)', 'API logic must delegate to atomic Order::createOrder')
+  const creationService = read('server', 'app', 'common', 'service', 'OrderCreationService.php')
+  const receiptService = read('server', 'app', 'common', 'service', 'OrderReceiptService.php')
+  assertIncludes(src, 'OrderCreationService::createNormalOrder(', 'API logic must delegate createOrder to unified OrderCreationService::createNormalOrder')
+  assertRegex(creationService, /public\s+static\s+function\s+createNormalOrder[\s\S]*Db::startTrans\(\)/, 'unified OrderCreationService::createNormalOrder must start a transaction')
+  assertIncludes(creationService, 'checkAvailabilityForUserWithReason', 'OrderCreationService must verify schedule availability before order creation')
+  assertIncludes(creationService, 'releaseMiniappCreationHolds', 'C-end unpaid order creation must release browsing holds without formally booking schedules')
   const model = orderModel()
   const createOrderBody = extractFunctionBody(model, 'createOrder')
   assertNotIncludes(createOrderBody, 'RedisLockService::batchLockSchedules', 'unpaid order creation must not acquire schedule locks')
@@ -229,6 +232,11 @@ check('LOCK-002', '未支付订单生成只能校验档期，首笔支付成功�
   const auditPaymentPos = auditVoucherBody.indexOf('Payment::create([')
   if (auditLockPos < 0 || auditPaymentPos < 0 || auditLockPos > auditPaymentPos) {
     throw new Error('offline voucher approval must lock schedules before creating paid payment record')
+  }
+  const receiptLockPos = receiptService.indexOf('Order::lockSchedulesAfterFirstPayment($order)')
+  const receiptPaymentPos = receiptService.indexOf('Payment::create([')
+  if (receiptLockPos < 0 || receiptPaymentPos < 0 || receiptLockPos > receiptPaymentPos) {
+    throw new Error('unified receipt approval must lock schedules before creating paid payment record')
   }
 })
 
@@ -556,7 +564,8 @@ check('REG-009', '服务人员中心订单管理必须支持受限线下建单',
   assertIncludes(offlineDrawer, 'props.offlineRoleCandidates', 'offline drawer must keep collaborator candidate selection')
   assertIncludes(adminOrderPage, '<offline-order-drawer', 'admin order page must reuse offline order drawer')
   assertIncludes(adminOrderPage, ':load-staff-options="staffAll"', 'admin order page must still allow selecting main staff')
-  assertIncludes(staffCenterOrderPage, '线下建单', 'staff center order page must expose offline create entry')
+  assertRegex(staffCenterOrderPage, /新建订单|线下建单/, 'staff center order page must expose manual order create entry')
+  assertIncludes(staffCenterOrderPage, '录入商单', 'staff center order page must expose commercial order create entry')
   assertIncludes(staffCenterOrderPage, '<offline-order-drawer', 'staff center order page must reuse offline order drawer')
   assertIncludes(staffCenterOrderPage, ':fixed-main-staff="currentStaffMainOption"', 'staff center order page must fix main staff to current profile')
   assertIncludes(staffCenterOrderPage, 'myProfile', 'staff center order page must load current staff profile')

@@ -41,6 +41,8 @@ class StaffCenterController extends BaseApiController
     public function manualOrderPreview() { return $this->manualOrderAction('preview'); }
     public function manualOrderCreate() { return $this->manualOrderAction('create'); }
     public function orderReceiptSubmit() { return $this->manualOrderAction('receipt'); }
+    public function manualCommercialCreate() { return $this->manualOrderAction('createCommercial'); }
+    public function orderBindUser() { return $this->manualOrderAction('bindUser'); }
 
     /**
      * @notes 功能开关校验
@@ -934,7 +936,8 @@ class StaffCenterController extends BaseApiController
             return $this->fail('服务人员中心已关闭');
         }
 
-        $result = StaffCenterLogic::businessCard($this->userId);
+        $refreshQrcode = (int) $this->request->get('refresh_qrcode', 0) === 1;
+        $result = StaffCenterLogic::businessCard($this->userId, $refreshQrcode);
         if (empty($result) && StaffCenterLogic::getError()) {
             return $this->fail(StaffCenterLogic::getError());
         }
@@ -1462,16 +1465,16 @@ class StaffCenterController extends BaseApiController
     }
 
     /**
-     * @notes 活动入场核销预览（扫码/输码）
+     * @notes 活动入场核销预览（扫码/输码，仅授权管理员可用）
      */
     public function activityCheckinPreview()
     {
-        if (!$this->checkFeatureSwitch()) {
-            return $this->fail('服务人员中心已关闭');
-        }
-        $staffId = StaffCenterLogic::getStaffId($this->userId);
-        if ($staffId <= 0) {
-            return $this->fail('无服务人员核销权限');
+        $adminId = \app\common\service\ActivityCheckinAccessService::resolveAdminId(
+            $this->userId,
+            \app\common\service\ActivityCheckinAccessService::NODE_CHECKIN
+        );
+        if ($adminId <= 0) {
+            return $this->fail('仅授权管理员可使用活动核销功能', [], 0, 1, ErrorCodeEnum::NO_PERMISSION);
         }
 
         $code = (string)($this->request->param('code', ''));
@@ -1481,19 +1484,19 @@ class StaffCenterController extends BaseApiController
     }
 
     /**
-     * @notes 执行活动签到核销
+     * @notes 执行活动签到核销（仅授权管理员可用）
      */
     public function activityCheckin()
     {
-        if (!$this->checkFeatureSwitch()) {
-            return $this->fail('服务人员中心已关闭');
-        }
         if (!$this->request->isPost()) {
             return $this->fail('请使用 POST 请求');
         }
-        $staffId = StaffCenterLogic::getStaffId($this->userId);
-        if ($staffId <= 0) {
-            return $this->fail('无服务人员核销权限');
+        $adminId = \app\common\service\ActivityCheckinAccessService::resolveAdminId(
+            $this->userId,
+            \app\common\service\ActivityCheckinAccessService::NODE_CHECKIN
+        );
+        if ($adminId <= 0) {
+            return $this->fail('仅授权管理员可使用活动核销功能', [], 0, 1, ErrorCodeEnum::NO_PERMISSION);
         }
 
         $params = $this->request->post();
@@ -1502,8 +1505,8 @@ class StaffCenterController extends BaseApiController
         [$success, $message, $data] = \app\common\service\ActivityRegistrationService::performCheckin(
             $code,
             $registrationId,
-            \app\common\model\dynamic\ActivityRegistration::CHECKIN_OPERATOR_STAFF,
-            $staffId
+            \app\common\model\dynamic\ActivityRegistration::CHECKIN_OPERATOR_ADMIN,
+            $adminId
         );
         return $success ? $this->success($message, $data) : $this->fail($message, $data);
     }

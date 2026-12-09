@@ -1038,10 +1038,12 @@ class StaffScheduleConfirmLetterService
             : self::CONFIG_STATUS_ACTIVE;
         $formatted['sort'] = (int)($config['sort'] ?? 0);
         $formatted['background_image_url'] = self::formatPublicImageUrl($formatted['background_image']);
-        $formatted['qrcode_image'] = self::getGlobalQrcodeImage();
-        $formatted['qrcode_image_url'] = self::formatPublicImageUrl($formatted['qrcode_image']);
+        $staffId = (int)($config['staff_id'] ?? 0);
+        $qrcodeImage = self::resolveQrcodeImageForStaff($staffId, false);
+        $formatted['qrcode_image'] = $qrcodeImage;
+        $formatted['qrcode_image_url'] = self::formatPublicImageUrl($qrcodeImage);
         $formatted['design_version'] = self::RENDER_SPEC_VERSION;
-        $formatted['design_config'] = self::formatDesignConfigForClient($formatted['design_config']);
+        $formatted['design_config'] = self::formatDesignConfigForClient($formatted['design_config'], $qrcodeImage);
         $formatted['editable_fields'] = self::extractEditableFields($formatted['design_config']);
         return $formatted;
     }
@@ -1203,7 +1205,7 @@ class StaffScheduleConfirmLetterService
             'staff_name' => trim((string)$staff->name),
         ];
         $contentText = self::renderContentTemplate((string)$config['content_template'], $variables);
-        $qrcodeImage = self::requireGlobalQrcodeImage();
+        $qrcodeImage = self::resolveQrcodeImageForStaff((int)$staff->id, true);
         $designConfig = self::buildSnapshotDesignConfig($config, $qrcodeImage);
 
         return [
@@ -1258,7 +1260,7 @@ class StaffScheduleConfirmLetterService
             'city_label' => $cityLabel,
             'staff_name' => $staffName,
         ];
-        $qrcodeImage = self::getGlobalQrcodeImage();
+        $qrcodeImage = self::resolveQrcodeImageForStaff((int)($staff->id ?? $config['staff_id'] ?? 0), false);
         $designConfig = self::buildSnapshotDesignConfig($config, $qrcodeImage);
 
         return [
@@ -1654,13 +1656,16 @@ class StaffScheduleConfirmLetterService
         return $normalized;
     }
 
-    protected static function formatDesignConfigForClient(array $design): array
+    protected static function formatDesignConfigForClient(array $design, string $qrcodeImage = ''): array
     {
         $design = self::normalizeDesignConfig($design);
+        if ($qrcodeImage === '') {
+            $qrcodeImage = self::getGlobalQrcodeImage();
+        }
         $design['background']['image_url'] = self::formatPublicImageUrl((string)$design['background']['image']);
         foreach ($design['layers'] as &$layer) {
             if (($layer['type'] ?? '') === 'qrcode') {
-                $layer['src_url'] = self::formatPublicImageUrl(self::getGlobalQrcodeImage());
+                $layer['src_url'] = self::formatPublicImageUrl($qrcodeImage);
                 continue;
             }
             if (($layer['type'] ?? '') === 'image') {
@@ -1795,6 +1800,22 @@ class StaffScheduleConfirmLetterService
     protected static function normalizeBackgroundFit(string $fit): string
     {
         return $fit === 'contain' ? 'contain' : 'cover';
+    }
+
+    protected static function resolveQrcodeImageForStaff(int $staffId, bool $required = false): string
+    {
+        $image = '';
+        if ($staffId > 0) {
+            $meta = StaffMiniappCodeService::getStaffDetailCode($staffId);
+            $image = trim((string)($meta['relative_path'] ?? ''));
+        }
+        if ($image === '') {
+            $image = self::getGlobalQrcodeImage();
+        }
+        if ($required && $image === '') {
+            throw new \RuntimeException(self::ERROR_QRCODE_MISSING);
+        }
+        return $image;
     }
 
     protected static function getGlobalQrcodeImage(): string

@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace app\common\model\schedule;
 
 use app\common\model\BaseModel;
+use app\common\model\order\Order;
 use app\common\model\staff\Staff;
 use app\common\service\RedisLockService;
 use app\common\service\ScheduleOccupancyService;
@@ -26,6 +27,7 @@ class Schedule extends BaseModel
     const TIME_SLOT_MORNING = 1;    // 早礼（已停用，仅兼容旧数据）
     const TIME_SLOT_AFTERNOON = 2;  // 午宴（已停用，仅兼容旧数据）
     const TIME_SLOT_EVENING = 3;    // 晚宴（已停用，仅兼容旧数据）
+    const TIME_SLOT_COMMERCIAL = 9; // 商单档期（与正常全天档期隔离，同日允许 1 正常单 + 1 商单）
 
     // 状态
     const STATUS_UNAVAILABLE = 0;   // 不可用
@@ -56,6 +58,10 @@ class Schedule extends BaseModel
      */
     public function getTimeSlotDescAttr($value, $data): string
     {
+        if ((int)($data['time_slot'] ?? self::TIME_SLOT_ALL) === self::TIME_SLOT_COMMERCIAL) {
+            return '商单';
+        }
+
         return '全天';
     }
 
@@ -429,18 +435,28 @@ class Schedule extends BaseModel
             return [false, '该日期已被其他用户锁定'];
         }
 
-        if ($schedule && !in_array((int)$schedule->status, [self::STATUS_AVAILABLE, self::STATUS_LOCKED], true)) {
+        $isOwnReserved = $schedule
+            && (int)$schedule->status === self::STATUS_RESERVED
+            && (int)$schedule->order_id === $orderId
+            && (int)$schedule->manual_schedule_id === 0;
+
+        if ($schedule && !$isOwnReserved && !in_array((int)$schedule->status, [self::STATUS_AVAILABLE, self::STATUS_LOCKED], true)) {
             return [false, self::buildUnavailableReason((int)$schedule->status)];
         }
 
         $result = self::where('id', (int)$schedule->id)
             ->where('version', (int)$schedule->version)
-            ->where(function ($query) use ($userId) {
+            ->where(function ($query) use ($userId, $orderId) {
                 $query->where('status', self::STATUS_AVAILABLE)
                     ->whereOr(function ($query) use ($userId) {
                         $query->where('status', self::STATUS_LOCKED)
                             ->where('lock_user_id', $userId)
                             ->where('lock_expire_time', '>', time());
+                    })
+                    ->whereOr(function ($query) use ($orderId) {
+                        $query->where('status', self::STATUS_RESERVED)
+                            ->where('order_id', $orderId)
+                            ->where('manual_schedule_id', 0);
                     });
             })
             ->update([
@@ -448,6 +464,7 @@ class Schedule extends BaseModel
                 'status' => self::STATUS_BOOKED,
                 'order_id' => $orderId,
                 'lock_type' => self::LOCK_TYPE_NORMAL,
+                'lock_reason' => '',
                 'lock_user_id' => 0,
                 'lock_expire_time' => 0,
                 'version' => (int)$schedule->version + 1,
@@ -514,7 +531,129 @@ class Schedule extends BaseModel
     }
 
     /**
-     * @notes 仅释放仍归属于指定订单的已预约档期
+     * @notes 人工建单（管理员/服务人员）建单即预占档期（防撞单，不伪造已付款状态）
+     * @param int $staffId
+     * @param string $date
+     * @param int $orderId
+     * @param int $source
+     * @return self
+     */
+    public static function reserveForManualOrder(
+        int $staffId,
+        string $date,
+        int $orderId,
+        int $source = Order::SOURCE_ADMIN
+    ): self {
+        if ($staffId <= 0 || $orderId <= 0 || trim($date) === '') {
+            throw new \InvalidArgumentException('预占档期参数无效');
+        }
+
+        ScheduleOccupancyService::assertDateFree($staffId, $date, $orderId, '预占该档期', true);
+
+        $findSchedule = static function () use ($staffId, $date): ?self {
+            return self::where('staff_id', $staffId)
+                ->where('schedule_date', $date)
+                ->where('time_slot', self::TIME_SLOT_ALL)
+                ->lock(true)
+                ->find();
+        };
+
+        $schedule = $findSchedule();
+
+        if (
+            $schedule
+            && (int)$schedule->status === self::STATUS_LOCKED
+            && (int)$schedule->lock_expire_time > 0
+            && (int)$schedule->lock_expire_time < time()
+        ) {
+            self::releaseLock((int)$schedule->id);
+            $schedule = $findSchedule();
+        }
+
+        // 自愈清理历史脏记录：已失效订单遗留的「已预约」/「内部预留」记录不再占用档期
+        if (
+            $schedule
+            && in_array((int)$schedule->status, [self::STATUS_BOOKED, self::STATUS_RESERVED], true)
+            && self::releaseStaleBookingRecord($schedule, $orderId)
+        ) {
+            $schedule = $findSchedule();
+        }
+
+        if (
+            $schedule
+            && (int)$schedule->status === self::STATUS_RESERVED
+            && (int)$schedule->order_id === $orderId
+            && (int)$schedule->manual_schedule_id === 0
+        ) {
+            return $schedule;
+        }
+
+        if (
+            $schedule
+            && (
+                (int)$schedule->status !== self::STATUS_AVAILABLE
+                || (int)$schedule->order_id > 0
+                || (int)$schedule->manual_schedule_id > 0
+            )
+        ) {
+            if ((int)$schedule->status === self::STATUS_LOCKED) {
+                throw new \RuntimeException('有客户正在提交该日期预约，请稍候或确认后再试');
+            }
+            if ((int)$schedule->status === self::STATUS_RESERVED && (int)$schedule->order_id > 0) {
+                throw new \RuntimeException('该日期已被其他订单预占');
+            }
+            throw new \RuntimeException(self::buildUnavailableReason((int)$schedule->status));
+        }
+
+        $now = time();
+        $payload = [
+            'status' => self::STATUS_RESERVED,
+            'order_id' => $orderId,
+            'manual_schedule_id' => 0,
+            'lock_type' => self::LOCK_TYPE_INTERNAL,
+            'lock_reason' => ($source === Order::SOURCE_STAFF ? 'staff_manual_order:' : 'admin_manual_order:') . $orderId,
+            'lock_user_id' => 0,
+            'lock_expire_time' => 0,
+            'version' => $schedule ? (int)$schedule->version + 1 : 1,
+            'update_time' => $now,
+        ];
+
+        if ($schedule) {
+            $changed = self::where('id', (int)$schedule->id)
+                ->where('version', (int)$schedule->version)
+                ->where('status', self::STATUS_AVAILABLE)
+                ->where('order_id', 0)
+                ->where('manual_schedule_id', 0)
+                ->update($payload);
+            if (!$changed) {
+                throw new \RuntimeException('该日期已被占用，请刷新后重试');
+            }
+            return self::find((int)$schedule->id);
+        }
+
+        return self::create(array_merge($payload, [
+            'staff_id' => $staffId,
+            'schedule_date' => $date,
+            'time_slot' => self::TIME_SLOT_ALL,
+            'remark' => '',
+            'create_time' => $now,
+        ]));
+    }
+
+    /**
+     * @notes 服务人员本人录单建单即预占档期（兼容入口）
+     * @param int $staffId
+     * @param string $date
+     * @param int $orderId
+     * @return self
+     */
+    public static function reserveForStaffManualOrder(int $staffId, string $date, int $orderId): self
+    {
+        return self::reserveForManualOrder($staffId, $date, $orderId, Order::SOURCE_STAFF);
+    }
+
+    /**
+     * @notes 仅释放仍归属于指定订单的已预约或预占档期
      */
     public static function releaseBookingForOrder(int $scheduleId, int $orderId): bool
     {
@@ -524,7 +663,8 @@ class Schedule extends BaseModel
 
         $schedule = self::where('id', $scheduleId)
             ->where('order_id', $orderId)
-            ->where('status', self::STATUS_BOOKED)
+            ->whereIn('status', [self::STATUS_BOOKED, self::STATUS_RESERVED])
+            ->where('manual_schedule_id', 0)
             ->lock(true)
             ->find();
         if (!$schedule) {
@@ -533,16 +673,213 @@ class Schedule extends BaseModel
 
         return self::where('id', $scheduleId)
             ->where('order_id', $orderId)
-            ->where('status', self::STATUS_BOOKED)
+            ->whereIn('status', [self::STATUS_BOOKED, self::STATUS_RESERVED])
+            ->where('manual_schedule_id', 0)
             ->where('version', (int)$schedule->version)
             ->update([
-                'time_slot' => self::TIME_SLOT_ALL,
                 'status' => self::STATUS_AVAILABLE,
                 'order_id' => 0,
                 'lock_type' => self::LOCK_TYPE_NORMAL,
+                'lock_reason' => '',
                 'lock_user_id' => 0,
                 'lock_expire_time' => 0,
                 'version' => (int)$schedule->version + 1,
+                'update_time' => time(),
+            ]) > 0;
+    }
+
+    /**
+     * @notes 预占商单档期（未付款商单建单即占位）
+     * @param int $staffId
+     * @param string $date
+     * @param int $orderId
+     * @return self
+     */
+    public static function reserveCommercialSchedule(int $staffId, string $date, int $orderId): self
+    {
+        if ($staffId <= 0 || $orderId <= 0 || trim($date) === '') {
+            throw new \InvalidArgumentException('预占商单档期参数无效');
+        }
+
+        ScheduleOccupancyService::assertCommercialDateFree($staffId, $date, $orderId, '预占商单档期', true);
+
+        $schedule = self::where('staff_id', $staffId)
+            ->where('schedule_date', $date)
+            ->where('time_slot', self::TIME_SLOT_COMMERCIAL)
+            ->lock(true)
+            ->find();
+
+        if (
+            $schedule
+            && (int)$schedule->order_id === $orderId
+            && in_array((int)$schedule->status, [self::STATUS_RESERVED, self::STATUS_BOOKED], true)
+        ) {
+            return $schedule;
+        }
+
+        if ($schedule && (int)$schedule->status !== self::STATUS_AVAILABLE) {
+            $ownerOrderId = (int)($schedule->order_id ?? 0);
+            if ($ownerOrderId > 0 && !ScheduleOccupancyService::isCommercialOrderOccupyingById($ownerOrderId)) {
+                // 历史脏记录：原商单已失效，释放后重新预占
+                self::releaseBookingForOrder((int)$schedule->id, $ownerOrderId);
+                $schedule = self::where('staff_id', $staffId)
+                    ->where('schedule_date', $date)
+                    ->where('time_slot', self::TIME_SLOT_COMMERCIAL)
+                    ->lock(true)
+                    ->find();
+            } else {
+                throw new \RuntimeException('该服务人员当日已有商单，无法重复录入');
+            }
+        }
+
+        $now = time();
+        $payload = [
+            'status' => self::STATUS_RESERVED,
+            'order_id' => $orderId,
+            'manual_schedule_id' => 0,
+            'lock_type' => self::LOCK_TYPE_INTERNAL,
+            'lock_reason' => 'commercial_order:' . $orderId,
+            'lock_user_id' => 0,
+            'lock_expire_time' => 0,
+            'time_slot' => self::TIME_SLOT_COMMERCIAL,
+            'version' => $schedule ? (int)$schedule->version + 1 : 1,
+            'update_time' => $now,
+        ];
+
+        if ($schedule) {
+            $changed = self::where('id', (int)$schedule->id)
+                ->where('version', (int)$schedule->version)
+                ->update($payload);
+            if (!$changed) {
+                throw new \RuntimeException('商单档期已被占用，请刷新后重试');
+            }
+
+            return self::find((int)$schedule->id);
+        }
+
+        return self::create(array_merge($payload, [
+            'staff_id' => $staffId,
+            'schedule_date' => $date,
+            'remark' => '',
+            'create_time' => $now,
+        ]));
+    }
+
+    /**
+     * @notes 确认占用商单档期（已付款商单锁档）
+     * @param int $staffId
+     * @param string $date
+     * @param int $orderId
+     * @return array
+     */
+    public static function confirmCommercialBooking(int $staffId, string $date, int $orderId): array
+    {
+        if ($staffId <= 0 || $orderId <= 0 || trim($date) === '') {
+            return [false, '商单档期参数无效'];
+        }
+
+        try {
+            ScheduleOccupancyService::assertCommercialDateFree($staffId, $date, $orderId, '占用商单档期', true);
+        } catch (\app\common\exception\ScheduleOccupancyException $e) {
+            return [false, $e->getMessage()];
+        }
+
+        $schedule = self::where('staff_id', $staffId)
+            ->where('schedule_date', $date)
+            ->where('time_slot', self::TIME_SLOT_COMMERCIAL)
+            ->lock(true)
+            ->find();
+
+        if (
+            $schedule
+            && (int)$schedule->order_id === $orderId
+            && (int)$schedule->status === self::STATUS_BOOKED
+        ) {
+            return [true, '商单档期预约成功', (int)$schedule->id, 'schedule_id' => (int)$schedule->id];
+        }
+
+        if ($schedule && (int)$schedule->status !== self::STATUS_AVAILABLE) {
+            $isOwnReserved = (int)$schedule->order_id === $orderId
+                && (int)$schedule->status === self::STATUS_RESERVED;
+            if (!$isOwnReserved) {
+                $ownerOrderId = (int)($schedule->order_id ?? 0);
+                if ($ownerOrderId > 0 && !ScheduleOccupancyService::isCommercialOrderOccupyingById($ownerOrderId)) {
+                    // 历史脏记录：原商单已失效，释放后重新占用
+                    self::releaseBookingForOrder((int)$schedule->id, $ownerOrderId);
+                    $schedule = self::where('staff_id', $staffId)
+                        ->where('schedule_date', $date)
+                        ->where('time_slot', self::TIME_SLOT_COMMERCIAL)
+                        ->lock(true)
+                        ->find();
+                } else {
+                    return [false, '该服务人员当日已有商单，无法重复占用'];
+                }
+            }
+        }
+
+        if (!$schedule) {
+            try {
+                $schedule = self::create([
+                    'staff_id' => $staffId,
+                    'schedule_date' => $date,
+                    'time_slot' => self::TIME_SLOT_COMMERCIAL,
+                    'status' => self::STATUS_BOOKED,
+                    'order_id' => $orderId,
+                    'lock_type' => self::LOCK_TYPE_NORMAL,
+                    'lock_reason' => 'commercial_order:' . $orderId,
+                    'lock_user_id' => 0,
+                    'lock_expire_time' => 0,
+                    'version' => 1,
+                    'create_time' => time(),
+                    'update_time' => time(),
+                ]);
+            } catch (\Throwable $e) {
+                if (stripos($e->getMessage(), 'Duplicate') !== false || str_contains($e->getMessage(), '1062')) {
+                    return [false, '该服务人员当日已有商单，无法重复占用'];
+                }
+                throw $e;
+            }
+
+            return [true, '商单档期预约成功', (int)$schedule->id, 'schedule_id' => (int)$schedule->id];
+        }
+
+        $updated = self::where('id', (int)$schedule->id)
+            ->where('version', (int)$schedule->version)
+            ->update([
+                'time_slot' => self::TIME_SLOT_COMMERCIAL,
+                'status' => self::STATUS_BOOKED,
+                'order_id' => $orderId,
+                'lock_type' => self::LOCK_TYPE_NORMAL,
+                'lock_reason' => 'commercial_order:' . $orderId,
+                'lock_user_id' => 0,
+                'lock_expire_time' => 0,
+                'version' => (int)$schedule->version + 1,
+                'update_time' => time(),
+            ]);
+        if (!$updated) {
+            return [false, '商单档期预约失败，请重试'];
+        }
+
+        return [true, '商单档期预约成功', (int)$schedule->id, 'schedule_id' => (int)$schedule->id];
+    }
+
+    /** 管理员在日历强制释放历史遗留线下档期。 */
+    public static function forceReleaseManualByAdmin(int $scheduleId, int $manualId, int $version): bool
+    {
+        return self::where('id', $scheduleId)
+            ->where('order_id', 0)
+            ->where('status', self::STATUS_RESERVED)
+            ->where('manual_schedule_id', $manualId)
+            ->where('version', $version)
+            ->update([
+                'status' => self::STATUS_AVAILABLE,
+                'manual_schedule_id' => 0,
+                'lock_type' => self::LOCK_TYPE_NORMAL,
+                'lock_reason' => '',
+                'lock_user_id' => 0,
+                'lock_expire_time' => 0,
+                'remark' => '',
+                'version' => $version + 1,
                 'update_time' => time(),
             ]) > 0;
     }
@@ -586,16 +923,27 @@ class Schedule extends BaseModel
     }
 
     /**
-     * @notes 释放「已预约」状态但订单已不再占用档期的历史脏记录
+     * @notes 释放「已预约 / 内部预留」状态但订单已不再占用档期的历史脏记录
      *
-     * 兼容改造前未付款订单写入的 BOOKED 记录：只有订单仍然「已确认且已付款」时才保留。
+     * 兼容改造前未付款订单写入的 BOOKED 记录与已失效人工建单遗留的 RESERVED 记录：
+     * 只有订单仍然有效（已确认且未删除，商单按商单口径）时才保留。
      * @param self|null $schedule
      * @param int $exceptOrderId 当前正在锁档的订单，不能释放
      * @return bool
      */
     public static function releaseStaleBookingRecord(?self $schedule, int $exceptOrderId = 0): bool
     {
-        if (!$schedule || (int)$schedule->status !== self::STATUS_BOOKED) {
+        if (
+            !$schedule
+            || !in_array((int)$schedule->status, [self::STATUS_BOOKED, self::STATUS_RESERVED], true)
+        ) {
+            return false;
+        }
+
+        if ((int)($schedule->manual_schedule_id ?? 0) > 0) {
+            return false;
+        }
+        if ((int)($schedule->time_slot ?? self::TIME_SLOT_ALL) === self::TIME_SLOT_COMMERCIAL) {
             return false;
         }
 
@@ -603,9 +951,19 @@ class Schedule extends BaseModel
         if ($orderId > 0 && $orderId === $exceptOrderId) {
             return false;
         }
-        if ((int)($schedule->manual_schedule_id ?? 0) > 0) {
-            return false;
+
+        if ((int)$schedule->status === self::STATUS_RESERVED) {
+            // 不触碰管理员手工内部预留（order_id = 0）与仍有效订单的预占
+            if ($orderId <= 0) {
+                return false;
+            }
+            if (ScheduleOccupancyService::isOrderHoldingReservationById($orderId)) {
+                return false;
+            }
+
+            return self::releaseBookingForOrder((int)$schedule->id, $orderId);
         }
+
         if ($orderId <= 0) {
             // 无订单归属的「已预约」记录属于脏数据（历史加项/人工改库），直接释放
             return self::releaseLock((int)$schedule->id);
@@ -687,6 +1045,15 @@ class Schedule extends BaseModel
             return true;
         }
 
+        if (
+            (int)$schedule->status === self::STATUS_RESERVED
+            && (int)$schedule->order_id > 0
+            && (int)$schedule->manual_schedule_id === 0
+            && self::releaseStaleBookingRecord($schedule)
+        ) {
+            return true;
+        }
+
         return in_array((int)$schedule->status, [self::STATUS_AVAILABLE, self::STATUS_BOOKED], true);
     }
 
@@ -712,6 +1079,18 @@ class Schedule extends BaseModel
 
         if ((int)$schedule->status === self::STATUS_BOOKED) {
             return [true, ''];
+        }
+
+        if (
+            (int)$schedule->status === self::STATUS_RESERVED
+            && (int)$schedule->order_id > 0
+            && (int)$schedule->manual_schedule_id === 0
+        ) {
+            if (self::releaseStaleBookingRecord($schedule)) {
+                return [true, ''];
+            }
+
+            return [false, '该日期已被订单预占'];
         }
 
         if (

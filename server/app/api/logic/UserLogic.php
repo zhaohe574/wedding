@@ -83,6 +83,8 @@ class UserLogic extends BaseLogic
         $user['is_staff'] = $staffId > 0 ? 1 : 0;
         // 经营看板入口权限：由「绑定后台管理员 + RBAC 节点」决定，overview / teamOverview 任一即可
         $user['admin_dashboard_access'] = DashboardAccessService::canAccessAny((int) $userInfo['user_id']) ? 1 : 0;
+        // 活动核销入口权限：仅限绑定的授权管理员（超管或具备活动核销节点），普通服务人员不可见
+        $user['activity_checkin_access'] = \app\common\service\ActivityCheckinAccessService::canAccess((int) $userInfo['user_id']) ? 1 : 0;
         $user->hidden(['password']);
         return $user->toArray();
     }
@@ -103,6 +105,7 @@ class UserLogic extends BaseLogic
         $user['has_password'] = !empty($user['password']);
         $user['has_auth'] = self::hasWechatAuth($userId);
         $user['admin_dashboard_access'] = DashboardAccessService::canAccessAny($userId) ? 1 : 0;
+        $user['activity_checkin_access'] = \app\common\service\ActivityCheckinAccessService::canAccess($userId) ? 1 : 0;
         $user['version'] = config('project.version');
         $user->hidden(['password']);
         return $user->toArray();

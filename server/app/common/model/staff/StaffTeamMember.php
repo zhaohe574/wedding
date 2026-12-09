@@ -23,6 +23,11 @@ class StaffTeamMember extends BaseModel
     public const STATUS_DISABLED = 0;
     public const STATUS_ENABLED = 1;
 
+    public static function getStatusDesc(int $status): string
+    {
+        return $status === self::STATUS_ENABLED ? '启用' : '已停用';
+    }
+
     /**
      * @notes 所属队伍
      */

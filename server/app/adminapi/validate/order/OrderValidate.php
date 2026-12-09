@@ -19,7 +19,7 @@ class OrderValidate extends BaseValidate
     protected $rule = [
         'id' => 'require|integer|gt:0',
         'user_id' => 'integer|egt:0',
-        'order_type' => 'integer|in:1,2,3',
+        'order_type' => 'integer|in:1,2,3,4',
         'items' => 'require|array|min:1',
         'bind_mode' => 'require|in:user,temp',
         'service_date' => 'date',
@@ -36,10 +36,12 @@ class OrderValidate extends BaseValidate
         'admin_remark' => 'max:500',
         'reason' => 'max:255',
         'remark' => 'max:500',
-        'pay_type' => 'require|integer|in:1,2,3',
+        'pay_type' => 'integer|in:0,1,2,3',
         'pay_amount' => 'require|float|gt:0',
         'voucher' => 'max:500',
         'collection_owner' => 'in:1,2',
+        'switch_to_online_pay' => 'in:0,1',
+        'receipt' => 'array',
         'approved' => 'require|integer|in:0,1',
         'payment_entry_mode' => 'require|in:online_pending,offline_voucher,offline_paid',
         'role_key' => 'require|in:butler,director',
@@ -57,6 +59,10 @@ class OrderValidate extends BaseValidate
         'full_image_url' => 'max:500',
         'thumb_image_url' => 'max:500',
         'svg_content' => 'max:200000',
+        'commercial_title' => 'max:100',
+        'commercial_pay_mode' => 'in:pending',
+        'sync_contact' => 'in:0,1',
+        'package_id' => 'integer|egt:0',
     ];
 
     protected $message = [
@@ -111,6 +117,7 @@ class OrderValidate extends BaseValidate
         'full_image_url.require' => '请先完成确认函图片保存',
         'full_image_url.max' => '确认函图片地址过长',
         'thumb_image_url.max' => '确认函缩略图地址过长',
+        'commercial_pay_mode.in' => '商单录入仅支持登记为待收款',
     ];
 
     /**
@@ -220,9 +227,13 @@ class OrderValidate extends BaseValidate
             'director_package_id',
             'discount_amount',
             'payment_entry_mode',
+            'bind_mode',
+            'user_id',
         ])->append('service_date', 'require')
             ->append('city_code', 'require')
-            ->append('district_code', 'require');
+            ->append('district_code', 'require')
+            ->remove('payment_entry_mode', 'require')
+            ->remove('bind_mode', 'require');
     }
 
     /**
@@ -253,12 +264,15 @@ class OrderValidate extends BaseValidate
             'director_package_id',
             'discount_amount',
             'payment_entry_mode',
+            'pay_type',
+            'receipt',
             'collection_owner',
             'voucher',
             'admin_remark',
         ])->append('service_date', 'require')
             ->append('city_code', 'require')
-            ->append('district_code', 'require');
+            ->append('district_code', 'require')
+            ->remove('payment_entry_mode', 'require');
     }
 
     /**
@@ -279,10 +293,69 @@ class OrderValidate extends BaseValidate
             'service_address',
             'contact_name',
             'contact_mobile',
-            'admin_remark'
+            'admin_remark',
+            'pay_amount',
+            'package_id',
         ])
             ->remove('contact_name', 'require')
-            ->remove('contact_mobile', 'require');
+            ->remove('contact_mobile', 'require')
+            ->remove('contact_mobile', 'mobile')
+            ->append('contact_mobile', 'max:20')
+            ->remove('pay_amount', 'require');
+    }
+
+    /**
+     * @notes 录入商单
+     * @return OrderValidate
+     */
+    public function sceneAddCommercial()
+    {
+        return $this->only([
+            'staff_id',
+            'main_staff_id',
+            'service_date',
+            'commercial_title',
+            'contact_name',
+            'contact_mobile',
+            'pay_amount',
+            'commercial_pay_mode',
+            'admin_remark',
+            'service_address',
+            'province_code',
+            'province_name',
+            'city_code',
+            'city_name',
+            'district_code',
+            'district_name',
+            'voucher',
+            'collection_owner',
+            'receipt',
+        ])->append('service_date', 'require')
+            ->append('commercial_title', 'require')
+            ->remove('staff_id', 'require')
+            ->remove('main_staff_id', 'require')
+            ->remove('contact_mobile', 'mobile')
+            ->append('contact_mobile', 'max:20');
+    }
+
+    /**
+     * @notes 上传临时客户线下收款凭证
+     * @return OrderValidate
+     */
+    public function sceneUploadOfflineVoucher()
+    {
+        return $this->only(['id', 'voucher', 'pay_type', 'collection_owner'])
+            ->append('voucher', 'require');
+    }
+
+    /**
+     * @notes 绑定线上用户
+     * @return OrderValidate
+     */
+    public function sceneBindUser()
+    {
+        return $this->only(['id', 'user_id', 'sync_contact', 'switch_to_online_pay'])
+            ->append('user_id', 'require|integer|gt:0');
     }
 
     /**

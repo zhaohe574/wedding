@@ -121,6 +121,7 @@ class V2Logic
             'roles' => [
                 'is_staff' => (int)($user['is_staff'] ?? 0),
                 'admin_dashboard_access' => (int)($user['admin_dashboard_access'] ?? 0),
+                'activity_checkin_access' => (int)($user['activity_checkin_access'] ?? 0),
             ],
             'feature_switch' => [
                 'staff_center' => $staffCenterEnabled,
@@ -425,17 +426,11 @@ class V2Logic
         }));
 
         $quoteAmount = $payload['total_amount'] ?? 0;
-        $quoteHash = hash('sha256', json_encode([
-            (int)($params['staff_id'] ?? 0),
-            (int)($params['package_id'] ?? 0),
-            (string)($params['date'] ?? ''),
-            self::normalizeIds($params['addon_ids'] ?? []),
-            (string)$quoteAmount,
-            (string)($payload['pay_amount'] ?? ''),
-        ], JSON_UNESCAPED_UNICODE));
+        // 统一消费 OrderLogic::previewOrder 下发的 quote_hash，与 OrderCreationService::createNormalOrder 校验同源
+        $quoteHash = (string)($payload['quote_hash'] ?? '');
         // 报价失败/为空/金额为 0 时不发指纹：前端以“有指纹”判定报价成功，
         // 发一个 0 元指纹会让确认页显示 ¥0.00 而不是“报价失败”。
-        $quoteOk = !$failed && !empty($payload) && (float)$quoteAmount > 0;
+        $quoteOk = !$failed && !empty($payload) && (float)$quoteAmount > 0 && $quoteHash !== '';
 
         return [
             'quote' => [
@@ -447,6 +442,8 @@ class V2Logic
                 'balance_amount' => $payload['balance_amount'] ?? 0,
                 'payment_mode' => (string)($payload['payment_mode'] ?? ''),
                 'payment_mode_desc' => (string)($payload['payment_mode_desc'] ?? ''),
+                'need_confirm' => (int)($payload['need_confirm'] ?? 0),
+                'initial_order_status' => (int)($payload['initial_order_status'] ?? 0),
             ],
             'items' => is_array($payload['items'] ?? null) ? $payload['items'] : [],
             'validations' => $validations,

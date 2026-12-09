@@ -75,8 +75,14 @@ class OrderController extends BaseAdminController
             $result = $this->applyStaffVisibleOrderAmounts($result, $staffScopeId);
             $items = $result['items'] ?? [];
             $canManageWholeOrder = $this->canStaffManageWholeOrder($result, $staffScopeId);
-              $result['can_staff_manage_payment'] = $canManageWholeOrder;
-              if (!$canManageWholeOrder) $result['receipt_requests'] = [];
+            $result['can_staff_manage_payment'] = $canManageWholeOrder;
+            if (!$canManageWholeOrder) {
+                $result['receipt_requests'] = [];
+                $result['receipt_phases'] = [];
+                $result['can_upload_offline_voucher'] = 0;
+                $result['can_bind_user'] = 0;
+                $result['can_staff_cancel'] = 0;
+            }
             foreach ($items as $index => $item) {
                 if ((int)($item['staff_id'] ?? 0) === $staffScopeId) {
                     continue;
@@ -449,6 +455,13 @@ class OrderController extends BaseAdminController
         }
         $params['admin_id'] = $this->adminId;
         $receiptId = (int)$this->request->post('receipt_id', 0);
+        if ($receiptId <= 0) {
+            $receiptId = (int)\think\facade\Db::name('order_receipt_request')
+                ->where('order_id', (int)$params['id'])
+                ->where('status', 0)
+                ->order('id', 'desc')
+                ->value('id');
+        }
         if ($receiptId > 0) {
             try {
                 $rawOwner = $this->request->post('collection_owner', null);
@@ -601,6 +614,15 @@ class OrderController extends BaseAdminController
         $params = (new OrderValidate())->post()->goCheck('addOffline');
         $isStaffRole = StaffService::isStaffRole($this->adminInfo);
         if ($isStaffRole) {
+            foreach (['butler_staff_id', 'butler_package_id', 'butler_needed', 'director_staff_id', 'director_package_id', 'director_needed'] as $collaboratorField) {
+                if (!empty($params[$collaboratorField])) {
+                    return $this->fail('服务人员建单仅支持录入本人服务，多人员协作单请由客户下单或联系管理员');
+                }
+                unset($params[$collaboratorField]);
+            }
+            $params['discount_amount'] = 0;
+            $params['source'] = Order::SOURCE_STAFF;
+            $params['creator_user_id'] = (int)($this->adminInfo['user_id'] ?? 0);
             if (($params['bind_mode'] ?? '') !== 'temp') {
                 try {
                     \app\adminapi\logic\order\OrderCustomerLogic::assertSelected($this->adminId, (int)($params['user_id'] ?? 0));
@@ -611,9 +633,6 @@ class OrderController extends BaseAdminController
             if (trim((string)($params['payment_entry_mode'] ?? '')) === 'offline_paid') {
                 return $this->fail('服务人员不可直接登记为线下已收款，请选择待上传凭证或待线上支付');
             }
-            $params['discount_amount'] = 0;
-            $params['source'] = Order::SOURCE_STAFF;
-            $params['creator_user_id'] = (int)($this->adminInfo['user_id'] ?? 0);
         }
         $params['main_staff_id'] = $this->applyOfflineMainStaffScope((int) ($params['main_staff_id'] ?? 0));
         if ((int) $params['main_staff_id'] <= 0) {
@@ -623,6 +642,95 @@ class OrderController extends BaseAdminController
         $result = OrderLogic::addOffline($params);
         if (true === $result) {
             return $this->success('创建成功');
+        }
+        return $this->fail(OrderLogic::getError());
+    }
+
+    /**
+     * @notes 录入商单
+     * @return \think\response\Json
+     */
+    public function addCommercial()
+    {
+        $params = (new OrderValidate())->post()->goCheck('addCommercial');
+        if (StaffService::isStaffRole($this->adminInfo)) {
+            $staffScopeId = $this->getRequiredStaffScopeId();
+            if ($staffScopeId <= 0) {
+                return $this->failRequiredStaffScope();
+            }
+            $params['staff_id'] = $staffScopeId;
+            $params['main_staff_id'] = $staffScopeId;
+            $params['source'] = Order::SOURCE_STAFF;
+            $params['creator_user_id'] = (int)($this->adminInfo['user_id'] ?? 0);
+        } else {
+            $params['source'] = Order::SOURCE_ADMIN;
+            $params['creator_user_id'] = 0;
+        }
+        if (empty($params['receipt']) && !empty($params['voucher'])) {
+            $params['receipt'] = [
+                'voucher' => (string)$params['voucher'],
+                'collection_owner' => isset($params['collection_owner']) && $params['collection_owner'] !== '' ? (int)$params['collection_owner'] : null,
+            ];
+        }
+        $params['admin_id'] = $this->adminId;
+        $result = OrderLogic::addCommercial($params);
+        if (true === $result) {
+            return $this->success('创建成功');
+        }
+        return $this->fail(OrderLogic::getError());
+    }
+
+    /**
+     * @notes 后台上传临时客户线下收款凭证
+     * @return \think\response\Json
+     */
+    public function uploadOfflineVoucher()
+    {
+        $params = (new OrderValidate())->post()->goCheck('uploadOfflineVoucher');
+        if ($response = $this->checkOrderScope((int)$params['id'])) {
+            return $response;
+        }
+        if ($response = $this->checkWholeOrderManageScope((int)$params['id'])) {
+            return $response;
+        }
+        $params['admin_id'] = $this->adminId;
+        $params['staff_scope_id'] = StaffService::getStaffScopeId($this->adminId, $this->adminInfo);
+        $params['pay_type'] = (int)($params['pay_type'] ?? 0);
+        $rawCollectionOwner = $params['collection_owner'] ?? null;
+        $params['collection_owner'] = is_numeric($rawCollectionOwner) ? (int)$rawCollectionOwner : null;
+        $params['voucher'] = (string)($params['voucher'] ?? '');
+        $result = OrderLogic::uploadOfflineVoucher($params);
+        if (true === $result) {
+            return $this->success('上传成功，等待审核');
+        }
+        return $this->fail(OrderLogic::getError());
+    }
+
+    /**
+     * @notes 将临时客户订单绑定到线上用户
+     * @return \think\response\Json
+     */
+    public function bindUser()
+    {
+        $params = (new OrderValidate())->post()->goCheck('bindUser');
+        if ($response = $this->checkOrderScope((int)$params['id'])) {
+            return $response;
+        }
+        if ($response = $this->checkWholeOrderManageScope((int)$params['id'], '共享订单不支持绑定线上用户，请联系管理员处理')) {
+            return $response;
+        }
+        if (StaffService::isStaffRole($this->adminInfo)) {
+            try {
+                \app\adminapi\logic\order\OrderCustomerLogic::assertSelected($this->adminId, (int)$params['user_id']);
+            } catch (\InvalidArgumentException $e) {
+                return $this->fail($e->getMessage());
+            }
+        }
+        $params['admin_id'] = $this->adminId;
+        $params['switch_to_online_pay'] = (int)($params['switch_to_online_pay'] ?? 0);
+        $result = OrderLogic::bindUser($params);
+        if (true === $result) {
+            return $this->success('绑定成功');
         }
         return $this->fail(OrderLogic::getError());
     }
@@ -788,6 +896,10 @@ class OrderController extends BaseAdminController
         $result['can_staff_manage_payment'] = $canManageWholeOrder;
         if (!$canManageWholeOrder) {
             $result['receipt_requests'] = [];
+            $result['receipt_phases'] = [];
+            $result['can_upload_offline_voucher'] = 0;
+            $result['can_bind_user'] = 0;
+            $result['can_staff_cancel'] = 0;
         }
 
         if (!empty($result['items']) && is_array($result['items'])) {
@@ -842,6 +954,52 @@ class OrderController extends BaseAdminController
         $result = OrderLogic::confirmByStaff((int)$params['id'], $staffScopeId, $this->adminId);
         if (true === $result) {
             return $this->success('确认成功', [], 1, 1);
+        }
+        return $this->fail(OrderLogic::getError());
+    }
+
+    /**
+     * @notes 我的订单取消（服务人员取消未付款本人整单）
+     * @return \think\response\Json
+     */
+    public function myOrderCancel()
+    {
+        if ($this->getRequiredStaffScopeId() <= 0) {
+            return $this->failRequiredStaffScope();
+        }
+
+        $params = (new OrderValidate())->post()->goCheck('cancel');
+        $orderId = (int)$params['id'];
+        if ($response = $this->checkOrderScope($orderId)) {
+            return $response;
+        }
+        if ($response = $this->checkWholeOrderManageScope($orderId, '共享订单不支持服务人员取消，请联系管理员处理')) {
+            return $response;
+        }
+
+        $order = Order::find($orderId);
+        if (!$order) {
+            return $this->fail('订单不存在');
+        }
+        if (!in_array((int)$order->order_status, [Order::STATUS_PENDING_CONFIRM, Order::STATUS_PENDING_PAY], true)) {
+            return $this->fail('仅待确认或待支付订单支持取消');
+        }
+        if (round((float)$order->paid_amount, 2) > 0) {
+            return $this->fail('订单已收款，请联系管理员处理');
+        }
+        if ((int)($order->complete_time ?? 0) > 0) {
+            return $this->fail('订单已完成履约，不支持取消');
+        }
+        if (\app\common\service\OrderReceiptService::pending($orderId)) {
+            return $this->fail('订单存在待审核收款申请，请先处理后再取消');
+        }
+        if ($order->isOfflineVoucherPending()) {
+            return $this->fail('订单存在待审核线下凭证，请先完成凭证审核后再取消');
+        }
+
+        $result = OrderLogic::cancel($orderId, $this->adminId, (string)($params['reason'] ?? '服务人员取消未付款订单'));
+        if (true === $result) {
+            return $this->success('取消成功', [], 1, 1);
         }
         return $this->fail(OrderLogic::getError());
     }

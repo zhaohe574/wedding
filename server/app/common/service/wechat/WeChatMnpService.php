@@ -98,6 +98,65 @@ class WeChatMnpService
     }
 
     /**
+     * @notes 获取小程序无限小程序码（wxa/getwxacodeunlimit）
+     * @param string $scene
+     * @param string $page
+     * @param array $options
+     * @return string 图片二进制流
+     */
+    public function getUnlimitedWxaCode(string $scene, string $page = '', array $options = []): string
+    {
+        $scene = trim($scene);
+        if ($scene === '') {
+            throw new \InvalidArgumentException('小程序码 scene 不能为空');
+        }
+        if (strlen($scene) > 32) {
+            throw new \InvalidArgumentException('小程序码 scene 长度不能超过 32 个字符');
+        }
+
+        $envVersion = (string)($options['env_version'] ?? 'release');
+        if (!in_array($envVersion, ['release', 'trial', 'develop'], true)) {
+            $envVersion = 'release';
+        }
+
+        $payload = [
+            'scene' => $scene,
+            'check_path' => (bool)($options['check_path'] ?? false),
+            'env_version' => $envVersion,
+            'width' => max(280, min(1280, (int)($options['width'] ?? 430))),
+            'auto_color' => (bool)($options['auto_color'] ?? false),
+            'is_hyaline' => (bool)($options['is_hyaline'] ?? false),
+        ];
+        $page = trim($page);
+        if ($page !== '') {
+            $payload['page'] = ltrim($page, '/');
+        }
+
+        $response = $this->app->getClient()->postJson('wxa/getwxacodeunlimit', $payload);
+        $raw = $response->getContent(false);
+        $contentType = (string)($response->getHeaders(false)['content-type'][0] ?? '');
+
+        if ($raw === '') {
+            throw new \RuntimeException('获取小程序码失败：响应为空');
+        }
+
+        if (stripos($contentType, 'application/json') !== false || str_starts_with(ltrim($raw), '{')) {
+            $decoded = json_decode($raw, true);
+            throw new \RuntimeException(sprintf(
+                '获取小程序码失败[%s]: %s',
+                (string)($decoded['errcode'] ?? 'unknown'),
+                (string)($decoded['errmsg'] ?? '未知错误')
+            ));
+        }
+
+        if (!str_starts_with($raw, "\x89PNG") && !str_starts_with($raw, "\xFF\xD8\xFF")) {
+            throw new \RuntimeException('获取小程序码失败：返回非图片内容');
+        }
+
+        return $raw;
+    }
+
+    /**
      * @notes 发送小程序订阅消息
      * @param string $openid
      * @param string $templateId

@@ -1269,7 +1269,7 @@ CREATE TABLE `la_order` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT COMMENT '主键ID',
   `order_sn` varchar(32) COLLATE utf8mb4_general_ci NOT NULL COMMENT '订单编号',
   `user_id` int(10) unsigned NOT NULL COMMENT '用户ID',
-  `order_type` tinyint(3) unsigned NOT NULL DEFAULT '1' COMMENT '订单类型：1=普通订单,2=套餐订单,3=组合订单',
+  `order_type` tinyint(3) unsigned NOT NULL DEFAULT '1' COMMENT '订单类型：1=普通订单,2=套餐订单,3=组合订单,4=商单',
   `order_status` tinyint(3) unsigned NOT NULL DEFAULT '0' COMMENT '订单状态：0=待确认,1=待支付,2=待服务,3=服务中,4=已完成,5=已评价,6=已取消,7=已暂停,8=已退款,9=用户已删除,10=退款中',
   `pay_status` tinyint(3) unsigned NOT NULL DEFAULT '0' COMMENT '支付状态：0=未支付,1=已支付,2=部分退款,3=全额退款',
   `total_amount` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '订单总额',
@@ -1343,6 +1343,8 @@ CREATE TABLE IF NOT EXISTS `la_order_receipt_request` (
   `order_id` int unsigned NOT NULL,
   `staff_id` int unsigned NOT NULL,
   `submit_user_id` int unsigned NOT NULL,
+  `submit_role` tinyint unsigned NOT NULL DEFAULT 2 COMMENT '1用户上传 2服务人员提审 3管理员上传',
+  `submit_admin_id` int unsigned NOT NULL DEFAULT 0 COMMENT '后台提交管理员ID',
   `submit_key` char(64) NOT NULL,
   `request_hash` char(64) NOT NULL,
   `pay_type` tinyint unsigned NOT NULL,
@@ -1826,7 +1828,7 @@ CREATE TABLE `la_schedule` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT COMMENT '主键ID',
   `staff_id` int(10) unsigned NOT NULL COMMENT '工作人员ID',
   `schedule_date` date NOT NULL COMMENT '档期日期',
-  `time_slot` tinyint(3) unsigned NOT NULL DEFAULT '0' COMMENT '时间段：0=全天,1=早礼,2=午宴,3=晚宴',
+  `time_slot` tinyint(3) unsigned NOT NULL DEFAULT '0' COMMENT '时间段：0=全天,1=早礼,2=午宴,3=晚宴,9=商单档期',
   `status` tinyint(3) unsigned NOT NULL DEFAULT '1' COMMENT '状态：0=不可用,1=可预约,2=已预约,3=已锁定,4=内部预留',
   `order_id` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '关联订单ID',
   `lock_type` tinyint(3) unsigned NOT NULL DEFAULT '0' COMMENT '锁定类型：0=正常,1=VIP锁定,2=内部预留',
@@ -3661,6 +3663,15 @@ WHERE `perms` = 'ops.order/lists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (S
 INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`perms`,`create_time`,`update_time`)
 SELECT MIN(`id`), 'A', '线下建单', 'ops.order/addOffline', UNIX_TIMESTAMP(), UNIX_TIMESTAMP() FROM `la_system_menu`
 WHERE `perms` = 'ops.order/lists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS existing WHERE existing.`perms` = 'ops.order/addOffline');
+INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`perms`,`create_time`,`update_time`)
+SELECT MIN(`id`), 'A', '录入商单', 'ops.order/addCommercial', UNIX_TIMESTAMP(), UNIX_TIMESTAMP() FROM `la_system_menu`
+WHERE `perms` = 'ops.order/lists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS existing WHERE existing.`perms` = 'ops.order/addCommercial');
+INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`perms`,`create_time`,`update_time`)
+SELECT MIN(`id`), 'A', '上传线下凭证', 'ops.order/uploadOfflineVoucher', UNIX_TIMESTAMP(), UNIX_TIMESTAMP() FROM `la_system_menu`
+WHERE `perms` = 'ops.order/lists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS existing WHERE existing.`perms` = 'ops.order/uploadOfflineVoucher');
+INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`perms`,`create_time`,`update_time`)
+SELECT MIN(`id`), 'A', '绑定线上用户', 'ops.order/bindUser', UNIX_TIMESTAMP(), UNIX_TIMESTAMP() FROM `la_system_menu`
+WHERE `perms` = 'ops.order/lists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS existing WHERE existing.`perms` = 'ops.order/bindUser');
 INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`perms`,`create_time`,`update_time`)
 SELECT MIN(`id`), 'A', '审核', 'ops.orderChange/audit', UNIX_TIMESTAMP(), UNIX_TIMESTAMP() FROM `la_system_menu`
 WHERE `perms` = 'ops.orderChange/lists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS existing WHERE existing.`perms` = 'ops.orderChange/audit');

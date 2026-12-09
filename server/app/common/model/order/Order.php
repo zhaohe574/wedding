@@ -50,6 +50,7 @@ class Order extends BaseModel
     const TYPE_NORMAL = 1;      // 普通订单
     const TYPE_PACKAGE = 2;     // 套餐订单
     const TYPE_COMBO = 3;       // 组合订单
+    const TYPE_COMMERCIAL = 4;  // 商单
 
     // 订单状态
     const STATUS_PENDING_CONFIRM = 0; // 待确认
@@ -198,6 +199,67 @@ class Order extends BaseModel
         ];
 
         return $map[$status] ?? '未知';
+    }
+
+    /**
+     * @notes 是否为商单类型
+     * @param int $orderType
+     * @return bool
+     */
+    public static function isCommercialOrderType(int $orderType): bool
+    {
+        return $orderType === self::TYPE_COMMERCIAL;
+    }
+
+    /**
+     * @notes 当前订单是否为商单
+     * @return bool
+     */
+    public function isCommercialOrder(): bool
+    {
+        return self::isCommercialOrderType((int)($this->order_type ?? self::TYPE_NORMAL));
+    }
+
+    /**
+     * @notes 获取订单类型文案
+     * @param int $orderType
+     * @return string
+     */
+    public static function getOrderTypeText(int $orderType): string
+    {
+        $map = [
+            self::TYPE_NORMAL => '普通订单',
+            self::TYPE_PACKAGE => '套餐订单',
+            self::TYPE_COMBO => '组合订单',
+            self::TYPE_COMMERCIAL => '商单',
+        ];
+
+        return $map[$orderType] ?? '未知';
+    }
+
+    /**
+     * @notes 获取订单类型选项
+     * @return array
+     */
+    public static function getOrderTypeOptions(): array
+    {
+        return [
+            ['value' => self::TYPE_NORMAL, 'label' => '普通订单'],
+            ['value' => self::TYPE_PACKAGE, 'label' => '套餐订单'],
+            ['value' => self::TYPE_COMBO, 'label' => '组合订单'],
+            ['value' => self::TYPE_COMMERCIAL, 'label' => '商单'],
+        ];
+    }
+
+    /**
+     * @notes 订单类型描述获取器
+     * @param $value
+     * @param $data
+     * @return string
+     */
+    public function getOrderTypeDescAttr($value, $data): string
+    {
+        return self::getOrderTypeText((int)($data['order_type'] ?? self::TYPE_NORMAL));
     }
 
     /**
@@ -359,6 +421,15 @@ class Order extends BaseModel
     public static function isStaffConfirmTimeoutEnabled(): bool
     {
         return (int)ConfigService::get('transaction', 'staff_confirm_timeout_enabled', 0) === 1;
+    }
+
+    /**
+     * @notes C 端是否跳过服务人员确认
+     * @return bool
+     */
+    public static function isCEndSkipConfirmEnabled(): bool
+    {
+        return (int)ConfigService::get('transaction', 'c_end_skip_confirm', 0) === 1;
     }
 
     /**
@@ -948,11 +1019,34 @@ class Order extends BaseModel
      */
     public static function shouldUseOfflineCollectionForState(array $state): bool
     {
-        if (!self::isUserSideOrderSource($state['source'] ?? null)) {
+        $resolvedChannel = self::resolvePaymentChannel(
+            $state['payment_channel'] ?? null,
+            $state['pay_type'] ?? null,
+            (string)($state['pay_voucher'] ?? '')
+        );
+        [$needPay, $currentPayStage] = self::resolveOfflineCollectionStageFromState($state);
+        $isUserSide = self::isUserSideOrderSource($state['source'] ?? null);
+
+        // 已明确落盘为线下渠道的人工建单（后台/服务人员线下凭证单，无论是否已绑定线上用户）保持线下收款；
+        // 仅 C 端首笔定金仍强制走线上支付。
+        if ($resolvedChannel === self::PAYMENT_CHANNEL_OFFLINE) {
+            return !($isUserSide && trim($needPay) === 'deposit');
+        }
+
+        if (!$isUserSide && (int)($state['user_id'] ?? 0) <= 0) {
             return false;
         }
 
-        [$needPay, $currentPayStage] = self::resolveOfflineCollectionStageFromState($state);
+        // 后台/服务人员为线上用户创建的待支付单：首笔全款保持建单时明确选择的线上支付，仅尾款阶段跟随开关
+        $source = (int)($state['source'] ?? 0);
+        if (
+            in_array($source, [self::SOURCE_ADMIN, self::SOURCE_STAFF], true)
+            && trim($needPay) === 'full'
+            && round((float)($state['deposit_amount'] ?? 0), 2) <= 0
+        ) {
+            return false;
+        }
+
         return self::isOfflineCollectionAvailableForStage($needPay, $currentPayStage);
     }
 
@@ -969,12 +1063,21 @@ class Order extends BaseModel
             $state['pay_type'] ?? null,
             (string)($state['pay_voucher'] ?? '')
         );
+        [$needPay] = self::resolveOfflineCollectionStageFromState($state);
+        $isUserSide = self::isUserSideOrderSource($state['source'] ?? null);
 
-        if (!self::isUserSideOrderSource($state['source'] ?? null)) {
+        // 已明确落盘为线下渠道的人工建单保持线下，不再被策略误改回线上；C 端首笔定金除外。
+        if ($resolvedChannel === self::PAYMENT_CHANNEL_OFFLINE) {
+            return $isUserSide && trim($needPay) === 'deposit'
+                ? self::PAYMENT_CHANNEL_ONLINE
+                : self::PAYMENT_CHANNEL_OFFLINE;
+        }
+
+        if (!$isUserSide && (int)($state['user_id'] ?? 0) <= 0) {
             return $resolvedChannel;
         }
 
-        [$stage] = self::resolveOfflineCollectionStageFromState($state);
+        $stage = $needPay;
         if (trim((string)($state['pay_voucher'] ?? '')) !== ''
             && (int)($state['pay_voucher_status'] ?? -1) === self::VOUCHER_STATUS_PENDING) {
             return self::PAYMENT_CHANNEL_OFFLINE;
@@ -1059,6 +1162,8 @@ class Order extends BaseModel
             ->where('status', PackageBooking::STATUS_CONFIRMED)
             ->column('id');
 
+        $isCommercialOrder = $order->isCommercialOrder();
+
         $lockItems = [];
         foreach ($items as $item) {
             if (!self::orderItemRequiresScheduleLock($item)) {
@@ -1069,6 +1174,13 @@ class Order extends BaseModel
             $serviceDate = trim((string)$item->service_date);
             if ($staffId <= 0 || $serviceDate === '') {
                 throw new \RuntimeException('订单缺少可锁定的服务人员或服务日期');
+            }
+
+            if ($isCommercialOrder) {
+                // 商单与正常全天档期隔离：只校验当日是否已有其他商单
+                ScheduleOccupancyService::assertCommercialDateFree($staffId, $serviceDate, (int)$order->id, '占用商单档期', true);
+                $lockItems[] = $item;
+                continue;
             }
 
             // 已付款订单单日互斥：锁档前再校验一次（支付回调在事务内，防并发重复占用）
@@ -1093,7 +1205,25 @@ class Order extends BaseModel
 
         try {
             foreach ($lockItems as $item) {
-                self::confirmOrderItemScheduleAndPackage($order, $item);
+                if (!$isCommercialOrder) {
+                    self::confirmOrderItemScheduleAndPackage($order, $item);
+                    continue;
+                }
+
+                $scheduleResult = Schedule::confirmCommercialBooking(
+                    (int)$item->staff_id,
+                    trim((string)$item->service_date),
+                    (int)$order->id
+                );
+                if (!($scheduleResult[0] ?? false)) {
+                    throw new \RuntimeException((string)($scheduleResult[1] ?? '商单档期锁定失败'));
+                }
+
+                $scheduleId = (int)($scheduleResult['schedule_id'] ?? ($scheduleResult[2] ?? 0));
+                $item->schedule_id = $scheduleId;
+                $item->time_slot = Schedule::TIME_SLOT_COMMERCIAL;
+                $item->update_time = time();
+                $item->save();
             }
         } catch (\Throwable $e) {
             if ($e instanceof \think\db\exception\DbException || $e instanceof \PDOException) {
@@ -1113,6 +1243,11 @@ class Order extends BaseModel
      */
     public static function cancelUnpaidConflictingOrdersAfterScheduleBooked(self $order, array $lockItems): void
     {
+        // 商单与正常订单档期隔离：商单锁档绝不影响任何正常订单
+        if ($order->isCommercialOrder()) {
+            return;
+        }
+
         $orderId = (int)$order->id;
         $conflictPairs = [];
 
@@ -1146,6 +1281,7 @@ class Order extends BaseModel
                 ->whereIn('oi.item_type', [OrderItem::TYPE_SERVICE, OrderItem::TYPE_RELATED_STAFF])
                 ->where('oi.item_status', '<>', OrderItem::STATUS_CANCELLED)
                 ->where('oi.order_id', '<>', $orderId)
+                ->where('o.order_type', '<>', self::TYPE_COMMERCIAL)
                 ->whereIn('o.order_status', [self::STATUS_PENDING_CONFIRM, self::STATUS_PENDING_PAY])
                 ->where('o.paid_amount', '<=', 0)
                 ->whereNull('o.delete_time')
@@ -1299,6 +1435,27 @@ class Order extends BaseModel
 
         if ((int)$schedule->status === Schedule::STATUS_BOOKED && (int)$schedule->order_id === $orderId) {
             return;
+        }
+
+        if (
+            (int)$schedule->status === Schedule::STATUS_RESERVED
+            && (int)$schedule->order_id === $orderId
+            && (int)$schedule->manual_schedule_id === 0
+        ) {
+            return;
+        }
+
+        // 已失效订单遗留的脏预占记录：自愈释放后允许新订单占用
+        if (
+            (int)$schedule->status === Schedule::STATUS_RESERVED
+            && (int)$schedule->order_id > 0
+            && (int)$schedule->order_id !== $orderId
+            && (int)$schedule->manual_schedule_id === 0
+        ) {
+            if (Schedule::releaseStaleBookingRecord($schedule, $orderId)) {
+                return;
+            }
+            throw new \RuntimeException('该日期已被其他订单预占');
         }
 
         if ((int)$schedule->status === Schedule::STATUS_BOOKED) {
@@ -1540,6 +1697,11 @@ class Order extends BaseModel
      */
     public function shouldAutoCancelExpiredUnpaid(): bool
     {
+        // 商单不设置支付倒计时，也不参与未支付超时自动取消
+        if ($this->isCommercialOrder()) {
+            return false;
+        }
+
         return self::isUnpaidAutoCancelEnabled()
             && $this->isInFirstPendingPaymentStage()
             && (int)($this->pay_deadline_time ?? 0) > 0
@@ -1650,7 +1812,7 @@ class Order extends BaseModel
     public static function syncPendingPayDeadline(self $order, ?int $startTime = null, bool $persist = true): int
     {
         $deadlineTime = 0;
-        if (self::isUnpaidAutoCancelEnabled() && $order->isInPendingPaymentStage()) {
+        if (!$order->isCommercialOrder() && self::isUnpaidAutoCancelEnabled() && $order->isInPendingPaymentStage()) {
             $deadlineTime = self::buildPayDeadlineTime($startTime ?? time());
         }
 
@@ -2308,12 +2470,19 @@ class Order extends BaseModel
             $order->update_time = $now;
             $order->save();
 
-            // 释放仍归属于本订单的档期，避免取消/回调竞态释放其他订单重新占用的档期
+            // 释放仍归属于本订单的档期（含已预约与待付预占），避免取消/回调竞态释放其他订单重新占用的档期
             $items = OrderItem::where('order_id', $orderId)->select();
             foreach ($items as $item) {
                 if ($item->schedule_id > 0) {
                     Schedule::releaseBookingForOrder((int)$item->schedule_id, $orderId);
                 }
+            }
+            $orphanSchedules = Schedule::where('order_id', $orderId)
+                ->whereIn('status', [Schedule::STATUS_BOOKED, Schedule::STATUS_RESERVED])
+                ->where('manual_schedule_id', 0)
+                ->column('id');
+            foreach ($orphanSchedules as $orphanScheduleId) {
+                Schedule::releaseBookingForOrder((int)$orphanScheduleId, $orderId);
             }
             OrderItem::where('order_id', $orderId)
                 ->where('item_status', '<>', OrderItem::STATUS_CANCELLED)
