@@ -70,7 +70,7 @@ $assertSame('director', WeddingWorkspaceAccessService::inferCrewRoleByCategory('
 
 // ---- 1B. 分享令牌与场控码生成 ----
 $assertSame(1, preg_match('/^[0-9a-f]{32}$/', OrderWeddingWorkspace::generateShareToken()), '分享令牌为 32 位十六进制');
-$assertSame(1, preg_match('/^\d{6}$/', OrderWeddingWorkspace::generatePadCode()), '场控码为 6 位数字');
+$assertSame(1, preg_match('/^[A-Za-z0-9]{8}$/', OrderWeddingWorkspace::generatePadCode()), '场控口令为 8 位数字 + 大小写字母');
 
 // ---- 2. 真实库：主舱初始化 / 问卷吸取 / 母版装配 / 发布 / 换歌 / 签署 ----
 $staffOperator = 991101;

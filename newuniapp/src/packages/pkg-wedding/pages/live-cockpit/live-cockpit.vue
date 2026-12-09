@@ -1,6 +1,7 @@
 <template>
     <page-shell
         title="现场作战舱"
+        bg="transparent"
         :show-back="true"
         nav-variant="transparent"
         nav-title-color="#f6efe2"
@@ -162,7 +163,7 @@
                         </view>
 
                         <view class="vow-btn" hover-class="is-pressed" @tap="openSpeech">
-                            <tn-icon name="file-text" :size="26" />
+                            <tn-icon name="notebook" :size="26" />
                             <text class="vow-btn__text">电子誓言 / 父母致辞兜底</text>
                         </view>
                     </view>
@@ -349,7 +350,7 @@
                 <view v-else class="director">
                     <view class="quick">
                         <view class="quick__act" hover-class="is-pressed" @tap="openSoundpad">
-                            <tn-icon name="music" :size="34" />
+                            <tn-icon name="music-fill" :size="34" />
                             <text class="quick__title">进入离线音控台</text>
                             <text class="quick__sub">Cue 垫片 · 离线音轨</text>
                         </view>
@@ -361,14 +362,14 @@
                         >
                             <tn-icon name="lock" :size="34" />
                             <text class="quick__title">{{
-                                generatingCode ? '生成中' : '生成 6 位场控码'
+                                generatingCode ? '生成中' : '生成 8 位场控码'
                             }}</text>
                             <text class="quick__sub">Web / Pad 免登录</text>
                         </view>
                     </view>
 
                     <view v-if="padCode" class="pad-code" hover-class="is-pressed" @tap="copyPadCode">
-                        <text class="pad-code__label">场控口令 · 点击复制</text>
+                        <text class="pad-code__label">场控口令 · 区分大小写 · 点击复制</text>
                         <view class="pad-code__digits">
                             <text
                                 v-for="(digit, idx) in padCode.split('')"
@@ -1048,7 +1049,7 @@ async function generatePadCode(): Promise<void> {
             }
         }
         haptic('light', 'wedding-pad-code')
-        toast.success('6 位场控码已生成')
+        toast.success('8 位场控码已生成')
     } catch (err: any) {
         toast.error(String(err?.message || '场控码生成失败'))
     } finally {
@@ -1149,6 +1150,7 @@ onLoad((options: any) => {
     box-sizing: border-box;
     padding-left: 32rpx;
     padding-right: 32rpx;
+    background-color: #08080b;
     background:
         radial-gradient(120% 40% at 50% 0%, rgba(214, 178, 110, 0.1) 0%, rgba(8, 8, 11, 0) 60%),
         linear-gradient(180deg, #0d0d12 0%, var(--wd-bg) 28%, var(--wd-bg) 100%);
@@ -2114,20 +2116,22 @@ onLoad((options: any) => {
 
     &__digits {
         display: flex;
+        flex-wrap: nowrap;
         justify-content: center;
-        gap: 12rpx;
+        gap: 8rpx;
         margin-top: 16rpx;
     }
 
     &__digit {
-        width: 72rpx;
-        height: 92rpx;
-        line-height: 92rpx;
+        flex: none;
+        width: 64rpx;
+        height: 84rpx;
+        line-height: 84rpx;
         border-radius: 14rpx;
         border: 1rpx solid var(--wd-gold-line);
         background: rgba(8, 8, 11, 0.7);
         font-family: var(--font-serif);
-        font-size: var(--fs-52);
+        font-size: var(--fs-44);
         color: var(--wd-gold);
     }
 

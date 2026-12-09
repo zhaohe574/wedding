@@ -4,6 +4,9 @@
             <Logo class="header-logo" />
             <Navbar class="header-nav" />
             <Search class="header-search" />
+            <NuxtLink to="/wedding-soundpad" class="header-soundpad">
+                现场音控台
+            </NuxtLink>
         </div>
     </header>
 </template>
@@ -49,17 +52,56 @@ import Navbar from './navbar.vue'
     .header-search {
         flex: none;
     }
+
+    .header-soundpad {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        padding: 8px 16px;
+        font-size: 13px;
+        font-weight: 500;
+        letter-spacing: 0.04em;
+        white-space: nowrap;
+        color: var(--pc-gold);
+        text-decoration: none;
+        background: rgba(214, 178, 110, 0.06);
+        border: 1px solid var(--pc-line-strong);
+        border-radius: 999px;
+        transition:
+            color var(--dur-fast) var(--ease-out),
+            border-color var(--dur-fast) var(--ease-out),
+            background var(--dur-fast) var(--ease-out);
+
+        &:hover {
+            color: var(--pc-ink);
+            background: rgba(214, 178, 110, 0.14);
+            border-color: var(--pc-gold);
+        }
+    }
+}
+
+@media (max-width: 760px) {
+    .layout-header {
+        .header-soundpad {
+            padding: 7px 12px;
+            font-size: 12px;
+        }
+    }
 }
 
 @media (max-width: 560px) {
     .layout-header {
         .header-contain {
-            gap: 16px;
+            gap: 12px;
             padding: 0 16px;
         }
 
         .header-logo :deep(.header-brand__name) {
             display: none;
+        }
+
+        .header-soundpad {
+            padding: 6px 10px;
         }
     }
 }

@@ -1,22 +1,31 @@
 <template>
     <div class="soundpad">
-        <!-- 6 位场控码门禁 -->
+        <!-- 8 位场控口令门禁 -->
         <div v-if="mode === 'locked'" class="gate">
             <div class="gate__panel">
+                <NuxtLink to="/" class="gate__back">← 返回官网</NuxtLink>
                 <div class="gate__eyebrow">DIRECTOR SOUNDPAD</div>
-                <div class="gate__title">输入 6 位场控口令</div>
+                <div class="gate__title">输入 8 位场控口令</div>
                 <input
                     v-model="gateInput"
                     class="gate__input"
-                    inputmode="numeric"
-                    maxlength="6"
-                    placeholder="000000"
+                    type="text"
+                    maxlength="8"
+                    autocomplete="off"
+                    autocapitalize="off"
+                    spellcheck="false"
+                    placeholder="请输入 8 位数字/字母口令（区分大小写）"
                     @keyup.enter="unlock"
                 />
                 <button class="gate__btn" :disabled="unlocking" @click="unlock">
                     {{ unlocking ? '解锁中' : '解锁音控台' }}
                 </button>
-                <div v-if="loadError" class="gate__error">{{ loadError }}</div>
+                <div v-if="loadError" class="gate__error" :class="{ 'is-locked': lockedError }">
+                    <div class="gate__error-title">{{ loadError }}</div>
+                    <div v-if="lockedError" class="gate__error-tip">
+                        请稍后再试，或联系现场管家 / 督导重新生成新口令
+                    </div>
+                </div>
                 <div class="gate__hint">免微信登录 · 酒店电脑浏览器直接接入调音台</div>
             </div>
         </div>
@@ -228,9 +237,17 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { useRoute } from 'vue-router'
 
-import config from '@/config'
+import type {
+    WeddingDirectorCue,
+    WeddingMaterialPropDto,
+    WeddingPropHandoverStatus
+} from '@shared/contracts'
+
+import { getApiPrefix, getApiUrl } from '~/utils/env'
+
+definePageMeta({ layout: 'blank' })
+useHead({ title: '现场督导 Web 音控台' })
 
 interface PadScene {
     scene_no: number
@@ -240,12 +257,7 @@ interface PadScene {
     cue_button_label: string
     mood_image_url: string
     mc_design: string
-    director_cue: {
-        standby_tip?: string
-        light_tip?: string
-        mic_tip?: string
-        prop_tags?: string[]
-    }
+    director_cue: WeddingDirectorCue
     act_code: string
     act_title: string
     track_id: number
@@ -254,18 +266,7 @@ interface PadScene {
     start_sec: number
 }
 
-interface PadProp {
-    id: number
-    category: string
-    item_name: string
-    quantity_text: string
-    is_critical_prop: 0 | 1
-    handover_status: 'with_keeper' | 'director_received' | 'returned' | string
-    keeper_name: string
-    received_at: number
-    returned_to_name: string
-    returned_at: number
-}
+type PadProp = WeddingMaterialPropDto
 
 interface PadSnapshot {
     workspace: {
@@ -299,7 +300,8 @@ const HANDOVER_LABEL: Record<string, string> = {
     returned: '已归还'
 }
 
-const API_BASE = `${config.baseUrl}api/wedding_live`
+const apiRoot = `${getApiUrl().replace(/\/$/, '')}${getApiPrefix().replace(/\/$/, '')}`
+const API_BASE = `${apiRoot}/wedding_live`
 
 const route = useRoute()
 
@@ -310,6 +312,7 @@ const gateInput = ref('')
 const padCode = ref('')
 const loadError = ref('')
 const snapshot = ref<PadSnapshot | null>(null)
+const lockedError = computed(() => loadError.value.includes('已临时锁定'))
 
 const blobMap = ref<Record<string, string>>({})
 const preloading = ref(false)
@@ -350,7 +353,7 @@ const nextScene = computed(
     () => scenes.value.find((scene) => scene.scene_no > activeSceneNo.value) || null
 )
 const nextSceneNo = computed(() => nextScene.value?.scene_no || 0)
-const nextCue = computed(() => nextScene.value?.director_cue || {})
+const nextCue = computed<WeddingDirectorCue>(() => nextScene.value?.director_cue || {})
 
 const totalTracks = computed(() => snapshot.value?.offline_audio_manifest?.length || 0)
 const cachedCount = computed(() => Object.keys(blobMap.value).length)
@@ -389,7 +392,7 @@ function formatStamp(timestamp: number) {
     return new Date(timestamp * 1000).toLocaleTimeString('zh-CN', { hour12: false })
 }
 
-function handoverLabel(status: string) {
+function handoverLabel(status: WeddingPropHandoverStatus) {
     return HANDOVER_LABEL[status] || status
 }
 
@@ -410,8 +413,8 @@ async function padRequest<T>(action: string, payload: Record<string, unknown>): 
 
 async function unlock() {
     const code = gateInput.value.trim() || padCode.value
-    if (!/^\d{6}$/.test(code)) {
-        loadError.value = '请输入 6 位数字场控口令'
+    if (!/^[A-Za-z0-9]{8}$/.test(code)) {
+        loadError.value = '请输入 8 位数字/字母场控口令（区分大小写）'
         return
     }
     padCode.value = code
@@ -684,7 +687,7 @@ onMounted(() => {
     window.addEventListener('keydown', handleKeydown)
     const queryCode = Array.isArray(route.query.code) ? route.query.code[0] : route.query.code
     const code = String(queryCode || '').trim()
-    if (/^\d{6}$/.test(code)) {
+    if (/^[A-Za-z0-9]{8}$/.test(code)) {
         gateInput.value = code
         void unlock()
     }
@@ -744,6 +747,18 @@ onUnmounted(() => {
     border-radius: 16px;
 }
 
+.gate__back {
+    align-self: flex-start;
+    font-size: 12px;
+    color: rgba(245, 234, 211, 0.44);
+    text-decoration: none;
+    transition: color 0.15s ease;
+}
+
+.gate__back:hover {
+    color: #d6b26e;
+}
+
 .gate__eyebrow {
     font-size: 11px;
     letter-spacing: 0.32em;
@@ -759,9 +774,10 @@ onUnmounted(() => {
 .gate__input {
     width: 100%;
     padding: 14px 0;
-    font-size: 34px;
+    font-family: 'SFMono-Regular', 'JetBrains Mono', Consolas, 'Courier New', monospace;
+    font-size: 28px;
     font-weight: 700;
-    letter-spacing: 0.4em;
+    letter-spacing: 0.18em;
     text-align: center;
     color: #d6b26e;
     background: #0b0c10;
@@ -771,6 +787,10 @@ onUnmounted(() => {
 }
 
 .gate__input::placeholder {
+    font-family: 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+    font-size: 13px;
+    font-weight: 400;
+    letter-spacing: 0.02em;
     color: rgba(214, 178, 110, 0.24);
 }
 
@@ -796,7 +816,27 @@ onUnmounted(() => {
 
 .gate__error {
     font-size: 13px;
+    line-height: 1.5;
     color: #f59e0b;
+}
+
+.gate__error.is-locked {
+    padding: 10px 12px;
+    color: #fecaca;
+    text-align: left;
+    background: rgba(220, 38, 38, 0.14);
+    border: 1px solid rgba(248, 113, 113, 0.48);
+    border-radius: 10px;
+}
+
+.gate__error-title {
+    font-weight: 600;
+}
+
+.gate__error-tip {
+    margin-top: 4px;
+    font-size: 12px;
+    color: rgba(254, 202, 202, 0.8);
 }
 
 .gate__hint {

@@ -42,11 +42,34 @@ class OrderWeddingWorkspace extends BaseModel
     }
 
     /**
-     * @notes 生成 6 位数字场控码
+     * @notes 生成 8 位数字 + 大小写字母场控口令（剔除 0/O/1/l/I 易混淆字符）
      */
     public static function generatePadCode(): string
     {
-        return str_pad((string)random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        $digits = '23456789';
+        $upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+        $lower = 'abcdefghjkmnpqrstuvwxyz';
+        $all = $digits . $upper . $lower;
+
+        // 强制包含数字 / 大写 / 小写各至少 1 位，其余 5 位全字符集随机
+        $chars = [
+            $digits[random_int(0, strlen($digits) - 1)],
+            $upper[random_int(0, strlen($upper) - 1)],
+            $lower[random_int(0, strlen($lower) - 1)],
+        ];
+        for ($i = 0; $i < 5; $i++) {
+            $chars[] = $all[random_int(0, strlen($all) - 1)];
+        }
+
+        // 基于 random_int 的 Fisher-Yates 洗牌
+        for ($i = count($chars) - 1; $i > 0; $i--) {
+            $j = random_int(0, $i);
+            $tmp = $chars[$i];
+            $chars[$i] = $chars[$j];
+            $chars[$j] = $tmp;
+        }
+
+        return implode('', $chars);
     }
 
     /**

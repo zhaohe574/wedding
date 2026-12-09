@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * 婚礼当日现场执行实时联动服务测试。
  *
- * 覆盖：6 位场控口令生成 / 读取 / 过期拒绝、现场环节游标推进与下一环预警、
+ * 覆盖：8 位数字 + 大小写字母场控口令生成 / 读取 / 过期拒绝 / 大小写严格区分、现场环节游标推进与下一环预警、
  * 贵重道具点收 -> 归还 -> 重置留痕、订单完成自动生成声音纪念卡草稿、
  * 公开纪念卡章节配乐与铁三角名片（不含避讳 / 督导指令 / 价格）、
  * 高光仪式组合反存个人母版并还原变量占位符。
@@ -19,6 +19,7 @@ require $serverRoot . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'au
 $app = new \think\App($serverRoot);
 $app->initialize();
 
+use app\common\cache\WeddingPadCodeSafeCache;
 use app\common\model\order\Order;
 use app\common\model\order\OrderItem;
 use app\common\model\wedding\OrderCeremonyProgram;
@@ -26,6 +27,7 @@ use app\common\model\wedding\OrderWeddingWorkspace;
 use app\common\service\WeddingArsenalService;
 use app\common\service\WeddingLiveExecutionService;
 use app\common\service\WeddingTimelineService;
+use app\common\service\WeddingWorkspaceAccessService;
 use app\common\service\WeddingWorkspaceService;
 use think\facade\Db;
 
@@ -61,12 +63,33 @@ $expectRuntime = static function (callable $handler, string $label) use (&$asser
     throw new RuntimeException('[FAIL] 期望抛出 RuntimeException：' . $label);
 };
 
+/** @var callable(callable, string, string): void */
+$expectRuntimeMessage = static function (callable $handler, string $needle, string $label) use (&$assertions): void {
+    $assertions++;
+    try {
+        $handler();
+    } catch (RuntimeException $error) {
+        if (strpos($error->getMessage(), $needle) === false) {
+            throw new RuntimeException(sprintf(
+                "[FAIL] %s\n  期望报错包含: %s\n  实际报错:     %s",
+                $label,
+                $needle,
+                $error->getMessage()
+            ));
+        }
+        return;
+    }
+    throw new RuntimeException('[FAIL] 期望抛出 RuntimeException：' . $label);
+};
+
 $staffOperator = 992801;
 $marker = 'LIVE_TEST';
 $orderId = 0;
 $workspaceId = 0;
 $shareToken = '';
 $dayPlanTplId = 0;
+$ipA = '198.51.100.11';
+$ipB = '198.51.100.22';
 
 try {
     $now = time();
@@ -223,13 +246,16 @@ try {
         ],
     ], $staffOperator, false);
 
-    // ---- 2. 6 位场控口令 ----
+    // ---- 2. 8 位场控口令 ----
     $pad = WeddingLiveExecutionService::generatePadCode($orderId, $staffOperator, false, 0);
     $padCode = (string)$pad['pad_console_code'];
-    $assertSame(1, preg_match('/^\d{6}$/', $padCode), '场控口令为 6 位数字');
+    $assertSame(1, preg_match('/^[A-Za-z0-9]{8}$/', $padCode), '场控口令为 8 位数字 + 大小写字母');
+    $assertSame(1, preg_match('/[0-9]/', $padCode), '场控口令至少包含 1 位数字');
+    $assertSame(1, preg_match('/[A-Z]/', $padCode), '场控口令至少包含 1 位大写字母');
+    $assertSame(1, preg_match('/[a-z]/', $padCode), '场控口令至少包含 1 位小写字母');
     $assertTrue((int)$pad['pad_console_expire_at'] > time() + 3000, '口令有效期下限夹紧为 1 小时');
     $assertTrue((int)$pad['pad_console_expire_at'] <= time() + 3600, '口令有效期不超过 1 小时');
-    $assertSame('/wedding-soundpad?code=' . $padCode, (string)$pad['web_path'], '场控 Web 音控台路径');
+    $assertSame('/pc/wedding-soundpad?code=' . $padCode, (string)$pad['web_path'], '场控 Web 音控台路径');
 
     $padSnapshot = WeddingLiveExecutionService::getCockpitSnapshotByPadCode($padCode);
     $assertSame('director', (string)$padSnapshot['role_context']['default_role'], '场控码默认督导视角');
@@ -258,6 +284,52 @@ try {
     // 重新生成口令供后续场控包装方法使用
     $pad = WeddingLiveExecutionService::generatePadCode($orderId, $staffOperator, false, 24);
     $padCode = (string)$pad['pad_console_code'];
+
+    // ---- 2.1 8 位场控口令防爆破 ----
+    $wrongCodes = [];
+    for ($i = 1; $i <= 4; $i++) {
+        // 保留前 7 位，末位替换为不同的数字，构造合法格式但错误的口令
+        $tail = (string)(((int)substr($padCode, -1) + $i) % 10);
+        $wrongCodes[] = substr($padCode, 0, 7) . $tail;
+    }
+    $badInputs = ['ABCDEFGH', $wrongCodes[0], $wrongCodes[1], $wrongCodes[2]];
+    foreach ($badInputs as $index => $badInput) {
+        $attempt = $index + 1;
+        $remaining = 4 - $index;
+        $expectRuntimeMessage(static function () use ($badInput, $ipA): void {
+            WeddingWorkspaceAccessService::resolveWorkspaceByPadCode($badInput, $ipA);
+        }, "还可尝试 {$remaining} 次", "IP A 第 {$attempt} 次输错提示剩余 {$remaining} 次");
+    }
+
+    $expectRuntimeMessage(static function () use ($wrongCodes, $ipA): void {
+        WeddingWorkspaceAccessService::resolveWorkspaceByPadCode($wrongCodes[3], $ipA);
+    }, '已临时锁定', 'IP A 第 5 次输错触发临时锁定');
+    $assertSame(false, (new WeddingPadCodeSafeCache($ipA))->isSafe(), 'IP A 锁定状态生效');
+    $assertTrue((new WeddingPadCodeSafeCache($ipA))->getRemainingLockSeconds() > 0, 'IP A 锁定倒计时大于 0');
+
+    // 锁定状态下完全正确的 8 位场控口令同样被拒绝，防爆破无绕过
+    $expectRuntimeMessage(static function () use ($padCode, $ipA): void {
+        WeddingWorkspaceAccessService::resolveWorkspaceByPadCode($padCode, $ipA);
+    }, '已临时锁定', '锁定状态下正确场控码仍被拒绝');
+
+    // 另一 IP 不受影响，校验成功后错误计数清零
+    $expectRuntimeMessage(static function () use ($wrongCodes, $ipB): void {
+        WeddingWorkspaceAccessService::resolveWorkspaceByPadCode($wrongCodes[0], $ipB);
+    }, '还可尝试 4 次', 'IP B 首次输错提示剩余 4 次');
+    $workspaceByIpB = WeddingWorkspaceAccessService::resolveWorkspaceByPadCode($padCode, $ipB);
+    $assertSame($workspaceId, (int)$workspaceByIpB->id, 'IP B 正确场控码通过并命中主舱');
+    $assertSame(5, (new WeddingPadCodeSafeCache($ipB))->getRemainingAttempts(), '校验成功后错误计数清零');
+    $expectRuntimeMessage(static function () use ($wrongCodes, $ipB): void {
+        WeddingWorkspaceAccessService::resolveWorkspaceByPadCode($wrongCodes[1], $ipB);
+    }, '还可尝试 4 次', '清零后再次输错重新从 4 次开始');
+
+    // ---- 2.2 大小写严格区分（MySQL utf8mb4_general_ci 大小写不敏感，须由 PHP 常量时间比对兜底） ----
+    $caseFlipped = strtolower($padCode);
+    $assertTrue($caseFlipped !== $padCode, '大小写翻转后的口令与原口令不同');
+    $expectRuntimeMessage(static function () use ($caseFlipped, $ipB): void {
+        WeddingWorkspaceAccessService::resolveWorkspaceByPadCode($caseFlipped, $ipB);
+    }, '还可尝试 3 次', '仅大小写不一致的场控口令被拒绝并计入错误次数');
+    $assertSame(3, (new WeddingPadCodeSafeCache($ipB))->getRemainingAttempts(), '大小写不一致计入错误次数');
 
     // ---- 3. 现场环节游标推进 ----
     $firstAdvance = WeddingLiveExecutionService::advanceLiveScene($workspaceId, 1);
@@ -459,6 +531,11 @@ try {
         Db::name('staff_day_plan_tpl')->where('staff_id', $staffOperator)->delete();
         Db::name('staff_ceremony_flow_tpl')->where('staff_id', $staffOperator)->delete();
     }
+    // 清理防爆破缓存，避免污染本地缓存
+    foreach ([$ipA, $ipB] as $testIp) {
+        (new WeddingPadCodeSafeCache($testIp))->relieve();
+    }
+    (new WeddingPadCodeSafeCache())->relieve();
 }
 
 echo "OK: {$assertions} assertions passed\n";

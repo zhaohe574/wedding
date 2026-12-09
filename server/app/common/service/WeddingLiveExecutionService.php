@@ -18,7 +18,7 @@ use think\facade\Db;
 /**
  * 婚礼当日铁三角同源三视图作战台
  *
- * 纯确定性逻辑（零 AI）：6 位临时场控口令鉴权、现场环节游标推进、
+ * 纯确定性逻辑（零 AI）：8 位临时场控口令鉴权、现场环节游标推进、
  * 贵重道具点收 / 归还留痕、订单完成自动生成《婚礼声音纪念卡》草稿、
  * 高光仪式组合一键反存个人母版。
  *
@@ -34,7 +34,7 @@ class WeddingLiveExecutionService
     ];
 
     private const MEMORIAL_CARD_PAGE = '/packages/pkg-wedding/pages/memorial-card/memorial-card';
-    private const SOUNDPAD_WEB_PATH = '/wedding-soundpad';
+    private const SOUNDPAD_WEB_PATH = '/pc/wedding-soundpad';
 
     private const MEMORIAL_PHOTO_LIMIT = 9;
     private const PAD_CODE_TTL_MIN = 1;
@@ -61,7 +61,7 @@ class WeddingLiveExecutionService
     }
 
     /**
-     * @notes 6 位场控口令视角的作战台快照（免登录 Web 音控台）
+     * @notes 8 位场控口令视角的作战台快照（免登录 Web 音控台）
      */
     public static function getCockpitSnapshotByPadCode(string $padCode): array
     {
@@ -253,11 +253,11 @@ class WeddingLiveExecutionService
     }
 
     // ------------------------------------------------------------------
-    // 6 位场控口令
+    // 8 位场控口令
     // ------------------------------------------------------------------
 
     /**
-     * @notes 生成有效期为 1~72 小时的唯一 6 位场控口令
+     * @notes 生成有效期为 1~72 小时的唯一 8 位场控口令
      */
     public static function generatePadCode(
         int $orderId,
@@ -787,7 +787,7 @@ class WeddingLiveExecutionService
     }
 
     /**
-     * @notes 生成全场唯一的 6 位场控口令
+     * @notes 生成全场唯一的 8 位场控口令
      */
     private static function generateUniquePadCode(int $workspaceId): string
     {

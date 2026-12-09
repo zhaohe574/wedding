@@ -523,7 +523,7 @@
             <div class="pad-panel">
                 <div class="pad-panel__code">{{ padCode || '尚未生成' }}</div>
                 <div class="pad-panel__meta">
-                    <span v-if="padCode">有效期至 {{ padExpireText }}</span>
+                    <span v-if="padCode">有效期至 {{ padExpireText }} · 区分大小写</span>
                     <span v-else>生成后可在酒店电脑浏览器免登录打开音控台</span>
                 </div>
                 <div class="pad-panel__row">
@@ -541,9 +541,15 @@
                         {{ padCode ? '刷新口令' : '生成口令' }}
                     </el-button>
                 </div>
+                <div v-if="padCode" class="pad-panel__link">
+                    <code class="pad-panel__path">{{ padWebUrl }}</code>
+                </div>
                 <div class="pad-panel__row">
                     <el-button size="small" :disabled="!padCode" @click="copyText(padCode, '口令已复制')">
-                        复制 6 位码
+                        复制 8 位口令
+                    </el-button>
+                    <el-button size="small" :disabled="!padCode" @click="copyText(padWebUrl, '独立音控台链接已复制')">
+                        复制独立音控台链接
                     </el-button>
                     <el-button size="small" :disabled="!padCode" @click="openSoundpad">
                         新窗口打开 Web 音控台
@@ -750,6 +756,8 @@ const padGenerating = ref(false)
 const padCode = ref('')
 const padExpireAt = ref(0)
 const padTtl = ref(24)
+const padWebPath = ref('')
+const padWebUrl = computed(() => (padWebPath.value ? `${window.location.origin}${padWebPath.value}` : ''))
 
 const templateDialogVisible = ref(false)
 const templateSaving = ref(false)
@@ -1383,6 +1391,7 @@ const openPadDialog = () => {
     const workspace = detail.value?.workspace
     padCode.value = workspace?.pad_console_code || ''
     padExpireAt.value = workspace?.pad_console_expire_at || 0
+    padWebPath.value = padCode.value ? `/pc/wedding-soundpad?code=${padCode.value}` : ''
     padTtl.value = 24
     padDialogVisible.value = true
 }
@@ -1397,6 +1406,7 @@ const handleGeneratePadCode = async () => {
         })
         padCode.value = result.pad_console_code
         padExpireAt.value = result.pad_console_expire_at
+        padWebPath.value = result.web_path || `/pc/wedding-soundpad?code=${result.pad_console_code}`
         if (detail.value) {
             detail.value.workspace.pad_console_code = result.pad_console_code
             detail.value.workspace.pad_console_expire_at = result.pad_console_expire_at
@@ -1411,8 +1421,8 @@ const handleGeneratePadCode = async () => {
 
 const openSoundpad = () => {
     if (!padCode.value) return
-    const base = String(import.meta.env.BASE_URL || '/').replace(/\/$/, '')
-    window.open(`${base}/wedding-soundpad?code=${padCode.value}`, '_blank')
+    const path = padWebPath.value || `/pc/wedding-soundpad?code=${padCode.value}`
+    window.open(`${window.location.origin}${path}`, '_blank')
 }
 
 const openTemplateDialog = () => {
@@ -1899,10 +1909,12 @@ onMounted(async () => {
 }
 
 .pad-panel__code {
-    font-size: 40px;
+    font-family: 'SFMono-Regular', 'JetBrains Mono', Consolas, 'Courier New', monospace;
+    font-size: 34px;
     font-weight: 700;
-    letter-spacing: 0.32em;
+    letter-spacing: 0.14em;
     text-align: center;
+    white-space: nowrap;
     color: #b8914f;
 }
 
@@ -1914,9 +1926,26 @@ onMounted(async () => {
 
 .pad-panel__row {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     align-items: center;
     justify-content: center;
+}
+
+.pad-panel__link {
+    display: flex;
+    justify-content: center;
+}
+
+.pad-panel__path {
+    width: 100%;
+    padding: 8px 10px;
+    overflow-wrap: anywhere;
+    font-size: 11px;
+    color: var(--el-text-color-secondary);
+    text-align: center;
+    background: var(--el-fill-color-light);
+    border-radius: 6px;
 }
 
 .memorial-panel {

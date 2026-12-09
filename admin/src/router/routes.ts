@@ -57,15 +57,6 @@ export const constantRoutes: Array<RouteRecordRaw> = [
             title: 'PC端装修详情',
             perms: 'decorate.page/save'
         }
-    },
-    {
-        path: '/wedding-soundpad',
-        name: 'WeddingSoundpad',
-        component: () => import('@/views/wedding_soundpad/index.vue'),
-        meta: {
-            title: '现场督导 Web 音控台',
-            hideTab: true
-        }
     }
     // {
     //     path: '/dev_tools',

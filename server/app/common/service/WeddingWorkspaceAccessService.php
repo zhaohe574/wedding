@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace app\common\service;
 
+use app\common\cache\WeddingPadCodeSafeCache;
 use app\common\model\order\OrderItem;
 use app\common\model\staff\Staff;
 use app\common\model\wedding\OrderWeddingWorkspace;
@@ -176,20 +177,40 @@ class WeddingWorkspaceAccessService
     }
 
     /**
-     * @notes 按 6 位场控码定位主舱（校验有效期内）
+     * @notes 按 8 位数字 + 大小写字母场控口令定位主舱（校验有效期内，严格区分大小写），同一 IP 连续输错自动锁定
      */
-    public static function resolveWorkspaceByPadCode(string $padCode): OrderWeddingWorkspace
+    public static function resolveWorkspaceByPadCode(string $padCode, ?string $clientIp = null): OrderWeddingWorkspace
     {
+        $guard = new WeddingPadCodeSafeCache($clientIp);
+        // 已锁定直接拦截：零 DB 查询，避免计时侧信道
+        $guard->assertSafe();
+
         $code = trim($padCode);
-        if (preg_match('/^\d{6}$/', $code) !== 1) {
-            throw new \RuntimeException('场控口令无效或已过期');
+        $workspace = null;
+        if (preg_match('/^[A-Za-z0-9]{8}$/', $code) === 1) {
+            $workspace = OrderWeddingWorkspace::where('pad_console_code', $code)
+                ->where('pad_console_expire_at', '>', time())
+                ->find();
+            // MySQL pad_console_code 为 utf8mb4_general_ci（大小写不敏感），
+            // 必须在 PHP 中做严格区分大小写的常量时间比对，大小写不一致视为错误口令
+            if ($workspace !== null && !hash_equals((string)$workspace->pad_console_code, $code)) {
+                $workspace = null;
+            }
         }
-        $workspace = OrderWeddingWorkspace::where('pad_console_code', $code)
-            ->where('pad_console_expire_at', '>', time())
-            ->find();
+
         if (!$workspace) {
-            throw new \RuntimeException('场控口令无效或已过期');
+            $state = $guard->recordFailure();
+            if ($state['locked']) {
+                throw new \RuntimeException(
+                    "场控口令连续输错 5 次，已临时锁定，请 {$state['lock_minutes']} 分钟后再试"
+                );
+            }
+            throw new \RuntimeException(
+                "场控口令无效或已过期（还可尝试 {$state['remaining_attempts']} 次）"
+            );
         }
+
+        $guard->relieve();
         return $workspace;
     }
 

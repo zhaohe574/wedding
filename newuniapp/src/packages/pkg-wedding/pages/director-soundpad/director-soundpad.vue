@@ -10,19 +10,19 @@
         <!-- 导航走 transparent：page-shell 的 nav-background 只认 surface / page，
              深色 #0b0b0f 实际由本页 stage 底色承载，标题色保持暖白 -->
         <view class="stage" :style="{ paddingTop: navPx + 'px' }">
-            <!-- 未带参数：居中的 6 位场控码解锁面板 -->
+            <!-- 未带参数：居中的 8 位场控口令解锁面板 -->
             <view v-if="mode === 'locked'" class="gate">
                 <view class="gate__panel">
                     <text class="gate__eyebrow">DIRECTOR SOUNDPAD</text>
-                    <text class="gate__title">输入 6 位场控口令</text>
+                    <text class="gate__title">输入 8 位场控口令</text>
                     <input
                         v-model="padInput"
                         class="gate__input"
-                        type="number"
-                        maxlength="6"
+                        type="text"
+                        maxlength="8"
                         confirm-type="done"
-                        placeholder="000000"
-                        placeholder-style="font-size: 48rpx; letter-spacing: 0.4em; color: rgba(214, 178, 110, 0.26)"
+                        placeholder="请输入 8 位字母数字口令（区分大小写）"
+                        placeholder-style="font-size: 26rpx; letter-spacing: 0.02em; color: rgba(214, 178, 110, 0.26)"
                         @confirm="unlock"
                     />
                     <view
@@ -468,7 +468,7 @@
  *
  * 入口两条链路：
  *  - order_id：服务人员从工作台 / 作战舱直达，走登录态 cockpit；
- *  - pad_code：6 位场控口令免登录进入，走 padSnapshot。
+ *  - pad_code：8 位场控口令免登录进入，走 padSnapshot。
  *
  * 音控复用 useWeddingAudioEngine 全局单例；离线缓存命中时把本地
  * savedFilePath 交给引擎，断网也能零缓冲起播。游标上报全部静默，
@@ -622,7 +622,7 @@ function propTime(prop: WeddingMaterialPropDto): string {
 
 async function load() {
     if (mode.value === 'staff' && orderId.value <= 0) return
-    if (mode.value === 'pad' && padCode.value.length !== 6) return
+    if (mode.value === 'pad' && !/^[A-Za-z0-9]{8}$/.test(padCode.value)) return
 
     loading.value = true
     loadError.value = ''
@@ -644,10 +644,10 @@ async function load() {
 
 async function unlock() {
     if (unlocking.value) return
-    const code = padInput.value.replace(/\D/g, '').slice(0, 6)
+    const code = padInput.value.trim().slice(0, 8)
     padInput.value = code
-    if (code.length !== 6) {
-        toast.info('请输入完整的 6 位场控码')
+    if (!/^[A-Za-z0-9]{8}$/.test(code)) {
+        toast.info('请输入完整的 8 位场控口令（区分大小写）')
         return
     }
 
@@ -829,8 +829,8 @@ function resetProp(prop: WeddingMaterialPropDto) {
 onLoad((options: any) => {
     const targetOrderId = Number(options?.order_id || 0)
     const targetPadCode = String(options?.pad_code || '')
-        .replace(/\D/g, '')
-        .slice(0, 6)
+        .trim()
+        .slice(0, 8)
 
     if (targetOrderId > 0) {
         orderId.value = targetOrderId
@@ -838,7 +838,7 @@ onLoad((options: any) => {
         void load()
         return
     }
-    if (targetPadCode.length === 6) {
+    if (/^[A-Za-z0-9]{8}$/.test(targetPadCode)) {
         padCode.value = targetPadCode
         mode.value = 'pad'
         void load()
@@ -928,8 +928,8 @@ onUnload(() => {
         border: 1rpx solid var(--wd-gold-line);
         background: rgba(11, 11, 15, 0.72);
         font-family: var(--font-serif);
-        font-size: 60rpx;
-        letter-spacing: 0.4em;
+        font-size: 44rpx;
+        letter-spacing: 0.12em;
         text-align: center;
         color: var(--wd-gold);
     }

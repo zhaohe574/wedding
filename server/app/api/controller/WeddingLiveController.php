@@ -15,7 +15,7 @@ use app\common\service\WeddingTimelineService;
  * 婚礼当日铁三角同源三视图作战台
  *
  * 服务人员登录态接口凭本人参与订单访问；
- * 场控口令与声音纪念卡接口免登录（6 位临时口令 / 分享令牌）。
+ * 场控口令与声音纪念卡接口免登录（8 位临时口令 / 分享令牌）。
  *
  * Class WeddingLiveController
  * @package app\api\controller
@@ -107,7 +107,7 @@ class WeddingLiveController extends BaseApiController
     }
 
     /**
-     * @notes 生成 6 位场控口令
+     * @notes 生成 8 位场控口令
      */
     public function generatePadCode()
     {
@@ -164,7 +164,7 @@ class WeddingLiveController extends BaseApiController
     }
 
     // ------------------------------------------------------------------
-    // 6 位场控口令（免登录）
+    // 8 位场控口令（免登录）
     // ------------------------------------------------------------------
 
     /**

@@ -235,7 +235,7 @@ class WeddingWorkspaceController extends BaseAdminController
     }
 
     /**
-     * @notes 生成 6 位场控口令（POST）
+     * @notes 生成 8 位场控口令（POST）
      */
     public function generatePadCode()
     {

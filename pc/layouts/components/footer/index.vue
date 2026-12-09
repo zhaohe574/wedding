@@ -13,6 +13,10 @@
             <NuxtLink :to="`/policy/${PolicyAgreementEnum.PRIVACY}`">
                 隐私政策
             </NuxtLink>
+            <span class="layout-footer__sep" aria-hidden="true">·</span>
+            <NuxtLink to="/wedding-soundpad">
+                现场音控台
+            </NuxtLink>
         </nav>
         <div
             v-if="appStore.getCopyrightConfig.length"
