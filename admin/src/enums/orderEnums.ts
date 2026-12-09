@@ -31,6 +31,20 @@ export {
 export type TagType = 'info' | 'warning' | 'primary' | 'success' | 'danger'
 
 /**
+ * 商单类型（与后端 order_type 对齐）
+ */
+export const ORDER_TYPE_COMMERCIAL = 4
+
+/**
+ * 订单业务范围筛选选项
+ */
+export const ORDER_BIZ_SCOPE_OPTIONS = [
+    { label: '正常订单', value: 'normal' },
+    { label: '商单', value: 'commercial' },
+    { label: '全部订单', value: 'all' }
+] as const
+
+/**
  * 订单状态标签颜色映射
  */
 export const ORDER_STATUS_TAG_MAP: Record<number, TagType> = {

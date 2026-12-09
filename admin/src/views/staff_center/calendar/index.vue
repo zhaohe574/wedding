@@ -129,7 +129,7 @@
                                 class="text-xs px-1 py-0.5 rounded truncate"
                                 :class="getStatusClass(schedule.status)"
                             >
-                                {{ getStatusText(schedule.status) }}
+                                {{ getScheduleCellLabel(schedule) }}
                             </div>
                             <div v-if="day.schedules.length > 2" class="text-xs text-gray-400">
                                 +{{ day.schedules.length - 2 }} 更多
@@ -145,7 +145,7 @@
             </div>
         </el-card>
 
-        <el-dialog v-model="dayDialogVisible" :title="`${selectedDay?.date || ''} 档期设置`" width="600px">
+        <el-dialog v-model="dayDialogVisible" :title="`${selectedDay?.date || ''} 档期设置`" width="680px">
             <div v-if="selectedDay">
                 <div v-if="selectedDay.calendar" class="mb-4 p-3 bg-gray-50 rounded">
                     <div class="flex gap-4">
@@ -186,14 +186,50 @@
                         <el-table-column prop="status" label="状态">
                             <template #default="{ row }">
                                 <el-tag :type="getStatusType(row.status)" size="small">
-                                    {{ getStatusText(row.status) }}
+                                    {{ getScheduleCellLabel(row) }}
                                 </el-tag>
                             </template>
                         </el-table-column>
-                        <el-table-column label="操作" width="120">
+                        <el-table-column label="归属与明细" min-width="240">
+                            <template #default="{ row }">
+                                <template v-if="row.order_info">
+                                    <div class="text-xs">
+                                        <span>{{ row.order_info.order_sn }}</span>
+                                        <span class="ml-1 text-gray-500">{{ row.order_info.order_status_desc }}</span>
+                                        <el-tag v-if="row.order_info.receipt_pending" type="warning" size="small" class="ml-1">
+                                            收款待审
+                                        </el-tag>
+                                    </div>
+                                    <div class="text-xs text-gray-500 mt-1">
+                                        {{ row.order_info.contact_name }} {{ row.order_info.contact_mobile }}
+                                        · 应付 ¥{{ row.order_info.pay_amount }}
+                                    </div>
+                                </template>
+                                <template v-else-if="row.manual_schedule_info">
+                                    <div class="text-xs">
+                                        <el-tag type="info" size="small">历史线下档期</el-tag>
+                                        <span class="ml-1">{{ row.manual_schedule_info.service_name }}</span>
+                                    </div>
+                                    <div class="text-xs text-gray-500 mt-1">
+                                        {{ row.manual_schedule_info.customer_name }}
+                                    </div>
+                                </template>
+                                <span v-else class="text-xs">{{ row.remark || '-' }}</span>
+                            </template>
+                        </el-table-column>
+                        <el-table-column label="操作" width="140">
                             <template #default="{ row }">
                                 <el-button
-                                    v-if="row.status === 3 || row.status === 4"
+                                    v-if="row.order_info?.order_sn"
+                                    type="primary"
+                                    size="small"
+                                    link
+                                    @click="goToOrderFromDialog"
+                                >
+                                    去订单管理
+                                </el-button>
+                                <el-button
+                                    v-if="(row.status === 3 || row.status === 4) && !row.order_info && !row.manual_schedule_info"
                                     type="primary"
                                     size="small"
                                     link
@@ -415,6 +451,16 @@ const getStatusText = (status: number) => {
     return map[status] || '未知'
 }
 
+const getScheduleCellLabel = (schedule: any): string => {
+    if (schedule.status === 4 && schedule.order_info) {
+        return schedule.order_info.receipt_pending ? '待审预占' : '待付预占'
+    }
+    if (schedule.status === 4 && schedule.manual_schedule_info) {
+        return '历史线下'
+    }
+    return getStatusText(schedule.status)
+}
+
 const getStatusType = (status: number): 'info' | 'success' | 'warning' | 'danger' | 'primary' => {
     const map: Record<number, 'info' | 'success' | 'warning' | 'danger' | 'primary'> = {
         0: 'info',
@@ -460,6 +506,11 @@ const goToBooking = () => {
 
 const goToWaitlist = () => {
     router.push(waitlistPath.value)
+}
+
+const goToOrderFromDialog = () => {
+    dayDialogVisible.value = false
+    router.push('/staff-center/fulfillment/order')
 }
 
 onMounted(() => {

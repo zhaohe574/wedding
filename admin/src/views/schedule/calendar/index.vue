@@ -143,9 +143,9 @@
                                 v-for="schedule in day.schedules.slice(0, 2)"
                                 :key="schedule.id"
                                 class="text-xs px-1 py-0.5 rounded truncate"
-                                :class="getStatusClass(schedule.status)"
+                                :class="getStatusClass(schedule.status, schedule)"
                             >
-                                {{ getStatusText(schedule.status) }}
+                                {{ getScheduleCellLabel(schedule) }}
                             </div>
                             <div v-if="day.schedules.length > 2" class="text-xs text-gray-400">
                                 +{{ day.schedules.length - 2 }} 更多
@@ -163,7 +163,7 @@
         </el-card>
 
         <!-- 日期详情弹窗 -->
-        <el-dialog v-model="dayDialogVisible" :title="selectedDay?.date + ' 档期详情'" width="600px">
+        <el-dialog v-model="dayDialogVisible" :title="selectedDay?.date + ' 档期详情'" width="740px">
             <div v-if="selectedDay">
                 <!-- 黄历信息 -->
                 <div v-if="selectedDay.calendar" class="mb-4 p-3 bg-gray-50 rounded">
@@ -209,18 +209,78 @@
                 <div v-if="selectedDay.schedules && selectedDay.schedules.length > 0" class="mt-4">
                     <div class="font-bold mb-2">当前档期:</div>
                     <el-table :data="selectedDay.schedules" size="small">
-                        <el-table-column prop="status" label="状态">
+                        <el-table-column label="状态" width="120">
                             <template #default="{ row }">
                                 <el-tag :type="getStatusType(row.status)" size="small">
-                                    {{ getStatusText(row.status) }}
+                                    {{ getScheduleCellLabel(row) }}
+                                </el-tag>
+                                <el-tag v-if="row.order_info?.receipt_pending" type="warning" size="small" class="ml-1">
+                                    收款待审
                                 </el-tag>
                             </template>
                         </el-table-column>
-                        <el-table-column label="操作" width="120">
+                        <el-table-column label="归属与明细" min-width="260">
                             <template #default="{ row }">
-                                <el-button 
-                                    v-if="row.status === 3 || row.status === 4" 
-                                    type="primary" 
+                                <template v-if="row.order_info">
+                                    <div class="text-xs">
+                                        <el-tag :type="isCommercialSchedule(row) ? 'warning' : 'info'" size="small">
+                                            {{ isCommercialSchedule(row) ? '商单' : (row.order_info.source_desc || '平台订单') }}
+                                        </el-tag>
+                                        <span class="ml-1">
+                                            {{ isCommercialSchedule(row) ? (row.order_info.service_title || row.order_info.order_sn) : row.order_info.order_sn }}
+                                        </span>
+                                        <span v-if="isCommercialSchedule(row)" class="ml-1 text-gray-500">
+                                            {{ row.order_info.order_sn }}
+                                        </span>
+                                        <span class="ml-1 text-gray-500">{{ row.order_info.order_status_desc }}</span>
+                                    </div>
+                                    <div class="text-xs text-gray-500 mt-1">
+                                        <template v-if="isCommercialSchedule(row)">
+                                            应付 ¥{{ row.order_info.pay_amount }}（已付 ¥{{ row.order_info.paid_amount }}）
+                                        </template>
+                                        <template v-else>
+                                            {{ row.order_info.contact_name }} {{ row.order_info.contact_mobile }}
+                                            · 应付 ¥{{ row.order_info.pay_amount }}（已付 ¥{{ row.order_info.paid_amount }}）
+                                        </template>
+                                    </div>
+                                </template>
+                                <template v-else-if="row.manual_schedule_info">
+                                    <div class="text-xs">
+                                        <el-tag type="info" size="small">历史线下档期</el-tag>
+                                        <span class="ml-1">{{ row.manual_schedule_info.service_name }}</span>
+                                        <span class="ml-1 text-gray-500">{{ row.manual_schedule_info.status_desc }}</span>
+                                    </div>
+                                    <div class="text-xs text-gray-500 mt-1">
+                                        {{ row.manual_schedule_info.customer_name }} {{ row.manual_schedule_info.customer_mobile }}
+                                        {{ row.manual_schedule_info.region_name }}
+                                    </div>
+                                </template>
+                                <span v-else class="text-xs">{{ row.remark || '-' }}</span>
+                            </template>
+                        </el-table-column>
+                        <el-table-column label="操作" width="160">
+                            <template #default="{ row }">
+                                <el-button
+                                    v-if="row.order_info?.order_sn"
+                                    type="primary"
+                                    size="small"
+                                    link
+                                    @click="handleViewOrder(row)"
+                                >
+                                    查看订单
+                                </el-button>
+                                <el-button
+                                    v-if="!Number(row.is_commercial) && (row.status === 3 || row.status === 4) && (row.order_info || row.manual_schedule_info)"
+                                    type="danger"
+                                    size="small"
+                                    link
+                                    @click="handleForceUnlock(row)"
+                                >
+                                    强制释放
+                                </el-button>
+                                <el-button
+                                    v-if="(row.status === 3 || row.status === 4) && !row.order_info && !row.manual_schedule_info"
+                                    type="primary"
                                     size="small"
                                     link
                                     @click="handleUnlock(row)"
@@ -342,6 +402,7 @@
 import { ArrowLeft, ArrowRight,Calendar, CircleCheck, Lock, Ticket } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, onMounted,ref } from 'vue'
+import { useRouter } from 'vue-router'
 
 import {
     calendarEventCongestionLevelOptions,
@@ -358,6 +419,8 @@ interface ScheduleRow {
     id: number
     status: number
     remark?: string
+    order_info?: any
+    manual_schedule_info?: any
 }
 
 interface CalendarMeta {
@@ -382,6 +445,7 @@ interface CalendarData {
     days?: Record<string, CalendarDay>
 }
 
+const router = useRouter()
 const weekDays = ['日', '一', '二', '三', '四', '五', '六']
 const today = formatLocalDate()
 
@@ -568,6 +632,38 @@ const handleUnlock = async (row: any) => {
     await ElMessageBox.confirm('确定要释放该档期的锁定吗?', '提示')
     await scheduleUnlock({ id: row.id })
     ElMessage.success('释放成功')
+    dayDialogVisible.value = false
+    fetchCalendar()
+}
+
+// 查看关联订单
+const handleViewOrder = (row: any) => {
+    dayDialogVisible.value = false
+    router.push({
+        path: '/order/lists',
+        query: {
+            order_sn: row.order_info.order_sn,
+            biz_scope: Number(row.is_commercial || row.order_info?.is_commercial) === 1 ? 'commercial' : 'normal'
+        }
+    })
+}
+
+// 强制释放（关联订单 / 历史线下档期）
+const handleForceUnlock = async (row: any) => {
+    if (row.order_info?.receipt_pending) {
+        ElMessage.warning('该订单存在待审核收款凭证，请先点击「查看订单」审核或驳回凭证后再释放')
+        return
+    }
+    const message = row.order_info
+        ? '将同步取消该未付款预占订单并释放档期，是否继续？'
+        : '将取消该历史线下档期并恢复可预约，是否继续？'
+    const { value } = await ElMessageBox.prompt(message, '强制释放档期', {
+        inputPlaceholder: '请填写强制释放原因（必填）',
+        inputValidator: (v: string) => (v && v.trim() ? true : '请填写释放原因')
+    })
+    await scheduleUnlock({ id: row.id, reason: value.trim() })
+    ElMessage.success('已强制释放')
+    dayDialogVisible.value = false
     fetchCalendar()
 }
 
@@ -616,6 +712,24 @@ const getStatusText = (status: number) => {
     return map[status] || '未知'
 }
 
+const isCommercialSchedule = (schedule: any): boolean =>
+    Number(schedule?.is_commercial) === 1 ||
+    Number(schedule?.time_slot) === 9 ||
+    Number(schedule?.order_info?.is_commercial) === 1
+
+const getScheduleCellLabel = (schedule: any): string => {
+    if (isCommercialSchedule(schedule)) {
+        return schedule.status === 2 ? '商单·已付' : '商单·待付'
+    }
+    if (schedule.status === 4 && schedule.order_info) {
+        return schedule.order_info.receipt_pending ? '待审预占' : '待付预占'
+    }
+    if (schedule.status === 4 && schedule.manual_schedule_info) {
+        return '历史线下'
+    }
+    return getStatusText(schedule.status)
+}
+
 type StatusTagType = 'success' | 'warning' | 'info' | 'primary' | 'danger'
 
 const getStatusType = (status: number): StatusTagType => {
@@ -629,7 +743,10 @@ const getStatusType = (status: number): StatusTagType => {
     return map[status] || 'info'
 }
 
-const getStatusClass = (status: number) => {
+const getStatusClass = (status: number, schedule?: any) => {
+    if (schedule && isCommercialSchedule(schedule)) {
+        return 'bg-indigo-100 text-indigo-700'
+    }
     const map: Record<number, string> = {
         0: 'bg-gray-200 text-gray-600',
         1: 'bg-green-100 text-green-600',

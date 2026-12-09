@@ -13,9 +13,8 @@
             <template #header>
                 <span class="font-bold">全局模板（只读）</span>
             </template>
-            <el-descriptions :column="3" border>
+            <el-descriptions :column="2" border>
                 <el-descriptions-item label="提前预约">至少提前 {{ globalTemplate.advance_days ?? '-' }} 天</el-descriptions-item>
-                <el-descriptions-item label="单日最大接单">{{ globalTemplate.max_orders_per_day ?? '-' }}</el-descriptions-item>
                 <el-descriptions-item label="休息日">
                     {{ formatRestDays(globalTemplate.rest_days_arr || []) || '无' }}
                 </el-descriptions-item>
@@ -35,7 +34,6 @@
                 <el-table-column label="提前预约" width="140">
                     <template #default="{ row }">至少提前 {{ row.advance_days ?? 0 }} 天</template>
                 </el-table-column>
-                <el-table-column prop="max_orders_per_day" label="单日最大接单" width="140" />
                 <el-table-column prop="rest_days_desc" label="休息日" min-width="180" />
                 <el-table-column label="状态" width="100">
                     <template #default="{ row }">
@@ -75,14 +73,10 @@
         </el-card>
 
         <el-dialog v-model="dialogVisible" :title="isEdit ? '编辑规则' : '新增规则'" width="620px">
-            <el-form ref="formRef" :model="formData" :rules="formRules" label-width="120px">
+            <el-form ref="formRef" :model="formData" label-width="120px">
                 <el-form-item label="提前预约天数">
                     <el-input-number v-model="formData.advance_days" :min="0" :max="365" style="width: 100%" />
                     <div class="text-gray-400 text-xs mt-1">配置为 3 时，只允许预约第 3 天及以后日期。</div>
-                </el-form-item>
-                <el-form-item label="单日最大接单" prop="max_orders_per_day">
-                    <el-input-number v-model="formData.max_orders_per_day" :min="1" :max="10" style="width: 100%" />
-                    <div class="text-gray-400 text-xs mt-1">已确认且已付款的订单按日互斥，实际单日只能成交 1 单；该配置不会放大已付款容量。</div>
                 </el-form-item>
                 <el-form-item label="休息日">
                     <el-checkbox-group v-model="formData.rest_days">
@@ -109,7 +103,7 @@
 
 <script setup lang="ts" name="staffCenterRule">
 import { Plus } from '@element-plus/icons-vue'
-import type { FormInstance, FormRules } from 'element-plus'
+import type { FormInstance } from 'element-plus'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { onMounted, reactive, ref } from 'vue'
 
@@ -132,14 +126,9 @@ const formRef = ref<FormInstance>()
 const formData = reactive({
     id: 0,
     advance_days: 3,
-    max_orders_per_day: 1,
     rest_days: [] as number[],
     is_enabled: 1
 })
-
-const formRules: FormRules = {
-    max_orders_per_day: [{ required: true, message: '请输入单日最大接单数', trigger: 'blur' }]
-}
 
 const formatRestDays = (days: number[]) => {
     const map: Record<number, string> = {
@@ -172,7 +161,6 @@ const resetFormData = () => {
     Object.assign(formData, {
         id: 0,
         advance_days: 3,
-        max_orders_per_day: 1,
         rest_days: [],
         is_enabled: 1
     })
@@ -193,7 +181,6 @@ const handleEdit = (row: any) => {
     Object.assign(formData, {
         id: row.id,
         advance_days: row.advance_days ?? 3,
-        max_orders_per_day: row.max_orders_per_day ?? 1,
         rest_days: row.rest_days_arr || [],
         is_enabled: row.is_enabled ?? 1
     })

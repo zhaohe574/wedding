@@ -86,9 +86,6 @@
                                 >
                                     推荐
                                 </el-tag>
-                                <el-tag v-if="Number(row.duration) > 0" size="small" effect="plain">
-                                    {{ row.duration }}小时
-                                </el-tag>
                             </div>
                         </div>
                     </div>

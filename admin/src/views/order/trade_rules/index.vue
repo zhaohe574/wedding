@@ -153,6 +153,21 @@
                     <div class="trade-rules__section-title">订单超时自动处理</div>
                 </div>
 
+                <el-form-item>
+                    <template #label>
+                        <span class="form-label">
+                            C 端下单免确认
+                            <el-tooltip
+                                content="开启后，人员明确且档期可约的 C 端订单将跳过待确认，直达待支付并开放客户立即付款锁档。"
+                                placement="top"
+                                :popper-style="labelTipStyle"
+                            >
+                                <el-icon class="label-tip-icon"><QuestionFilled /></el-icon>
+                            </el-tooltip>
+                        </span>
+                    </template>
+                    <el-switch v-model="formData.c_end_skip_confirm" :active-value="1" :inactive-value="0" />
+                </el-form-item>
                 <el-form-item label="待支付超时取消">
                     <el-switch v-model="formData.cancel_unpaid_orders" :active-value="1" :inactive-value="0" />
                 </el-form-item>
@@ -260,6 +275,7 @@ const createDefault = () => ({
     booking_director_uniform_price: 0,
     cancel_unpaid_orders: 1,
     cancel_unpaid_orders_times: 30,
+    c_end_skip_confirm: 0,
     staff_confirm_timeout_enabled: 0,
     staff_confirm_timeout_action: 'cancel',
     staff_confirm_timeout_minutes: 60
@@ -313,6 +329,7 @@ const getData = async () => {
         booking_director_uniform_price: Number(featureData?.booking_director_uniform_price ?? 0),
         cancel_unpaid_orders: Number(transactionData?.cancel_unpaid_orders ?? 1),
         cancel_unpaid_orders_times: Number(transactionData?.cancel_unpaid_orders_times ?? 30),
+        c_end_skip_confirm: Number(transactionData?.c_end_skip_confirm ?? 0),
         staff_confirm_timeout_enabled: Number(transactionData?.staff_confirm_timeout_enabled ?? 0),
         staff_confirm_timeout_action: String(transactionData?.staff_confirm_timeout_action ?? 'cancel'),
         staff_confirm_timeout_minutes: Number(transactionData?.staff_confirm_timeout_minutes ?? 60)
@@ -347,6 +364,7 @@ const handleSave = async () => {
             setTransactionSettingsConfig({
                 cancel_unpaid_orders: formData.cancel_unpaid_orders,
                 cancel_unpaid_orders_times: formData.cancel_unpaid_orders_times,
+                c_end_skip_confirm: formData.c_end_skip_confirm,
                 staff_confirm_timeout_enabled: formData.staff_confirm_timeout_enabled,
                 staff_confirm_timeout_action: formData.staff_confirm_timeout_action,
                 staff_confirm_timeout_minutes: formData.staff_confirm_timeout_minutes

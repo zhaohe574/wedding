@@ -396,6 +396,22 @@ export function myOrderAddonConfig(params: any) {
     return request.get({ url: '/ops.staff/getAddonConfig', params })
 }
 
+export function myOrderAddCommercial(params: any) {
+    return request.post({ url: '/ops.order/addCommercial', params })
+}
+
+export function myOrderUploadOfflineVoucher(params: any) {
+    return request.post({ url: '/ops.order/uploadOfflineVoucher', params })
+}
+
+export function myOrderBindUser(params: any) {
+    return request.post({ url: '/ops.order/bindUser', params })
+}
+
+export function myOrderCancel(params: any) {
+    return request.post({ url: '/ops.order/myOrderCancel', params })
+}
+
 // ==================== 我的售后 ====================
 
 export function myAfterSaleTicketLists(params?: any) {
@@ -462,4 +478,18 @@ export function myDynamicTypeOptions() {
 
 export function myDynamicStatusOptions() {
     return request.get({ url: '/growth.dynamic/myDynamicStatusOptions' })
+}
+
+// ==================== 我的结算 ====================
+
+export function mySettlementLists(params?: any) {
+    return request.get({ url: '/finance.settlement/myLists', params })
+}
+
+export function mySettlementDetail(params: { id: number }) {
+    return request.get({ url: '/finance.settlement/myDetail', params })
+}
+
+export function mySettlementSync(data: { id: number }) {
+    return request.post({ url: '/finance.settlement/mySync', data })
 }

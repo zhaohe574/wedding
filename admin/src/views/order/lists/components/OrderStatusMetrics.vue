@@ -1,24 +1,60 @@
 <template>
-    <div class="mt-4 grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
-        <el-card
-            v-for="item in metricCards"
-            :key="item.status"
-            class="!border-none cursor-pointer transition-transform hover:-translate-y-0.5"
-            :class="{ 'ring-2 ring-primary ring-offset-1': activeStatus === item.status }"
-            shadow="never"
-            @click="$emit('select-status', item.status)"
-        >
-            <div class="text-center">
-                <div class="text-gray-500 text-sm">{{ item.label }}</div>
-                <div class="text-2xl font-bold mt-2" :class="item.colorClass">
-                    {{ getCount(item.status) }}
+    <div class="mt-4">
+        <div v-if="bizSummary" class="mb-3 grid grid-cols-1 gap-3 md:grid-cols-3">
+            <div class="rounded-lg border border-gray-200 px-4 py-3">
+                <div class="text-xs text-gray-500">平台总计</div>
+                <div class="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                    <span class="text-xl font-bold text-gray-800">
+                        {{ formatCount(bizSummary.all?.orders) }}<span class="ml-1 text-xs font-normal text-gray-400">笔</span>
+                    </span>
+                    <span class="text-xs text-gray-500">实收 ¥{{ formatMoney(bizSummary.all?.paid_amount) }}</span>
+                    <span class="text-xs text-gray-500">总额 ¥{{ formatMoney(bizSummary.all?.total_amount) }}</span>
                 </div>
             </div>
-        </el-card>
+            <div class="rounded-lg border border-gray-200 px-4 py-3">
+                <div class="text-xs text-gray-500">正常订单</div>
+                <div class="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                    <span class="text-xl font-bold text-gray-800">
+                        {{ formatCount(bizSummary.normal?.orders) }}<span class="ml-1 text-xs font-normal text-gray-400">笔</span>
+                    </span>
+                    <span class="text-xs text-gray-500">实收 ¥{{ formatMoney(bizSummary.normal?.paid_amount) }}</span>
+                </div>
+            </div>
+            <div class="rounded-lg border border-gray-200 px-4 py-3">
+                <div class="text-xs text-gray-500">商单</div>
+                <div class="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                    <span class="text-xl font-bold text-gray-800">
+                        {{ formatCount(bizSummary.commercial?.orders) }}<span class="ml-1 text-xs font-normal text-gray-400">笔</span>
+                    </span>
+                    <span class="text-xs text-gray-500">实收 ¥{{ formatMoney(bizSummary.commercial?.paid_amount) }}</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
+            <el-card
+                v-for="item in metricCards"
+                :key="item.status"
+                class="!border-none cursor-pointer transition-transform hover:-translate-y-0.5"
+                :class="{ 'ring-2 ring-primary ring-offset-1': activeStatus === item.status }"
+                shadow="never"
+                @click="$emit('select-status', item.status)"
+            >
+                <div class="text-center">
+                    <div class="text-gray-500 text-sm">{{ item.label }}</div>
+                    <div class="text-2xl font-bold mt-2" :class="item.colorClass">
+                        {{ getCount(item.status) }}
+                    </div>
+                </div>
+            </el-card>
+        </div>
     </div>
 </template>
 
 <script lang="ts" setup>
+import { formatMoney } from '@shared/utils/format'
+import { computed } from 'vue'
+
 import { OrderStatus } from '@/enums/orderEnums'
 
 const props = defineProps<{
@@ -29,6 +65,10 @@ const props = defineProps<{
 defineEmits<{
     (e: 'select-status', status: number): void
 }>()
+
+const bizSummary = computed(() => props.statistics?.biz_summary || null)
+
+const formatCount = (val: any) => Number(val || 0)
 
 const metricCards = [
     { status: OrderStatus.PENDING_CONFIRM, label: '待确认', colorClass: 'text-yellow-500' },

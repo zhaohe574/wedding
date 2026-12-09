@@ -11,6 +11,8 @@ import { defineConfig } from 'vite'
 import { createStyleImportPlugin, ElementPlusResolve } from 'vite-plugin-style-import'
 import { createSvgIconsPlugin } from 'vite-plugin-svg-icons'
 import vueSetupExtend from 'vite-plugin-vue-setup-extend'
+
+import { staffManualAssetsPlugin } from './scripts/vite-plugin-staff-manuals'
 // import legacyPlugin from '@vitejs/plugin-legacy'
 // https://vitejs.dev/config/
 
@@ -42,11 +44,15 @@ export default defineConfig({
     server: {
         host: '0.0.0.0',
         hmr: true,
-        open: true
+        open: true,
+        fs: {
+            allow: [fileURLToPath(new URL('..', import.meta.url))]
+        }
     },
     plugins: [
         vue(),
         vueJsx(),
+        staffManualAssetsPlugin(),
         AutoImport({
             imports: ['vue', 'vue-router'],
             resolvers: [ElementPlusResolver()],
@@ -72,7 +78,9 @@ export default defineConfig({
         alias: {
             '@': fileURLToPath(new URL('./src', import.meta.url)),
             // 跨端契约唯一事实源（仓库根 shared/）
-            '@shared': fileURLToPath(new URL('../shared', import.meta.url))
+            '@shared': fileURLToPath(new URL('../shared', import.meta.url)),
+            // 服务人员前后台双册唯一事实源（仓库根 docs/manuals/staff/）
+            '@manuals': fileURLToPath(new URL('../docs/manuals/staff', import.meta.url))
         }
     },
     css: {

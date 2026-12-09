@@ -29,7 +29,6 @@
                         至少提前 {{ row.advance_days ?? 0 }} 天
                     </template>
                 </el-table-column>
-                <el-table-column prop="max_orders_per_day" label="单日最大接单" width="120" />
                 <el-table-column prop="rest_days_desc" label="休息日" min-width="150" />
                 <el-table-column label="状态" width="80">
                     <template #default="{ row }">
@@ -60,7 +59,7 @@
 
         <!-- 添加/编辑弹窗 -->
         <el-dialog v-model="dialogVisible" :title="isEdit ? '编辑接单规则' : '新增接单规则'" width="600px">
-            <el-form :model="formData" :rules="formRules" ref="formRef" label-width="120px">
+            <el-form :model="formData" ref="formRef" label-width="120px">
                 <el-form-item label="适用对象" prop="staff_id">
                     <el-select v-model="formData.staff_id" :disabled="isEdit" style="width: 100%">
                         <el-option label="全局默认" :value="0" />
@@ -75,10 +74,6 @@
                 <el-form-item label="提前预约天数">
                     <el-input-number v-model="formData.advance_days" :min="0" :max="365" style="width: 100%" />
                     <div class="text-gray-400 text-xs mt-1">配置为 3 时，只允许预约第 3 天及以后日期。</div>
-                </el-form-item>
-                <el-form-item label="单日最大接单" prop="max_orders_per_day">
-                    <el-input-number v-model="formData.max_orders_per_day" :min="1" :max="10" style="width: 100%" />
-                    <div class="text-gray-400 text-xs mt-1">已确认且已付款的订单按日互斥，实际单日只能成交 1 单；该配置不会放大已付款容量。</div>
                 </el-form-item>
                 <el-form-item label="休息日">
                     <el-checkbox-group v-model="formData.rest_days">
@@ -105,7 +100,7 @@
 
 <script setup lang="ts">
 import { Plus } from '@element-plus/icons-vue'
-import type { FormInstance, FormRules } from 'element-plus'
+import type { FormInstance } from 'element-plus'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { onMounted,ref } from 'vue'
 
@@ -130,14 +125,9 @@ const formData = ref({
     id: 0,
     staff_id: 0,
     advance_days: 3,
-    max_orders_per_day: 1,
     rest_days: [] as number[],
     is_enabled: 1
 })
-
-const formRules: FormRules = {
-    max_orders_per_day: [{ required: true, message: '请输入单日最大接单数', trigger: 'blur' }]
-}
 
 // 获取规则列表
 const fetchRuleList = async () => {
@@ -163,7 +153,6 @@ const handleAdd = () => {
         id: 0,
         staff_id: 0,
         advance_days: 3,
-        max_orders_per_day: 1,
         rest_days: [],
         is_enabled: 1
     }
@@ -177,7 +166,6 @@ const handleEdit = (row: any) => {
         id: row.id,
         staff_id: row.staff_id,
         advance_days: row.advance_days ?? 3,
-        max_orders_per_day: row.max_orders_per_day,
         rest_days: row.rest_days_arr || [],
         is_enabled: row.is_enabled
     }

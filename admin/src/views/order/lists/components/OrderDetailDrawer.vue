@@ -15,7 +15,23 @@
                         {{ order.order_status_desc }}
                     </el-tag>
                     <el-tag
-                        v-if="Number(order.payment_channel || 1) === 2"
+                        v-if="Number(order.is_commercial) === 1"
+                        type="warning"
+                        size="large"
+                        class="ml-2"
+                    >
+                        商单
+                    </el-tag>
+                    <el-tag
+                        v-else-if="Number(order.is_temp_customer) === 1"
+                        type="info"
+                        size="large"
+                        class="ml-2"
+                    >
+                        临时客户
+                    </el-tag>
+                    <el-tag
+                        v-else-if="Number(order.payment_channel || 1) === 2"
                         type="success"
                         size="large"
                         class="ml-2"
@@ -24,6 +40,42 @@
                     </el-tag>
                 </div>
                 <div class="flex items-center gap-2">
+                    <el-button
+                        v-if="order.can_edit_unpaid"
+                        type="primary"
+                        plain
+                        size="small"
+                        @click="$emit('edit-unpaid', order)"
+                    >
+                        编辑报价/信息
+                    </el-button>
+                    <el-button
+                        v-if="order.can_upload_offline_voucher"
+                        type="warning"
+                        plain
+                        size="small"
+                        @click="$emit('upload-voucher', order)"
+                    >
+                        上传线下凭证
+                    </el-button>
+                    <el-button
+                        v-if="order.can_confirm_offline_pay"
+                        type="success"
+                        plain
+                        size="small"
+                        @click="$emit('confirm-offline-pay', order)"
+                    >
+                        确认线下收款
+                    </el-button>
+                    <el-button
+                        v-if="order.can_bind_user"
+                        type="primary"
+                        plain
+                        size="small"
+                        @click="$emit('bind-user', order)"
+                    >
+                        绑定线上用户
+                    </el-button>
                     <el-button
                         v-if="order.can_admin_refund"
                         type="danger"
@@ -40,6 +92,12 @@
             <el-descriptions :column="2" border class="mb-4">
                 <el-descriptions-item label="订单编号">{{ order.order_sn }}</el-descriptions-item>
                 <el-descriptions-item label="订单来源">{{ order.source_desc || '-' }}</el-descriptions-item>
+                <el-descriptions-item label="订单类型">{{ order.order_type_desc || '-' }}</el-descriptions-item>
+                <el-descriptions-item label="绑定用户">
+                    <span v-if="order.user">{{ order.user.nickname }} {{ order.user.mobile }}</span>
+                    <span v-else-if="Number(order.is_commercial) === 1" class="text-gray-400">商单（不绑定用户）</span>
+                    <span v-else class="text-gray-400">临时客户（未绑定）</span>
+                </el-descriptions-item>
                 <el-descriptions-item label="剩余确认时间">{{ getConfirmRemainText(order) }}</el-descriptions-item>
                 <el-descriptions-item label="超时处理">{{ order.confirm_timeout_action_desc || '-' }}</el-descriptions-item>
                 <el-descriptions-item label="联系人">{{ getDisplayContactName(order) }}</el-descriptions-item>
@@ -94,17 +152,11 @@
                 <el-descriptions-item label="管理备注" :span="2">{{ order.admin_remark || '-' }}</el-descriptions-item>
             </el-descriptions>
 
-            <!-- 服务人员收款申请 -->
+            <!-- 收款凭证与审核记录 -->
             <div v-if="order.receipt_requests?.length" class="mt-6">
                 <div class="flex items-center justify-between mb-2">
-                    <h4 class="font-bold text-gray-800">服务人员线下收款申请</h4>
+                    <h4 class="font-bold text-gray-800">收款凭证与审核记录</h4>
                 </div>
-                <el-alert
-                    title="核实到账后再审核。通过后才记账并锁档；驳回须填写原因。"
-                    type="info"
-                    :closable="false"
-                    class="mb-3"
-                />
                 <el-table :data="order.receipt_requests" border size="small">
                     <el-table-column prop="phase_desc" label="阶段" width="80" />
                     <el-table-column prop="amount" label="金额" width="100">
@@ -116,6 +168,9 @@
                                 {{ row.collection_owner === 1 ? '平台收款' : '人员代收' }}
                             </el-tag>
                         </template>
+                    </el-table-column>
+                    <el-table-column label="来源" width="110">
+                        <template #default="{ row }">{{ row.submit_role_desc || '-' }}</template>
                     </el-table-column>
                     <el-table-column prop="status_desc" label="状态" width="90" />
                     <el-table-column label="凭证" width="80">
@@ -130,7 +185,7 @@
                             <span v-else class="text-gray-400">-</span>
                         </template>
                     </el-table-column>
-                    <el-table-column prop="reason" label="审核原因／待处理原因" min-width="140" />
+                    <el-table-column prop="reason" label="处理备注" min-width="140" />
                     <el-table-column label="操作" width="140" fixed="right">
                         <template #default="{ row }">
                             <div v-if="row.status === 0" class="flex gap-2">
@@ -349,6 +404,10 @@ const emit = defineEmits<{
     (e: 'update:modelValue', val: boolean): void
     (e: 'refund', order: any): void
     (e: 'refresh', orderId: number): void
+    (e: 'bind-user', order: any): void
+    (e: 'upload-voucher', order: any): void
+    (e: 'edit-unpaid', order: any): void
+    (e: 'confirm-offline-pay', order: any): void
 }>()
 
 const drawerVisible = computed({
@@ -481,6 +540,20 @@ const addonRows = computed<ServiceDetailRow[]>(() => {
     const rows: ServiceDetailRow[] = []
     const items = orderItems.value
     items.forEach((item: any) => {
+        if (Number(item?.item_type || 1) === 2) {
+            const price = Number(item.price || 0)
+            const qty = Number(item.quantity || 1)
+            rows.push({
+                key: `legacy-addon-${item.id}`,
+                title: String(item.package_name || item.item_meta?.label || '附加项').trim() || '附加项',
+                typeText: '附加项',
+                typeTagType: 'warning',
+                description: item.package_description || '',
+                metaText: `数量 x${qty} · 单价 ¥${formatAmount(price)}`,
+                priceText: `¥${formatAmount(item.subtotal || price * qty)}`
+            })
+            return
+        }
         const addons = item.addons || []
         addons.forEach((addon: any, idx: number) => {
             const price = Number(addon.price || 0)
@@ -501,7 +574,9 @@ const addonRows = computed<ServiceDetailRow[]>(() => {
 
 const relatedRows = computed<ServiceDetailRow[]>(() => {
     const rows: ServiceDetailRow[] = []
-    const items = orderItems.value.filter((item: any) => item !== primaryItem.value)
+    const items = orderItems.value.filter(
+        (item: any) => item !== primaryItem.value && Number(item?.item_type || 0) !== 2
+    )
     items.forEach((item: any) => {
         const price = Number(item.price || 0)
         const qty = Number(item.quantity || 1)
@@ -532,6 +607,9 @@ const relatedRows = computed<ServiceDetailRow[]>(() => {
 })
 
 const serviceSummaryText = computed(() => {
+    if (Number(props.order?.is_commercial) === 1) {
+        return '商单服务'
+    }
     const addonCount = addonRows.value.length
     return `包含 1 个主服务、${addonCount} 个附加项、${relatedRows.value.length} 个协作服务`
 })

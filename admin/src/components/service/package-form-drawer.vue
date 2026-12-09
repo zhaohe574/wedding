@@ -38,19 +38,6 @@
                 </el-form-item>
 
                 <div class="service-form__grid service-form__grid--3">
-                    <el-form-item label="服务时长">
-                        <div class="service-form__suffix-field">
-                            <el-input-number
-                                v-model="form.duration"
-                                :min="0"
-                                :max="240"
-                                placeholder="0 表示不限"
-                                controls-position="right"
-                                class="w-full"
-                            />
-                            <span class="service-form__suffix">小时</span>
-                        </div>
-                    </el-form-item>
                     <el-form-item label="排序">
                         <el-input-number
                             v-model="form.sort"
@@ -217,7 +204,6 @@ interface PackageFormState {
     staff_id: number | undefined
     name: string
     image: string
-    duration: number
     sort: number
     is_show: number
     is_recommend: number
@@ -266,7 +252,6 @@ const createEmptyForm = (): PackageFormState => ({
     staff_id: undefined,
     name: '',
     image: '',
-    duration: 0,
     sort: 0,
     is_show: 1,
     is_recommend: 0,
@@ -332,7 +317,6 @@ const normalizeForm = (data: Record<string, any> | null | undefined): PackageFor
     staff_id: data?.staff_id ? Number(data.staff_id) : undefined,
     name: String(data?.name ?? ''),
     image: String(data?.image ?? ''),
-    duration: Number(data?.duration ?? 0),
     sort: Number(data?.sort ?? 0),
     is_show: Number(data?.is_show ?? 1),
     is_recommend: Number(data?.is_recommend ?? 0),
@@ -379,7 +363,6 @@ const handleSubmit = async () => {
         id: form.id,
         name: form.name.trim(),
         image: form.image,
-        duration: Number(form.duration ?? 0),
         sort: Number(form.sort ?? 0),
         is_show: Number(form.is_show ?? 1),
         is_recommend: Number(form.is_recommend ?? 0),
@@ -445,19 +428,6 @@ const handleSubmit = async () => {
 
 .service-form__grid--3 {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.service-form__suffix-field {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-}
-
-.service-form__suffix {
-    flex: none;
-    font-size: 13px;
-    color: var(--admin-color-muted);
 }
 
 .service-form__hint {

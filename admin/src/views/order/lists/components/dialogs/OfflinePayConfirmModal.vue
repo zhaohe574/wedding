@@ -16,7 +16,7 @@
                     <el-radio :value="2">服务人员代收</el-radio>
                 </el-radio-group>
             </el-form-item>
-            <el-form-item label="收款凭证" required>
+            <el-form-item :label="voucherLabel" :required="isVoucherRequired">
                 <material-picker v-model="formData.voucher" :limit="1" />
             </el-form-item>
         </el-form>
@@ -46,6 +46,7 @@ const props = defineProps<{
         pay_label: string
         collection_owner?: 1 | 2
         voucher: string
+        voucherRequired?: boolean
     }
 }>()
 
@@ -70,6 +71,9 @@ const formData = ref({
 })
 
 const submitting = ref(false)
+
+const isVoucherRequired = computed(() => props.payData?.voucherRequired !== false)
+const voucherLabel = computed(() => (isVoucherRequired.value ? '收款凭证' : '收款凭证（选填）'))
 
 watch(
     () => props.payData,
@@ -97,8 +101,12 @@ const handleSubmit = async () => {
         feedback.msgError('收款金额必须大于0')
         return
     }
-    if (!formData.value.voucher || !formData.value.collection_owner) {
-        feedback.msgError('请选择收款归属并上传收款凭证')
+    if (!formData.value.collection_owner) {
+        feedback.msgError('请选择收款归属')
+        return
+    }
+    if (isVoucherRequired.value && !formData.value.voucher) {
+        feedback.msgError('请上传收款凭证')
         return
     }
 
@@ -109,7 +117,7 @@ const handleSubmit = async () => {
             pay_type: formData.value.pay_type,
             pay_amount: payAmount,
             collection_owner: formData.value.collection_owner,
-            voucher: formData.value.voucher
+            voucher: formData.value.voucher || ''
         })
         feedback.msgSuccess('线下收款已确认')
         dialogVisible.value = false

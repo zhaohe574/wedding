@@ -50,10 +50,19 @@
                     <el-button type="primary" @click="resetPage">查询</el-button>
                     <el-button @click="resetParams">重置</el-button>
                     <el-button plain @click="filterPendingConfirmOrders">待我确认</el-button>
-                    <el-button type="success" @click="handleOpenOfflineDrawer">线下建单</el-button>
+                    <el-button type="success" @click="handleOpenOfflineDrawer('normal')">新建订单</el-button>
+                    <el-button type="warning" plain @click="handleOpenOfflineDrawer('commercial')">录入商单</el-button>
                 </el-form-item>
             </el-form>
         </search-panel>
+
+        <div class="staff-center-order__scope-bar">
+            <el-radio-group v-model="queryParams.biz_scope" size="small" @change="handleBizScopeChange">
+                <el-radio-button value="all">全部</el-radio-button>
+                <el-radio-button value="normal">婚庆单</el-radio-button>
+                <el-radio-button value="commercial">商单</el-radio-button>
+            </el-radio-group>
+        </div>
 
         <div class="staff-center-order__status-strip">
             <button
@@ -150,7 +159,7 @@
                     </template>
                 </el-table-column>
                 <el-table-column label="创建时间" prop="create_time" width="170" />
-                <el-table-column label="操作" width="300" fixed="right">
+                <el-table-column label="操作" width="380" fixed="right">
                     <template #default="{ row }">
                         <el-button type="primary" link @click="handleDetail(row)">详情</el-button>
                         <el-button type="primary" link @click="handleQuestionnaireTasks(row)">问卷任务</el-button>
@@ -194,6 +203,30 @@
                         >
                             改期
                         </el-button>
+                        <el-button
+                            v-if="Number(row.can_upload_offline_voucher || 0) === 1"
+                            type="warning"
+                            link
+                            @click="handleUploadVoucher(row)"
+                        >
+                            提交凭证
+                        </el-button>
+                        <el-button
+                            v-if="Number(row.can_bind_user || 0) === 1"
+                            type="primary"
+                            link
+                            @click="handleBindUser(row)"
+                        >
+                            绑定用户
+                        </el-button>
+                        <el-button
+                            v-if="Number(row.can_staff_cancel || 0) === 1"
+                            type="danger"
+                            link
+                            @click="handleCancelOrder(row)"
+                        >
+                            取消订单
+                        </el-button>
                     </template>
                 </el-table-column>
             </el-table>
@@ -205,6 +238,8 @@
         <offline-order-drawer
             v-model="offlineDrawerVisible"
             :add-offline="myOrderAddOffline"
+            :add-commercial="myOrderAddCommercial"
+            :initial-entry-type="offlineDrawerEntryType"
             :estimate-offline="myOrderEstimateOffline"
             :offline-main-packages="myOrderOfflineMainPackages"
             :offline-role-candidates="myOrderOfflineRoleCandidates"
@@ -213,8 +248,55 @@
             @created="refreshOrderData"
         />
 
+        <upload-offline-voucher-modal
+            v-model="voucherModalVisible"
+            :order-data="voucherOrder"
+            :submit-api="myOrderUploadOfflineVoucher"
+            :default-collection-owner="2"
+            @success="refreshOrderData"
+        />
+
+        <bind-order-user-modal
+            v-model="bindUserModalVisible"
+            :order-data="bindUserOrder"
+            :submit-api="myOrderBindUser"
+            @success="refreshOrderData"
+        />
+
         <el-dialog v-model="detailVisible" title="订单详情" width="820px">
             <div v-if="currentOrder" class="order-detail">
+                <div
+                    v-if="canCurrentUploadVoucher || currentOrder.can_bind_user || currentOrder.can_staff_cancel"
+                    class="flex justify-end gap-2 mb-3"
+                >
+                    <el-button
+                        v-if="canCurrentUploadVoucher"
+                        type="warning"
+                        plain
+                        size="small"
+                        @click="handleUploadVoucher(currentOrder)"
+                    >
+                        提交凭证
+                    </el-button>
+                    <el-button
+                        v-if="currentOrder.can_bind_user"
+                        type="primary"
+                        plain
+                        size="small"
+                        @click="handleBindUser(currentOrder)"
+                    >
+                        绑定用户
+                    </el-button>
+                    <el-button
+                        v-if="currentOrder.can_staff_cancel"
+                        type="danger"
+                        plain
+                        size="small"
+                        @click="handleCancelOrder(currentOrder)"
+                    >
+                        取消订单
+                    </el-button>
+                </div>
                 <el-descriptions :column="2" border>
                     <el-descriptions-item label="订单编号">{{ currentOrder.order_sn }}</el-descriptions-item>
                     <el-descriptions-item label="订单状态">
@@ -263,8 +345,44 @@
                     <el-descriptions-item label="管理备注" :span="2">{{ currentOrder.admin_remark || '-' }}</el-descriptions-item>
                 </el-descriptions>
 
-                <div class="mt-4 text-sm text-gray-400">
-                    当前订单按服务人员履约视角展示；退款、线下收款、凭证审核等整单支付操作统一由管理员处理。
+                <div v-if="currentOrder.receipt_requests?.length" class="mt-4">
+                    <h4 class="font-bold mb-2">收款凭证与审核记录</h4>
+                    <el-table :data="currentOrder.receipt_requests" border size="small">
+                        <el-table-column prop="phase_desc" label="阶段" width="80" />
+                        <el-table-column label="金额" width="100">
+                            <template #default="{ row }">¥{{ formatAmount(row.amount) }}</template>
+                        </el-table-column>
+                        <el-table-column label="收款归属" width="110">
+                            <template #default="{ row }">
+                                <el-tag size="small" :type="row.collection_owner === 1 ? 'primary' : 'warning'">
+                                    {{ row.collection_owner === 1 ? '平台收款' : '人员代收' }}
+                                </el-tag>
+                            </template>
+                        </el-table-column>
+                        <el-table-column label="来源" width="110">
+                            <template #default="{ row }">{{ row.submit_role_desc || '-' }}</template>
+                        </el-table-column>
+                        <el-table-column label="凭证" width="80">
+                            <template #default="{ row }">
+                                <el-image
+                                    v-if="row.pay_voucher"
+                                    :src="row.pay_voucher"
+                                    :preview-src-list="[row.pay_voucher]"
+                                    preview-teleported
+                                    style="width: 48px; height: 48px; border-radius: 4px"
+                                />
+                                <span v-else class="text-gray-400">-</span>
+                            </template>
+                        </el-table-column>
+                        <el-table-column label="状态" width="90">
+                            <template #default="{ row }">
+                                <el-tag size="small" :type="getReceiptStatusType(row.status)">
+                                    {{ row.status_desc }}
+                                </el-tag>
+                            </template>
+                        </el-table-column>
+                        <el-table-column prop="reason" label="处理备注" min-width="140" />
+                    </el-table>
                 </div>
 
                 <div class="confirm-letter-entry mt-4">
@@ -348,33 +466,6 @@
                         </div>
                     </div>
 
-                    <div v-if="currentLegacyRows.length" class="service-project-group">
-                        <div class="service-project-group__header">
-                            <span class="service-project-group__title">旧版兼容服务项</span>
-                            <span class="service-project-group__count">{{ currentLegacyRows.length }} 项</span>
-                        </div>
-                        <div class="service-project-grid">
-                            <div
-                                v-for="row in currentLegacyRows"
-                                :key="row.key"
-                                class="service-sub-card service-sub-card--related"
-                            >
-                                <div class="service-sub-card__header">
-                                    <div class="service-sub-card__title-row">
-                                        <span class="service-sub-card__title">{{ row.title }}</span>
-                                        <el-tag size="small" :type="row.typeTagType">{{ row.typeText }}</el-tag>
-                                        <el-tag v-if="row.statusText" size="small" :type="row.statusType || 'info'">
-                                            {{ row.statusText }}
-                                        </el-tag>
-                                    </div>
-                                    <span class="service-sub-card__price">{{ row.priceText }}</span>
-                                </div>
-                                <div v-if="row.metaText" class="service-sub-card__meta">{{ row.metaText }}</div>
-                                <div v-if="row.description" class="service-sub-card__desc">{{ row.description }}</div>
-                            </div>
-                        </div>
-                    </div>
-
                     <div v-if="currentRelatedRows.length" class="service-project-group">
                         <div class="service-project-group__header">
                             <span class="service-project-group__title">协作服务</span>
@@ -404,10 +495,6 @@
                                 <div v-if="row.description" class="service-sub-card__desc">{{ row.description }}</div>
                             </div>
                         </div>
-                    </div>
-
-                    <div class="text-xs text-gray-400 mt-2">
-                        注：订单金额已按当前工作人员视角重算；非本人订单项仅保留必要履约信息，整单支付动作统一由管理员处理。
                     </div>
                 </div>
 
@@ -502,13 +589,17 @@
 
 <script setup lang="ts" name="staffCenterOrder">
 import { formatMoney } from '@shared/utils/format'
+import { ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import { computed, onActivated, onDeactivated, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
 import {
+    myOrderAddCommercial,
     myOrderAddOffline,
     myOrderAddonConfig,
+    myOrderBindUser,
+    myOrderCancel,
     myOrderComplete,
     myOrderConfirm,
     myOrderDetail,
@@ -519,6 +610,7 @@ import {
     myOrders,
     myOrderStartService,
     myOrderStatistics,
+    myOrderUploadOfflineVoucher,
     myProfile,
     myScheduleConfirmLetterAssets,
     myScheduleConfirmLetterDetail,
@@ -531,7 +623,9 @@ import { usePaging } from '@/hooks/usePaging'
 import { getRoutePath } from '@/router'
 import feedback from '@/utils/feedback'
 import { timeFormat } from '@/utils/util'
+import BindOrderUserModal from '@/views/order/lists/components/dialogs/BindOrderUserModal.vue'
 import ConfirmLetterModal from '@/views/order/lists/components/dialogs/ConfirmLetterModal.vue'
+import UploadOfflineVoucherModal from '@/views/order/lists/components/dialogs/UploadOfflineVoucherModal.vue'
 
 const router = useRouter()
 const questionnairePath = computed(() => getRoutePath('ops.staff/myCoupleQuestionnaireConfig') || '/staff-center/couple-questionnaire')
@@ -541,6 +635,7 @@ const queryParams = reactive({
     contact_name: '',
     contact_mobile: '',
     order_status: '' as number | string,
+    biz_scope: 'all',
     start_time: '',
     end_time: ''
 })
@@ -566,6 +661,11 @@ const confirmLetterOpeningId = ref(0)
 const confirmLetterOrder = ref<any>(null)
 const countdownNowTs = ref(Date.now())
 const offlineDrawerVisible = ref(false)
+const offlineDrawerEntryType = ref<'normal' | 'commercial'>('normal')
+const voucherModalVisible = ref(false)
+const voucherOrder = ref<any>(null)
+const bindUserModalVisible = ref(false)
+const bindUserOrder = ref<any>(null)
 const currentStaffMainOption = ref<{ id: number; name: string } | null>(null)
 const directRescheduleVisible = ref(false)
 const directRescheduleSubmitting = ref(false)
@@ -602,7 +702,12 @@ const compactStatusItems = computed(() => [
 ])
 
 const getStatistics = async () => {
-    statistics.value = (await myOrderStatistics()) || {}
+    statistics.value = (await myOrderStatistics({ biz_scope: queryParams.biz_scope })) || {}
+}
+
+const handleBizScopeChange = () => {
+    resetPage()
+    getStatistics()
 }
 
 const loadCurrentStaffMainOption = async () => {
@@ -969,7 +1074,22 @@ const currentAddonRows = computed<ServiceDetailRow[]>(() => {
     const rows: ServiceDetailRow[] = []
     currentOrderItems.value.forEach((item: any) => {
         const masked = isMaskedItem(item)
-        if (masked || !Array.isArray(item?.addons)) return
+        if (masked) return
+        if (Number(item?.item_type || 1) === 2) {
+            const price = Number(item?.price || 0)
+            const quantity = getItemQuantity(item)
+            rows.push({
+                key: `legacy-addon-${item.id || 0}`,
+                title: String(item?.package_name || item?.item_meta?.label || '附加项').trim() || '附加项',
+                typeText: '附加项',
+                typeTagType: 'warning',
+                description: getDetailItemDescription(item, false),
+                metaText: `数量 x${quantity} · 单价 ¥${formatAmount(price)}`,
+                priceText: `¥${formatAmount(item?.subtotal || price * quantity)}`
+            })
+            return
+        }
+        if (!Array.isArray(item?.addons)) return
         item.addons.forEach((addon: any, idx: number) => {
             const price = Number(addon?.price || 0)
             const qty = Math.max(Number(addon?.quantity || 1), 1)
@@ -988,37 +1108,11 @@ const currentAddonRows = computed<ServiceDetailRow[]>(() => {
     return rows
 })
 
-const currentLegacyRows = computed<ServiceDetailRow[]>(() =>
-    currentOrderItems.value
-        .filter((item: any) => Number(item?.item_type || 1) === 2)
-        .map((item: any) => {
-            const masked = isMaskedItem(item)
-            const amount = getItemDisplayAmount(item)
-            const quantity = getItemQuantity(item)
-            const title = String(item?.item_meta?.label || item?.package_name || '历史服务项').trim() || '历史服务项'
-            return {
-                key: buildServiceRowKey('legacy', title, amount, quantity, item?.service_date || ''),
-                title: masked ? '已脱敏历史服务项' : title,
-                typeText: '历史兼容',
-                typeTagType: 'info',
-                description: masked ? '旧版订单兼容展示，具体历史明细已脱敏。' : getDetailItemDescription(item, false),
-                metaText: masked ? '已脱敏' : [item?.service_date, `数量 x${quantity}`].filter(Boolean).join(' · '),
-                priceText: masked ? '--' : `¥${formatAmount(amount)}`,
-                statusText: getItemStatusText(Number(item?.item_status || 0)),
-                statusType: getItemStatusType(Number(item?.item_status || 0))
-            }
-        })
-)
-
 const currentServiceSummaryText = computed(() => {
     const parts = [currentPrimaryItem.value ? '1 个主套餐' : '0 个主套餐']
 
     if (currentAddonRows.value.length) {
         parts.push(`${currentAddonRows.value.length} 个附加项`)
-    }
-
-    if (currentLegacyRows.value.length) {
-        parts.push(`${currentLegacyRows.value.length} 个旧版兼容项`)
     }
 
     if (currentRelatedRows.value.length) {
@@ -1027,6 +1121,16 @@ const currentServiceSummaryText = computed(() => {
 
     return parts.join(' · ')
 })
+
+const canCurrentUploadVoucher = computed(() => {
+    const order = currentOrder.value
+    return Boolean(order?.can_upload_offline_voucher || order?.can_submit_receipt)
+})
+
+const getReceiptStatusType = (status: number): 'warning' | 'success' | 'danger' => {
+    const map: Record<number, 'warning' | 'success' | 'danger'> = { 0: 'warning', 1: 'success', 2: 'danger' }
+    return map[Number(status)] || 'warning'
+}
 
 const openOrderDetail = async (id: number) => {
     if (!id) return
@@ -1079,12 +1183,41 @@ const openConfirmLetterForCurrentOrder = () => {
     confirmLetterVisible.value = true
 }
 
-const handleOpenOfflineDrawer = async () => {
+const handleOpenOfflineDrawer = async (entryType: 'normal' | 'commercial' = 'normal') => {
     await loadCurrentStaffMainOption()
     if (Number(currentStaffMainOption.value?.id || 0) <= 0) {
         return
     }
+    offlineDrawerEntryType.value = entryType
     offlineDrawerVisible.value = true
+}
+
+const handleUploadVoucher = (row: any) => {
+    voucherOrder.value = row
+    voucherModalVisible.value = true
+}
+
+const handleBindUser = (row: any) => {
+    bindUserOrder.value = row
+    bindUserModalVisible.value = true
+}
+
+const handleCancelOrder = async (row: any) => {
+    let reason = ''
+    try {
+        const result = await ElMessageBox.prompt('可填写取消原因（选填）', '取消订单', {
+            confirmButtonText: '确认取消',
+            cancelButtonText: '暂不取消',
+            inputType: 'textarea',
+            inputPlaceholder: '取消原因（选填）'
+        })
+        reason = String(result.value || '').trim()
+    } catch {
+        return
+    }
+    await myOrderCancel({ id: row.id, reason })
+    feedback.msgSuccess('订单已取消，预占档期已释放')
+    await refreshOrderData()
 }
 
 const handleConfirm = async (row: any) => {
@@ -1210,6 +1343,12 @@ getStatistics()
 </script>
 
 <style scoped>
+.staff-center-order__scope-bar {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 10px;
+}
+
 .staff-center-order__status-strip {
     display: grid;
     grid-template-columns: repeat(9, minmax(0, 1fr));

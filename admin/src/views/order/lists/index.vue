@@ -7,6 +7,7 @@
                 @search="resetPage"
                 @reset="resetParams"
                 @open-offline-drawer="handleOpenOfflineDrawer"
+                @open-commercial-drawer="handleOpenCommercialDrawer"
             />
         </template>
 
@@ -17,17 +18,53 @@
             @select-status="handleSelectStatus"
         />
 
+        <!-- 业务口径切换 -->
+        <div class="mt-4">
+            <el-radio-group v-model="queryParams.biz_scope" @change="handleBizScopeChange">
+                <el-radio-button value="normal">正常订单 ({{ getBizCount('normal') }})</el-radio-button>
+                <el-radio-button value="commercial">商单 ({{ getBizCount('commercial') }})</el-radio-button>
+                <el-radio-button value="all">全部订单 ({{ getBizCount('all') }})</el-radio-button>
+            </el-radio-group>
+        </div>
+
         <!-- 订单主表格 -->
         <div class="admin-page-section mt-4">
             <el-table size="large" v-loading="pager.loading" :data="pager.lists">
-                <el-table-column label="订单编号" prop="order_sn" min-width="180" />
-                <el-table-column label="用户信息" min-width="150">
+                <el-table-column label="订单编号" min-width="200">
                     <template #default="{ row }">
-                        <div class="flex items-center" v-if="row.user">
+                        <div class="flex flex-wrap items-center gap-1">
+                            <span>{{ row.order_sn }}</span>
+                            <el-tag v-if="Number(row.is_commercial) === 1" type="warning" size="small">商单</el-tag>
+                        </div>
+                        <div
+                            v-if="Number(row.is_commercial) === 1 && (row.commercial_title || row.main_package_name)"
+                            class="text-gray-400 text-xs"
+                        >
+                            {{ row.commercial_title || row.main_package_name }}
+                        </div>
+                    </template>
+                </el-table-column>
+                <el-table-column label="用户信息" min-width="180">
+                    <template #default="{ row }">
+                        <el-tag v-if="Number(row.is_commercial) === 1" type="warning" size="small">
+                            商单（不绑定）
+                        </el-tag>
+                        <div v-else-if="row.user" class="flex items-center">
                             <el-avatar :src="row.user.avatar" :size="32" />
                             <span class="ml-2">{{ row.user.nickname }}</span>
                         </div>
-                        <span v-else>{{ isOfflineOrder(row) ? '临时客户' : '-' }}</span>
+                        <div v-else class="flex items-center gap-1">
+                            <el-tag type="info" size="small">临时客户</el-tag>
+                            <el-button
+                                v-if="row.can_bind_user"
+                                type="primary"
+                                link
+                                size="small"
+                                @click="handleBindUser(row)"
+                            >
+                                绑定用户
+                            </el-button>
+                        </div>
                     </template>
                 </el-table-column>
                 <el-table-column label="联系信息" min-width="140">
@@ -111,10 +148,11 @@
                     </template>
                 </el-table-column>
                 <el-table-column label="创建时间" prop="create_time" width="170" />
-                <el-table-column label="操作" width="260" fixed="right">
+                <el-table-column label="操作" width="320" fixed="right">
                     <template #default="{ row }">
                         <el-button type="primary" link @click="handleDetail(row)">详情</el-button>
                         <el-button
+                            v-if="!Number(row.is_commercial)"
                             type="warning"
                             link
                             :loading="confirmLetterOpeningId === Number(row.id || 0)"
@@ -123,12 +161,28 @@
                             档期海报
                         </el-button>
                         <el-button
+                            v-if="row.can_upload_offline_voucher"
+                            type="warning"
+                            link
+                            @click="handleUploadVoucher(row)"
+                        >
+                            上传凭证
+                        </el-button>
+                        <el-button
                             v-if="canAuditVoucher(row)"
                             type="warning"
                             link
                             @click="handleAuditVoucher(row)"
                         >
                             审核凭证
+                        </el-button>
+                        <el-button
+                            v-if="canConfirmOfflinePay(row)"
+                            type="success"
+                            link
+                            @click="handleConfirmOfflinePay(row)"
+                        >
+                            确认收款
                         </el-button>
                         <el-dropdown
                             trigger="click"
@@ -140,18 +194,29 @@
                             </el-button>
                             <template #dropdown>
                                 <el-dropdown-menu>
-                                    <el-dropdown-item command="questionnaire">问卷任务</el-dropdown-item>
+                                    <el-dropdown-item
+                                        v-if="!Number(row.is_commercial)"
+                                        command="questionnaire"
+                                    >
+                                        问卷任务
+                                    </el-dropdown-item>
+                                    <el-dropdown-item
+                                        v-if="row.can_edit_unpaid"
+                                        command="editUnpaid"
+                                    >
+                                        编辑报价/信息
+                                    </el-dropdown-item>
+                                    <el-dropdown-item
+                                        v-if="row.can_bind_user"
+                                        command="bindUser"
+                                    >
+                                        绑定线上用户
+                                    </el-dropdown-item>
                                     <el-dropdown-item
                                         v-if="row.order_status === 0 && row.pending_confirm_count > 0"
                                         command="confirm"
                                     >
                                         确认订单
-                                    </el-dropdown-item>
-                                    <el-dropdown-item
-                                        v-if="canConfirmOfflinePay(row)"
-                                        command="confirmOfflinePay"
-                                    >
-                                        确认线下收款
                                     </el-dropdown-item>
                                     <el-dropdown-item
                                         v-if="Number(row.can_direct_reschedule || 0) === 1"
@@ -207,6 +272,8 @@
         <offline-order-drawer
             v-model="offlineDrawerVisible"
             :add-offline="orderAddOffline"
+            :add-commercial="orderAddCommercial"
+            :initial-entry-type="offlineDrawerEntryType"
             :estimate-offline="orderEstimateOffline"
             :offline-main-packages="orderOfflineMainPackages"
             :offline-role-candidates="orderOfflineRoleCandidates"
@@ -221,6 +288,29 @@
             :order="currentOrder"
             @refund="handleRefund"
             @refresh="handleModalSuccess"
+            @bind-user="handleBindUser"
+            @upload-voucher="handleUploadVoucher"
+            @edit-unpaid="handleEditUnpaid"
+            @confirm-offline-pay="handleConfirmOfflinePay"
+        />
+
+        <!-- 订单操作弹窗池 -->
+        <bind-order-user-modal
+            v-model="bindUserVisible"
+            :order-data="bindUserForm"
+            @success="handleModalSuccess"
+        />
+
+        <upload-offline-voucher-modal
+            v-model="uploadVoucherVisible"
+            :order-data="uploadVoucherForm"
+            @success="handleModalSuccess"
+        />
+
+        <edit-unpaid-order-modal
+            v-model="editUnpaidVisible"
+            :order-data="editUnpaidForm"
+            @success="handleModalSuccess"
         />
 
         <!-- 档期确认海报生成对话框 -->
@@ -265,6 +355,7 @@ import { onActivated, onDeactivated, onUnmounted, reactive, ref, watch } from 'v
 import { useRoute, useRouter } from 'vue-router'
 
 import {
+    orderAddCommercial,
     orderAddOffline,
     orderComplete,
     orderConfirm,
@@ -284,11 +375,14 @@ import { usePaging } from '@/hooks/usePaging'
 import { getMenuPath, getRoutePath } from '@/router'
 import feedback from '@/utils/feedback'
 
+import BindOrderUserModal from './components/dialogs/BindOrderUserModal.vue'
 import ConfirmLetterModal from './components/dialogs/ConfirmLetterModal.vue'
+import EditUnpaidOrderModal from './components/dialogs/EditUnpaidOrderModal.vue'
 import OfflinePayConfirmModal from './components/dialogs/OfflinePayConfirmModal.vue'
 import OrderCancelModal from './components/dialogs/OrderCancelModal.vue'
 import OrderRefundModal from './components/dialogs/OrderRefundModal.vue'
 import RescheduleModal from './components/dialogs/RescheduleModal.vue'
+import UploadOfflineVoucherModal from './components/dialogs/UploadOfflineVoucherModal.vue'
 import VoucherAuditModal from './components/dialogs/VoucherAuditModal.vue'
 import OrderDetailDrawer from './components/OrderDetailDrawer.vue'
 import OrderSearchForm from './components/OrderSearchForm.vue'
@@ -307,13 +401,15 @@ const queryParams = reactive({
     balance_paid: '' as string | number,
     has_voucher_pending: '' as string | number,
     start_time: '',
-    end_time: ''
+    end_time: '',
+    biz_scope: 'normal' as 'normal' | 'commercial' | 'all'
 })
 
 const statistics = ref<Record<string, any>>({})
 const detailVisible = ref(false)
 const currentOrder = ref<any>(null)
 const offlineDrawerVisible = ref(false)
+const offlineDrawerEntryType = ref<'normal' | 'commercial'>('normal')
 
 // 档期海报状态
 const confirmLetterVisible = ref(false)
@@ -350,8 +446,18 @@ const confirmPayForm = reactive({
     pay_amount: 0 as number | string,
     pay_label: '全款',
     collection_owner: undefined as 1 | 2 | undefined,
-    voucher: ''
+    voucher: '',
+    voucherRequired: true
 })
+
+const bindUserVisible = ref(false)
+const bindUserForm = reactive<any>({ id: 0, order_sn: '' })
+
+const uploadVoucherVisible = ref(false)
+const uploadVoucherForm = reactive<any>({ id: 0, order_sn: '' })
+
+const editUnpaidVisible = ref(false)
+const editUnpaidForm = reactive<any>({ id: 0, order_sn: '' })
 
 const cancelVisible = ref(false)
 const cancelForm = reactive({
@@ -375,7 +481,8 @@ const directRescheduleForm = reactive({
 })
 
 // 状态与计算
-const isOfflineOrder = (row: any) => [3, 4].includes(Number(row?.source || 0)) && !row?.user
+const getBizCount = (scope: 'normal' | 'commercial' | 'all') =>
+    Number(statistics.value?.biz_summary?.[scope]?.orders || 0)
 
 const getPayStatusType = (statusKey: string): 'warning' | 'primary' | 'info' | 'success' | 'danger' => {
     const types: Record<string, 'warning' | 'primary' | 'info' | 'success' | 'danger'> = {
@@ -395,11 +502,7 @@ const canAuditVoucher = (row: any) =>
         !!row?.pay_voucher &&
         Number(row?.pay_voucher_status) === 0)
 
-const canConfirmOfflinePay = (row: any) =>
-    !row?.receipt_pending &&
-    Number(row?.order_status || 0) === 1 &&
-    Number(row?.payment_channel || 1) === 2 &&
-    !(row?.pay_voucher && Number(row?.pay_voucher_status) === 0)
+const canConfirmOfflinePay = (row: any) => Boolean(row?.can_confirm_offline_pay)
 
 // 倒计时核心算法
 const buildExpireAt = (deadlineTime: number | string | undefined, remainSeconds: number | string | undefined) => {
@@ -527,8 +630,14 @@ const handleConfirmLetter = async (row: any) => {
 
 // 统计与事件
 const getStatistics = async () => {
-    const res = await orderStatistics()
+    const res = await orderStatistics({ biz_scope: queryParams.biz_scope })
     statistics.value = res || {}
+}
+
+const handleBizScopeChange = () => {
+    queryParams.order_status = ''
+    resetPage()
+    getStatistics()
 }
 
 const handleSelectStatus = (status: number) => {
@@ -537,12 +646,33 @@ const handleSelectStatus = (status: number) => {
 }
 
 const handleOpenOfflineDrawer = () => {
+    offlineDrawerEntryType.value = 'normal'
+    offlineDrawerVisible.value = true
+}
+
+const handleOpenCommercialDrawer = () => {
+    offlineDrawerEntryType.value = 'commercial'
     offlineDrawerVisible.value = true
 }
 
 const handleOfflineCreated = () => {
     getLists()
     getStatistics()
+}
+
+const handleBindUser = (row: any) => {
+    Object.assign(bindUserForm, row || {})
+    bindUserVisible.value = true
+}
+
+const handleUploadVoucher = (row: any) => {
+    Object.assign(uploadVoucherForm, row || {})
+    uploadVoucherVisible.value = true
+}
+
+const handleEditUnpaid = (row: any) => {
+    Object.assign(editUnpaidForm, row || {})
+    editUnpaidVisible.value = true
 }
 
 const clearDetailQuery = () => {
@@ -585,18 +715,20 @@ const handleAuditVoucher = (row: any) => {
 }
 
 const handleConfirmOfflinePay = (row: any) => {
+    const isCommercial = Number(row?.is_commercial) === 1
     const suggestedAmount = Number(row.need_pay_amount || row.pay_amount || 0)
-    confirmPayForm.id = Number(row.id || 0)
-    confirmPayForm.order_sn = row.order_sn || ''
-    if (row.need_pay === 'deposit') {
+    if (!isCommercial && row.need_pay === 'deposit') {
         feedback.msgError('定金必须通过微信支付')
         return
     }
-    confirmPayForm.pay_type = row.need_pay === 'balance' ? 2 : 3
+    confirmPayForm.id = Number(row.id || 0)
+    confirmPayForm.order_sn = row.order_sn || ''
+    confirmPayForm.pay_type = !isCommercial && row.need_pay === 'balance' ? 2 : 3
     confirmPayForm.pay_amount = suggestedAmount
     confirmPayForm.collection_owner = undefined
-    confirmPayForm.pay_label = row.need_pay === 'deposit' ? '定金' : row.need_pay === 'balance' ? '尾款' : '全款'
+    confirmPayForm.pay_label = !isCommercial && row.need_pay === 'balance' ? '尾款' : '全款'
     confirmPayForm.voucher = ''
+    confirmPayForm.voucherRequired = !isCommercial
     confirmPayVisible.value = true
 }
 
@@ -683,11 +815,14 @@ const handleOrderCommand = (command: string, row: any) => {
         case 'questionnaire':
             handleQuestionnaireTasks(row)
             break
+        case 'editUnpaid':
+            handleEditUnpaid(row)
+            break
+        case 'bindUser':
+            handleBindUser(row)
+            break
         case 'confirm':
             handleConfirm(row)
-            break
-        case 'confirmOfflinePay':
-            handleConfirmOfflinePay(row)
             break
         case 'reschedule':
             handleDirectReschedule(row)
@@ -744,6 +879,25 @@ watch(() => route.query.detail_id, async (detailId) => {
     const id = Number(detailId || 0)
     if (!id) return
     await openOrderDetail(id, true)
+}, { immediate: true })
+
+// 档期日历等入口携带 biz_scope / order_sn 跳转时，自动切到对应口径并过滤订单
+watch(() => [route.query.biz_scope, route.query.order_sn], ([bizScope, orderSn]) => {
+    let dirty = false
+    const scope = String(bizScope || '').trim()
+    if (['normal', 'commercial', 'all'].includes(scope) && queryParams.biz_scope !== scope) {
+        queryParams.biz_scope = scope as 'normal' | 'commercial' | 'all'
+        queryParams.order_status = ''
+        dirty = true
+    }
+    const sn = String(orderSn || '').trim()
+    if (sn) {
+        queryParams.order_sn = sn
+        dirty = true
+    }
+    if (!dirty) return
+    resetPage()
+    getStatistics()
 }, { immediate: true })
 
 onActivated(() => {

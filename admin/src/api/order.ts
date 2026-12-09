@@ -106,6 +106,21 @@ export function orderAddOffline(params: any) {
     return request.post({ url: '/ops.order/addOffline', params })
 }
 
+// 录入商单
+export function orderAddCommercial(params: any) {
+    return request.post({ url: '/ops.order/addCommercial', params })
+}
+
+// 临时客户订单上传线下凭证
+export function orderUploadOfflineVoucher(params: { id: number; voucher: string }) {
+    return request.post({ url: '/ops.order/uploadOfflineVoucher', params })
+}
+
+// 临时客户订单绑定线上用户
+export function orderBindUser(params: { id: number; user_id: number; sync_contact?: 0 | 1 }) {
+    return request.post({ url: '/ops.order/bindUser', params })
+}
+
 // 订单状态选项
 export function orderStatusOptions() {
     return request.get({ url: '/ops.order/statusOptions' })

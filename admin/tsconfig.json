@@ -15,7 +15,8 @@
         "baseUrl": ".",
         "paths": {
             "@/*": ["./src/*"],
-            "@shared/*": ["../shared/*"]
+            "@shared/*": ["../shared/*"],
+            "@manuals/*": ["../docs/manuals/staff/*"]
         },
         "strict": true,
         "composite": false,

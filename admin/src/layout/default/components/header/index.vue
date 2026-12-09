@@ -22,6 +22,11 @@
                 </div>
             </div>
             <div class="flex">
+                <div class="navbar-item">
+                    <el-tooltip class="box-item" effect="dark" content="帮助中心" placement="bottom">
+                        <help-trigger />
+                    </el-tooltip>
+                </div>
                 <div class="navbar-item" v-if="!isMobile">
                     <el-tooltip
                         class="box-item"
@@ -61,6 +66,7 @@ import Setting from '../setting/index.vue'
 import Breadcrumb from './breadcrumb.vue'
 import Fold from './fold.vue'
 import FullScreen from './full-screen.vue'
+import HelpTrigger from './help-trigger.vue'
 import MultipleTabs from './multiple-tabs.vue'
 import Refresh from './refresh.vue'
 import UserDropDown from './user-drop-down.vue'
