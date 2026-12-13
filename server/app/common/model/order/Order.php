@@ -9,8 +9,6 @@ namespace app\common\model\order;
 
 use app\common\exception\ScheduleOccupancyException;
 use app\common\model\BaseModel;
-use app\common\model\aftersale\ServiceCallback;
-use app\common\model\staff\Staff;
 use app\common\model\user\User;
 use app\common\model\schedule\Schedule;
 use app\common\model\schedule\Waitlist;
@@ -20,7 +18,6 @@ use app\common\service\CoupleQuestionnaireService;
 use app\common\service\StaffScheduleConfirmLetterService;
 use app\common\service\OrderNotificationService;
 use app\common\service\ScheduleOccupancyService;
-use app\common\service\StaffSettlementService;
 use app\common\service\UserBookingConflictService;
 use think\model\concern\SoftDelete;
 use think\facade\Db;
@@ -1976,7 +1973,7 @@ class Order extends BaseModel
             );
 
             Db::commit();
-            ServiceCallback::autoCreateAfterServiceCallback($orderId);
+            self::handleCompletedPostCommit($orderId, ['exclude_steps' => [\app\common\service\OrderCompletionService::STEP_COMPLETED_NOTICE]]);
             return [true, self::BALANCE_PAYMENT_TIMEOUT_MESSAGE];
         } catch (\Throwable $e) {
             Db::rollback();
@@ -2816,51 +2813,11 @@ class Order extends BaseModel
     }
 
     /**
-     * @notes 订单流转至已完成后的统一后置动作（统计刷新、结算生成、售后回访、完成通知）
+     * @notes 订单流转至已完成后的统一后置动作（统计刷新、结算生成、售后回访、完成通知、声音纪念卡草稿）
      */
-    public static function handleCompletedPostCommit(int $orderId): void
+    public static function handleCompletedPostCommit(int $orderId, array $options = []): void
     {
-        if ($orderId <= 0) {
-            return;
-        }
-
-        try {
-            Staff::refreshServiceStatsByOrder($orderId);
-        } catch (\Throwable $e) {
-            Log::error('订单完成刷新服务人员统计失败 order_id=' . $orderId . ' error=' . $e->getMessage());
-        }
-
-        self::tryGenerateStaffSettlement($orderId);
-
-        try {
-            ServiceCallback::autoCreateAfterServiceCallback($orderId);
-        } catch (\Throwable $e) {
-            Log::error('订单完成自动创建售后回访失败 order_id=' . $orderId . ' error=' . $e->getMessage());
-        }
-
-        try {
-            OrderNotificationService::notifyOnOrderCompleted($orderId);
-        } catch (\Throwable $e) {
-            Log::error('订单完成发送通知失败 order_id=' . $orderId . ' error=' . $e->getMessage());
-        }
-
-        try {
-            \app\common\service\WeddingLiveExecutionService::onOrderCompleted($orderId);
-        } catch (\Throwable $e) {
-            Log::error('订单完成生成婚礼声音纪念卡草稿失败 order_id=' . $orderId . ' error=' . $e->getMessage());
-        }
-    }
-
-    /**
-     * @notes 安全生成服务人员结算记录
-     */
-    protected static function tryGenerateStaffSettlement(int $orderId): void
-    {
-        try {
-            (new StaffSettlementService())->generateFromCompletedOrder($orderId);
-        } catch (\Throwable $e) {
-            Log::write('订单完成生成服务人员结算失败：' . $e->getMessage());
-        }
+        \app\common\service\OrderCompletionService::handlePostCommit($orderId, $options);
     }
 
     /**

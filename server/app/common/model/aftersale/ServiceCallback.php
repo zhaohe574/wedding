@@ -14,6 +14,7 @@ use app\common\model\staff\Staff;
 use app\common\model\user\User;
 use app\common\service\ConfigService;
 use think\facade\Db;
+use think\facade\Log;
 
 /**
  * 服务回访模型
@@ -211,38 +212,41 @@ class ServiceCallback extends BaseModel
     public static function autoCreateAfterServiceCallback(int $orderId): bool
     {
         try {
-            $exists = self::where('order_id', $orderId)
-                ->where('type', self::TYPE_AFTER)
-                ->where('method', self::METHOD_QUESTIONNAIRE)
-                ->find();
-            if ($exists) {
+            return Db::transaction(function () use ($orderId): bool {
+                $order = Order::where('id', $orderId)->lock(true)->find();
+                if (!$order) {
+                    return false;
+                }
+
+                $exists = self::where('order_id', $orderId)
+                    ->where('type', self::TYPE_AFTER)
+                    ->where('method', self::METHOD_QUESTIONNAIRE)
+                    ->find();
+                if ($exists) {
+                    return true;
+                }
+
+                $planTime = time() + self::getAutoCallbackPlanDays() * 86400;
+                $mainItem = AfterSaleTicket::getMainOrderItem($orderId);
+                $staffId = (int)($mainItem['staff_id'] ?? 0);
+
+                self::create([
+                    'callback_sn' => self::generateCallbackSn(),
+                    'order_id' => $orderId,
+                    'user_id' => $order->user_id,
+                    'staff_id' => $staffId,
+                    'type' => self::TYPE_AFTER,
+                    'method' => self::METHOD_QUESTIONNAIRE,
+                    'status' => self::STATUS_PENDING,
+                    'plan_time' => $planTime,
+                    'create_time' => time(),
+                    'update_time' => time(),
+                ]);
+
                 return true;
-            }
-
-            $order = Order::with(['user', 'items.staff'])->find($orderId);
-            if (!$order) {
-                return false;
-            }
-
-            $planTime = time() + self::getAutoCallbackPlanDays() * 86400;
-            $mainItem = AfterSaleTicket::getMainOrderItem($orderId);
-            $staffId = (int)($mainItem['staff_id'] ?? 0);
-
-            self::create([
-                'callback_sn' => self::generateCallbackSn(),
-                'order_id' => $orderId,
-                'user_id' => $order->user_id,
-                'staff_id' => $staffId,
-                'type' => self::TYPE_AFTER,
-                'method' => self::METHOD_QUESTIONNAIRE,
-                'status' => self::STATUS_PENDING,
-                'plan_time' => $planTime,
-                'create_time' => time(),
-                'update_time' => time(),
-            ]);
-
-            return true;
-        } catch (\Exception $e) {
+            });
+        } catch (\Throwable $e) {
+            Log::error('自动创建服务后回访任务失败 order_id=' . $orderId . ' error=' . $e->getMessage());
             return false;
         }
     }

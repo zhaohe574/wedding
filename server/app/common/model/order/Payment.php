@@ -11,13 +11,11 @@ use app\common\enum\user\UserTerminalEnum;
 use app\common\model\BaseModel;
 use app\common\model\financial\FinancialFlow;
 use app\common\model\order\Refund;
-use app\common\model\staff\Staff;
 use app\common\model\user\UserAuth;
 use app\common\service\MoneyService;
 use app\common\service\pay\PayMockService;
 use app\common\service\StaffScheduleConfirmLetterService;
 use app\common\service\OrderRefundService;
-use app\common\service\StaffSettlementService;
 use think\facade\Log;
 
 /**
@@ -418,33 +416,13 @@ class Payment extends BaseModel
             '支付成功，金额：' . $payment->pay_amount
         );
 
-        if ((int)$order->order_status === Order::STATUS_COMPLETED) {
-            Staff::refreshServiceStatsByOrder((int)$order->id);
-            self::tryGenerateStaffSettlement((int)$order->id);
-        }
-
         \app\common\service\OrderNotificationService::notifyUserAndStaffOnPaymentSuccess((int)$order->id, (int)$payment->pay_type, true);
-        if ((int)$order->order_status === Order::STATUS_COMPLETED) {
-            \app\common\service\OrderNotificationService::notifyOnOrderCompleted((int)$order->id);
-        }
         return [true, '支付成功', [
             'order_id' => (int)$order->id,
             'pay_type' => (int)$payment->pay_type,
             'should_notify' => true,
             'should_notify_completed' => (int)$order->order_status === Order::STATUS_COMPLETED,
         ]];
-    }
-
-    /**
-     * @notes 支付完成后安全生成服务人员结算
-     */
-    protected static function tryGenerateStaffSettlement(int $orderId): void
-    {
-        try {
-            (new StaffSettlementService())->generateFromCompletedOrder($orderId);
-        } catch (\Throwable $e) {
-            Log::write('尾款支付完成生成服务人员结算失败：' . $e->getMessage());
-        }
     }
 
     /**

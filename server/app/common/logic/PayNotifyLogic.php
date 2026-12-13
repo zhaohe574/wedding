@@ -14,8 +14,9 @@
 
 namespace app\common\logic;
 
-use app\common\model\aftersale\ServiceCallback;
+use app\common\model\order\Order;
 use app\common\model\order\Payment as OrderPayment;
+use app\common\service\OrderCompletionService;
 use app\common\service\OrderNotificationService;
 use app\common\service\StaffSettlementRepayService;
 use think\facade\Db;
@@ -126,14 +127,17 @@ class PayNotifyLogic extends BaseLogic
             return;
         }
 
-        OrderNotificationService::notifyUserAndStaffOnPaymentSuccess(
-            (int)$result['order_id'],
-            (int)$result['pay_type']
-        );
+        try {
+            OrderNotificationService::notifyUserAndStaffOnPaymentSuccess(
+                (int)$result['order_id'],
+                (int)$result['pay_type']
+            );
+        } catch (\Throwable $e) {
+            Log::error('支付成功站内信通知失败：' . $e->getMessage());
+        }
 
-        if (!empty($result['should_notify_completed'])) {
-            ServiceCallback::autoCreateAfterServiceCallback((int)$result['order_id']);
-            OrderNotificationService::notifyOnOrderCompleted((int)$result['order_id']);
+        if (OrderCompletionService::shouldDispatchCompletion($result)) {
+            Order::handleCompletedPostCommit((int)$result['order_id']);
         }
     }
 

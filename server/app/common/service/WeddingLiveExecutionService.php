@@ -358,14 +358,13 @@ class WeddingLiveExecutionService
         if (!$workspace) {
             return;
         }
-        if ((string)$workspace->memorial_status !== OrderWeddingWorkspace::MEMORIAL_NONE) {
-            return;
-        }
 
-        OrderWeddingWorkspace::where('id', (int)$workspace->id)->update([
-            'memorial_status' => OrderWeddingWorkspace::MEMORIAL_DRAFT,
-            'update_time' => time(),
-        ]);
+        OrderWeddingWorkspace::where('id', (int)$workspace->id)
+            ->where('memorial_status', OrderWeddingWorkspace::MEMORIAL_NONE)
+            ->update([
+                'memorial_status' => OrderWeddingWorkspace::MEMORIAL_DRAFT,
+                'update_time' => time(),
+            ]);
     }
 
     /**
