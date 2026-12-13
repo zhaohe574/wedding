@@ -61,6 +61,13 @@ run('npm', ['run', 'build:mp-weixin:check'], { cwd: path.join(root, 'uniapp') })
 run('npm', ['run', 'quality'], { cwd: path.join(root, 'pc') })
 run('npm', ['run', 'build:check'], { cwd: path.join(root, 'pc') })
 
+// Batch 12（P1-11）：零库自动化守卫（schema 基线 + 纯内存单测 + 前端纯逻辑单测，均不依赖 DB / 构建产物）
+run('npm', ['run', 'schema:check'])
+for (const test of ['SchemaMigrationManifestTest', 'CrontabResilienceTest', 'WeddingProgramVersionStateTest', 'WeddingLiveAdvanceSceneValidationTest', 'MaterialReferenceProtectionTest', 'OrderCompletionPipelineTest', 'WeddingLiveSyncRevisionTest', 'OrderRefundShortTransactionTest', 'TestDbIsolationGuardTest']) {
+    run(php, [path.join(root, `server/tests/unit/${test}.php`)])
+}
+run('node', ['--test', 'admin/tests/wedding-workspace-order-guard.test.mjs', 'pc/tests/soundpad-session.test.mjs', 'pc/tests/live-sync-guard.test.mjs', 'newuniapp/tests/booking-preview-guard.test.mjs', 'newuniapp/tests/offline-cockpit-cache.test.mjs'])
+
 const phpDirs = [
     path.join(root, 'server/app'),
     path.join(root, 'server/config'),
@@ -83,4 +90,9 @@ console.log(`PHP 语法检查通过：${phpFiles.length} 个文件`)
 
 for (const test of ['PaymentScheduleReliabilityTest', 'ScheduleOccupancyTest', 'UserBookingConflictTest', 'StaffActiveOrderTest', 'MaterialScopeTest', 'ProjectAuditRegressionTest', 'ReleaseUpgradeTest', 'InstallerTest', 'FreshInstallPaymentTest', 'PosterRenderingTest', 'ConcurrentPaymentNotificationTest', 'AccountNotificationTest', 'StaffManualOrderTest', 'OaOrderTemplateTest', 'V2AggregateTest']) {
     run(php, [path.join(root, `server/tests/regression/${test}.php`)])
+}
+
+// Batch 12（P1-11）：4 组婚礼写库单测已强隔离至独立临时库（WEDDING_TEST_MYSQL_PORT 非 3306，零 .env，随机标识 + 幂等 DROP）
+for (const test of ['WeddingArsenalServiceTest', 'WeddingWorkspaceServiceTest', 'WeddingTimelineServiceTest', 'WeddingLiveExecutionServiceTest']) {
+    run(php, [path.join(root, `server/tests/unit/${test}.php`)])
 }

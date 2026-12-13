@@ -4,6 +4,9 @@ declare(strict_types=1);
 /**
  * 我的婚礼军火库核心服务测试（纯函数 + 真实库权限隔离）。
  *
+ * 运行前需设置独立本机测试数据库端口（非 3306），例如：
+ *   WEDDING_TEST_MYSQL_PORT=13306 php server/tests/unit/WeddingArsenalServiceTest.php
+ *
  * 直接执行：
  *   php server/tests/unit/WeddingArsenalServiceTest.php
  */
@@ -11,8 +14,8 @@ declare(strict_types=1);
 $serverRoot = dirname(__DIR__, 2);
 require $serverRoot . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'autoload.php';
 
-$app = new \think\App($serverRoot);
-$app->initialize();
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'support' . DIRECTORY_SEPARATOR . 'TestDbBootstrap.php';
+$testDb = WeddingTestDbBootstrap::boot('arsenal');
 
 use app\adminapi\logic\FileLogic;
 use app\common\enum\FileEnum;
@@ -52,6 +55,7 @@ $expectRuntime = static function (callable $handler, string $label): void {
     throw new RuntimeException('[FAIL] 期望抛出 RuntimeException：' . $label);
 };
 
+try {
 // ---- 1. 变量渲染：带/不带大括号均可命中，空值与缺失保留原占位符 ----
 $assertSame(
     '你好张三与李四',
@@ -170,17 +174,17 @@ $speechSamples = WeddingArsenalService::listDayPlanTpls(
 );
 $assertTrue($speechSamples['count'] >= 5, '内置至少 5 份标准致辞范本');
 
-// ---- 6. 真实库 CRUD 与权限隔离（临时虚拟服务人员 990001 / 990002） ----
-$staffA = 990001;
-$staffB = 990002;
-$marker = 'ARSENAL_TEST';
+// ---- 6. 真实库 CRUD 与权限隔离（随机虚拟服务人员 + 随机标记） ----
+[$staffA, $staffB] = WeddingTestDbBootstrap::uniqueRandomIds(2);
+$marker = WeddingTestDbBootstrap::randomMarker('ARSENAL');
+$trackUri = 'uploads/test/arsenal_' . $staffA . '_' . $marker . '.mp3';
 
 try {
     // 5.1 服务人员 A 新建曲目
     $trackA = WeddingArsenalService::saveTrack([
         'title' => $marker . '_曲目A',
         'subtitle' => '测试曲目',
-        'audio_url' => 'uploads/test/arsenal_990001.mp3',
+        'audio_url' => $trackUri,
         'default_cues' => [
             ['sec' => 20, 'label' => '高潮', 'action_tip' => '推高音量'],
             ['sec' => 5, 'label' => '前奏', 'action_tip' => '候场'],
@@ -313,14 +317,15 @@ try {
 }
 
 // ---- 7. 音频素材波形持久化闭环（临时 File + FileLogic + saveTrack + clone） ----
-$waveMarker = 'ARSENAL_WAVE';
+$waveMarker = WeddingTestDbBootstrap::randomMarker('ARSENAL_WAVE');
+$waveUri = 'uploads/test/arsenal_wave_' . $staffA . '_' . $waveMarker . '.mp3';
 $waveFileId = 0;
 try {
     $waveFile = File::create([
         'cid' => 0,
         'type' => FileEnum::AUDIO_TYPE,
         'name' => $waveMarker . '.mp3',
-        'uri' => 'uploads/test/arsenal_wave_990001.mp3',
+        'uri' => $waveUri,
         'source' => FileEnum::SOURCE_ADMIN,
         'source_id' => 0,
         'create_time' => time(),
@@ -349,7 +354,7 @@ try {
 
     $waveTrack = WeddingArsenalService::saveTrack([
         'title' => $waveMarker . '_曲目',
-        'audio_url' => 'uploads/test/arsenal_wave_990001.mp3',
+        'audio_url' => $waveUri,
         'audio_file_id' => $waveFileId,
     ], 'staff', $staffA);
     $assertSame($waveFileId, $waveTrack['audio_file_id'], '曲目绑定素材库音频ID');
@@ -360,7 +365,7 @@ try {
     $waveTrackUpdated = WeddingArsenalService::saveTrack([
         'id' => $waveTrack['id'],
         'title' => $waveMarker . '_曲目改名',
-        'audio_url' => 'uploads/test/arsenal_wave_990001.mp3',
+        'audio_url' => $waveUri,
         'audio_file_id' => $waveFileId,
     ], 'staff', $staffA);
     $assertSame([10, 50, 100], $waveTrackUpdated['waveform_peaks'], '编辑未传波形时保留原波形');
@@ -375,6 +380,9 @@ try {
     if ($waveFileId > 0) {
         Db::name('file')->where('id', $waveFileId)->delete();
     }
+}
+} finally {
+    $testDb->teardown();
 }
 
 echo "OK: {$assertions} assertions passed\n";

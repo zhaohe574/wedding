@@ -9,6 +9,9 @@ declare(strict_types=1);
  * 公开纪念卡章节配乐与铁三角名片（不含避讳 / 督导指令 / 价格）、
  * 高光仪式组合反存个人母版并还原变量占位符。
  *
+ * 运行前需设置独立本机测试数据库端口（非 3306），例如：
+ *   WEDDING_TEST_MYSQL_PORT=13306 php server/tests/unit/WeddingLiveExecutionServiceTest.php
+ *
  * 直接执行：
  *   php server/tests/unit/WeddingLiveExecutionServiceTest.php
  */
@@ -16,8 +19,8 @@ declare(strict_types=1);
 $serverRoot = dirname(__DIR__, 2);
 require $serverRoot . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'autoload.php';
 
-$app = new \think\App($serverRoot);
-$app->initialize();
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'support' . DIRECTORY_SEPARATOR . 'TestDbBootstrap.php';
+$testDb = WeddingTestDbBootstrap::boot('live');
 
 use app\common\cache\WeddingPadCodeSafeCache;
 use app\common\model\order\Order;
@@ -82,8 +85,8 @@ $expectRuntimeMessage = static function (callable $handler, string $needle, stri
     throw new RuntimeException('[FAIL] 期望抛出 RuntimeException：' . $label);
 };
 
-$staffOperator = 992801;
-$marker = 'LIVE_TEST';
+[$staffOperator, $testUserId] = WeddingTestDbBootstrap::uniqueRandomIds(2);
+$marker = WeddingTestDbBootstrap::randomMarker('LIVE');
 $orderId = 0;
 $workspaceId = 0;
 $shareToken = '';
@@ -95,7 +98,7 @@ try {
     $now = time();
     $orderId = (int)Db::name('order')->insertGetId([
         'order_sn' => 'LV' . date('YmdHis') . str_pad((string)mt_rand(1, 9999), 4, '0', STR_PAD_LEFT),
-        'user_id' => 992899,
+        'user_id' => $testUserId,
         'order_type' => Order::TYPE_NORMAL,
         'order_status' => Order::STATUS_PENDING_SERVICE,
         'pay_status' => Order::PAY_STATUS_PAID,
@@ -551,6 +554,7 @@ try {
         (new WeddingPadCodeSafeCache($testIp))->relieve();
     }
     (new WeddingPadCodeSafeCache())->relieve();
+    $testDb->teardown();
 }
 
 echo "OK: {$assertions} assertions passed\n";

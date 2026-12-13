@@ -7,6 +7,9 @@ declare(strict_types=1);
  * 覆盖：角色推断、主舱初始化与分享令牌、问卷信息吸取、母版确定性装配、
  * 发布后新人读取、换歌白名单、签署锁定与锁定快照派生新版本。
  *
+ * 运行前需设置独立本机测试数据库端口（非 3306），例如：
+ *   WEDDING_TEST_MYSQL_PORT=13306 php server/tests/unit/WeddingWorkspaceServiceTest.php
+ *
  * 直接执行：
  *   php server/tests/unit/WeddingWorkspaceServiceTest.php
  */
@@ -14,8 +17,8 @@ declare(strict_types=1);
 $serverRoot = dirname(__DIR__, 2);
 require $serverRoot . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'autoload.php';
 
-$app = new \think\App($serverRoot);
-$app->initialize();
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'support' . DIRECTORY_SEPARATOR . 'TestDbBootstrap.php';
+$testDb = WeddingTestDbBootstrap::boot('workspace');
 
 use app\common\model\order\Order;
 use app\common\model\order\OrderItem;
@@ -73,9 +76,8 @@ $assertSame(1, preg_match('/^[0-9a-f]{32}$/', OrderWeddingWorkspace::generateSha
 $assertSame(1, preg_match('/^[A-Za-z0-9]{8}$/', OrderWeddingWorkspace::generatePadCode()), '场控口令为 8 位数字 + 大小写字母');
 
 // ---- 2. 真实库：主舱初始化 / 问卷吸取 / 母版装配 / 发布 / 换歌 / 签署 ----
-$staffOperator = 991101;
-$staffOutsider = 991102;
-$marker = 'WORKSPACE_TEST';
+[$staffOperator, $staffOutsider, $testUserId] = WeddingTestDbBootstrap::uniqueRandomIds(3);
+$marker = WeddingTestDbBootstrap::randomMarker('WORKSPACE');
 $orderId = 0;
 $questionnaireTaskId = 0;
 
@@ -83,7 +85,7 @@ try {
     $now = time();
     $orderId = (int)Db::name('order')->insertGetId([
         'order_sn' => 'WS' . date('YmdHis') . str_pad((string)mt_rand(1, 9999), 4, '0', STR_PAD_LEFT),
-        'user_id' => 991199,
+        'user_id' => $testUserId,
         'order_type' => Order::TYPE_NORMAL,
         'order_status' => Order::STATUS_PENDING_SERVICE,
         'pay_status' => Order::PAY_STATUS_PAID,
@@ -130,7 +132,7 @@ try {
         'task_sn' => 'NQ' . date('YmdHis') . str_pad((string)mt_rand(1, 9999), 4, '0', STR_PAD_LEFT),
         'order_id' => $orderId,
         'order_item_id' => 0,
-        'user_id' => 991199,
+        'user_id' => $testUserId,
         'staff_id' => $staffOperator,
         'questionnaire_id' => 0,
         'version_id' => 0,
@@ -152,7 +154,7 @@ try {
         'questionnaire_id' => 0,
         'version_id' => 0,
         'version_no' => 1,
-        'user_id' => 991199,
+        'user_id' => $testUserId,
         'staff_id' => $staffOperator,
         'questions_snapshot' => json_encode($questionsSnapshot, JSON_UNESCAPED_UNICODE),
         'answers' => json_encode($answersSnapshot, JSON_UNESCAPED_UNICODE),
@@ -214,7 +216,7 @@ try {
         'vip_titles' => [['name' => '赵证婚', 'title' => '证婚人']],
         'taboo_alerts' => [['title' => '禁忌', 'content' => '不提旧事', 'highlight' => true]],
         'ceremony_status' => 'confirmed',
-        'lead_staff_id' => 987654,
+        'lead_staff_id' => $staffOutsider,
         'couple_share_token' => 'deadbeefdeadbeefdeadbeefdeadbeef',
         'extra_collaborators' => [['role' => 'butler', 'staff_id' => $staffOutsider]],
         'pad_console_code' => 'HACK9999',
@@ -484,7 +486,9 @@ try {
 
     $assertSame(2, (int)$draft['program']['version_no'], '锁定后保存草稿自动派生 v2');
     $assertSame(2, count($draft['program_versions']), '版本列表包含 v1 与 v2');
-    $assertSame('draft', (string)$draft['workspace']['ceremony_status'], '派生新草稿后主舱状态回置 draft');
+    $assertSame('draft', (string)$draft['workspace']['ceremony_status'], '派生 v2 草稿后主舱回到草稿编辑态');
+    $assertSame(1, (int)$draft['workspace']['confirmed_version'], '派生 v2 草稿后 confirmed_version 仍为 1（已定稿版本不被草稿污染）');
+    $assertSame(1, (int)$draft['workspace']['live_version'], '派生 v2 草稿后 live_version 仍为 1（现场执行版本不被草稿污染）');
 
     $v1Row = OrderCeremonyProgram::where('workspace_id', (int)$draft['workspace']['id'])
         ->where('version_no', 1)
@@ -511,6 +515,7 @@ try {
     foreach (['staff_music_track', 'staff_ceremony_block_tpl', 'staff_ceremony_flow_tpl'] as $table) {
         Db::name($table)->where('staff_id', $staffOperator)->delete();
     }
+    $testDb->teardown();
 }
 
 echo "OK: {$assertions} assertions passed\n";

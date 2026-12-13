@@ -7,6 +7,9 @@ declare(strict_types=1);
  * 覆盖：时间顺延纯函数、母亲版一键装配、级联顺延保护已完成节点、
  * 亲友切片严格脱敏、新人绑定保管人越权防护、致辞 upsert 幂等。
  *
+ * 运行前需设置独立本机测试数据库端口（非 3306），例如：
+ *   WEDDING_TEST_MYSQL_PORT=13306 php server/tests/unit/WeddingTimelineServiceTest.php
+ *
  * 直接执行：
  *   php server/tests/unit/WeddingTimelineServiceTest.php
  */
@@ -14,8 +17,8 @@ declare(strict_types=1);
 $serverRoot = dirname(__DIR__, 2);
 require $serverRoot . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'autoload.php';
 
-$app = new \think\App($serverRoot);
-$app->initialize();
+require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'support' . DIRECTORY_SEPARATOR . 'TestDbBootstrap.php';
+$testDb = WeddingTestDbBootstrap::boot('timeline');
 
 use app\common\model\order\Order;
 use app\common\model\order\OrderItem;
@@ -69,8 +72,8 @@ $assertSame('08:00', WeddingTimelineService::shiftTimeText('', 0), '空时间兜
 $assertSame('08:00', WeddingTimelineService::shiftTimeText('25:00', 0), '越界时间兜底 08:00');
 
 // ---- 2. 真实库临时记录 ----
-$staffOperator = 992201;
-$marker = 'TIMELINE_TEST';
+[$staffOperator, $testUserId] = WeddingTestDbBootstrap::uniqueRandomIds(2);
+$marker = WeddingTestDbBootstrap::randomMarker('TIMELINE');
 $orderId = 0;
 $workspaceId = 0;
 $shareToken = '';
@@ -81,7 +84,7 @@ try {
     $now = time();
     $orderId = (int)Db::name('order')->insertGetId([
         'order_sn' => 'TL' . date('YmdHis') . str_pad((string)mt_rand(1, 9999), 4, '0', STR_PAD_LEFT),
-        'user_id' => 992299,
+        'user_id' => $testUserId,
         'order_type' => Order::TYPE_NORMAL,
         'order_status' => Order::STATUS_PENDING_SERVICE,
         'pay_status' => Order::PAY_STATUS_PAID,
@@ -735,6 +738,7 @@ try {
         Db::name('staff_day_plan_tpl')->where('tpl_name', 'like', $marker . '%')->delete();
         Db::name('staff_day_plan_tpl')->where('staff_id', $staffOperator)->delete();
     }
+    $testDb->teardown();
 }
 
 echo "OK: {$assertions} assertions passed\n";
