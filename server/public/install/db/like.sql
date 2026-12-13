@@ -697,6 +697,11 @@ CREATE TABLE `la_dev_crontab` (
   `create_time` int(10) DEFAULT NULL COMMENT '创建时间',
   `update_time` int(10) DEFAULT NULL COMMENT '更新时间',
   `delete_time` int(10) DEFAULT NULL COMMENT '删除时间',
+  `last_run_status` tinyint(1) unsigned NOT NULL DEFAULT '0' COMMENT '最近执行结果:0=未运行,1=成功,2=部分失败,3=失败',
+  `last_success_time` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '最近成功执行时间戳',
+  `consecutive_fail_count` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '连续失败次数',
+  `next_retry_time` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '下次允许重试时间戳(0=按cron正常调度)',
+  `backlog_count` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '最近一轮检测到的待处理/失败积压数',
   PRIMARY KEY (`id`) USING BTREE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='计划任务表';
 INSERT INTO `la_dev_crontab` (`id`,`name`,`type`,`system`,`remark`,`command`,`params`,`status`,`expression`,`error`,`last_time`,`time`,`max_time`,`create_time`,`update_time`,`delete_time`) VALUES ('1','超时未支付订单自动取消','1','1','每分钟扫描待支付首笔订单并自动取消超时单','cancel_unpaid_orders','','1','* * * * *',NULL,NULL,'0','0','1776200000','1776200000',NULL);

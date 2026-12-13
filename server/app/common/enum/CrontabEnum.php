@@ -29,9 +29,24 @@ class CrontabEnum
     const DAEMON = 2;
 
     /**
-     * 定时任务状态
+     * 定时任务状态（调度开关）
+     * ERROR 仅为历史兼容，不再由调度器写入
      */
     const START = 1;
     const STOP = 2;
     const ERROR = 3;
+
+    /**
+     * 运行健康状态（与调度开关 status 分离）
+     */
+    const RUN_STATUS_IDLE = 0;          // 未运行
+    const RUN_STATUS_SUCCESS = 1;       // 成功
+    const RUN_STATUS_PARTIAL_FAIL = 2;  // 部分失败
+    const RUN_STATUS_FAILED = 3;        // 失败
+
+    /**
+     * 子命令退出码约定
+     */
+    const EXIT_OK = 0;
+    const EXIT_PARTIAL_FAIL = 2;
 }

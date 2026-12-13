@@ -127,6 +127,9 @@ class CrontabLogic extends BaseLogic
             switch ($params['operate']) {
                 case 'start';
                     $crontab->status = CrontabEnum::START;
+                    if (Crontab::hasHealthColumns()) {
+                        $crontab->next_retry_time = 0;
+                    }
                     break;
                 case 'stop':
                     $crontab->status = CrontabEnum::STOP;

@@ -35,14 +35,32 @@ class CrontabLists extends BaseAdminDataLists
      */
     public function lists(): array
     {
+        $hasHealth = Crontab::hasHealthColumns();
+
         $field = 'id,name,type,type as type_desc,command,params,expression,
         status,status as status_desc,error,last_time,time,max_time';
+
+        if ($hasHealth) {
+            $field .= ',last_run_status,last_run_status as last_run_status_desc,last_success_time,consecutive_fail_count,next_retry_time,backlog_count';
+        }
 
         $lists = Crontab::field($field)
             ->limit($this->limitOffset, $this->limitLength)
             ->order('id', 'desc')
             ->select()
             ->toArray();
+
+        if (!$hasHealth) {
+            foreach ($lists as &$row) {
+                $row['last_run_status'] = 0;
+                $row['last_run_status_desc'] = '未运行';
+                $row['last_success_time'] = '';
+                $row['consecutive_fail_count'] = 0;
+                $row['next_retry_time'] = '';
+                $row['backlog_count'] = 0;
+            }
+            unset($row);
+        }
 
         return $lists;
     }

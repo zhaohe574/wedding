@@ -32,6 +32,36 @@ class Crontab extends BaseModel
 
 
     /**
+     * @notes 探测运行健康列是否已就绪（静态缓存，避免未跑迁移的环境报 Unknown column）
+     * @return bool
+     */
+    public static function hasHealthColumns(): bool
+    {
+        static $has = null;
+
+        if ($has !== null) {
+            return $has;
+        }
+
+        $has = false;
+        try {
+            $table = (new static())->getTable();
+            $rows = \think\facade\Db::query('SHOW COLUMNS FROM `' . $table . '`');
+            foreach ($rows as $row) {
+                if (($row['Field'] ?? '') === 'last_run_status') {
+                    $has = true;
+                    break;
+                }
+            }
+        } catch (\Throwable $e) {
+            $has = false;
+        }
+
+        return $has;
+    }
+
+
+    /**
      * @notes 类型获取器
      * @param $value
      * @return string
@@ -58,11 +88,50 @@ class Crontab extends BaseModel
     public function getStatusDescAttr($value)
     {
         $desc = [
-            CrontabEnum::START => '运行',
-            CrontabEnum::STOP => '停止',
-            CrontabEnum::ERROR => '错误',
+            CrontabEnum::START => '启用',
+            CrontabEnum::STOP => '停用',
+            CrontabEnum::ERROR => '历史错误',
         ];
         return $desc[$value] ?? '';
+    }
+
+
+    /**
+     * @notes 运行健康状态获取器
+     * @param $value
+     * @return string
+     */
+    public function getLastRunStatusDescAttr($value)
+    {
+        $desc = [
+            CrontabEnum::RUN_STATUS_IDLE => '未运行',
+            CrontabEnum::RUN_STATUS_SUCCESS => '成功',
+            CrontabEnum::RUN_STATUS_PARTIAL_FAIL => '部分失败',
+            CrontabEnum::RUN_STATUS_FAILED => '失败',
+        ];
+        return $desc[$value] ?? '';
+    }
+
+
+    /**
+     * @notes 最近成功时间获取器
+     * @param $value
+     * @return string
+     */
+    public function getLastSuccessTimeAttr($value)
+    {
+        return empty($value) || (int)$value <= 0 ? '' : date('Y-m-d H:i:s', (int)$value);
+    }
+
+
+    /**
+     * @notes 下次重试时间获取器
+     * @param $value
+     * @return string
+     */
+    public function getNextRetryTimeAttr($value)
+    {
+        return empty($value) || (int)$value <= 0 ? '' : date('Y-m-d H:i:s', (int)$value);
     }
 
 

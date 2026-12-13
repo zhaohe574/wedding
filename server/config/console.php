@@ -14,6 +14,8 @@ return [
         'purge_session_credentials' => 'app\common\command\PurgeSessionCredentials',
         // 定时任务
         'crontab' => 'app\common\command\Crontab',
+        // 定时任务健康巡检（只读）
+        'crontab:health' => 'app\common\command\CrontabHealthCheck',
         // 超时未支付订单自动取消
         'cancel_unpaid_orders' => 'app\common\command\CancelUnpaidOrders',
         // 活动报名待支付超时自动释放
