@@ -24,9 +24,8 @@ use app\common\model\auth\Admin;
 use app\common\model\auth\AdminRole;
 use app\common\model\auth\SystemRole;
 use app\common\model\wedding\StaffMusicTrack;
-use app\common\service\ConfigService;
+use app\common\service\MaterialReferenceService;
 use app\common\service\UploadService;
-use app\common\service\storage\Driver as StorageDriver;
 
 /**
  * 文件逻辑层
@@ -237,6 +236,21 @@ class FileLogic extends BaseLogic
     }
 
     /**
+     * @notes 判断素材记录是否归属当前后台账号（本人后台素材或绑定服务人员的前台素材）
+     */
+    private static function isOwnFile($file, int $adminId): bool
+    {
+        $source = (int)($file['source'] ?? FileEnum::SOURCE_ADMIN);
+        $sourceId = (int)($file['source_id'] ?? 0);
+
+        if ($source === FileEnum::SOURCE_ADMIN) {
+            return $sourceId === $adminId;
+        }
+
+        return in_array($sourceId, self::getBoundUserIdsByAdminId($adminId), true);
+    }
+
+    /**
      * @notes 上传素材时解析上传者ID（公共素材要求管理员权限，source_id 固定为 0）
      */
     public static function resolveUploadSourceId(int $adminId = 0, array $adminInfo = [], string $scope = self::SCOPE_MINE): int
@@ -413,14 +427,91 @@ class FileLogic extends BaseLogic
         }
 
         $result = File::whereIn('id', $ids)->select();
-        $StorageDriver = new StorageDriver([
-            'default' => ConfigService::get('storage', 'default', 'local'),
-            'engine'  => ConfigService::get('storage') ?? ['local'=>[]],
-        ]);
-        foreach ($result as $item) {
-            $StorageDriver->delete($item['uri']);
+        if ($result->isEmpty()) {
+            return true;
         }
-        File::destroy($ids);
+
+        $uris = [];
+        foreach ($result as $item) {
+            $uris[] = (string)$item['uri'];
+        }
+
+        try {
+            $safety = MaterialReferenceService::checkUrisProtected($uris);
+        } catch (\Throwable $e) {
+            self::setError('素材引用安全扫描失败，已熔断禁止删除：' . $e->getMessage());
+            return false;
+        }
+        if (!$safety['allowed']) {
+            if (($safety['abort_reason'] ?? '') !== '') {
+                self::setError($safety['abort_reason']);
+                return false;
+            }
+
+            $blocked = (array)($safety['blocked'] ?? []);
+            $items = [];
+            foreach ($blocked as $uri => $sources) {
+                if (count($items) >= 3) {
+                    break;
+                }
+                $items[] = $uri . '（' . implode('、', array_values(array_unique(array_map('strval', (array)$sources)))) . '）';
+            }
+            self::setError('素材正在被业务引用，禁止删除：' . implode('；', $items));
+            return false;
+        }
+
+        // 未引用素材：在事务内原子写入 30 天回收站并软删，不再立即物理删盘
+        \think\facade\Db::transaction(static function () use ($ids, $adminId): void {
+            if (File::hasRecycleColumns()) {
+                $now = time();
+                File::whereIn('id', $ids)->update([
+                    'recycle_expire_time' => $now + File::RECYCLE_RETENTION_DAYS * 86400,
+                    'deleted_by_admin_id' => $adminId,
+                    'update_time' => $now,
+                ]);
+            }
+            File::destroy($ids);
+        });
+        return true;
+    }
+
+    /**
+     * @notes 从 30 天回收站恢复已软删素材
+     * @param $params
+     * @param int $adminId
+     * @param array $adminInfo
+     * @return bool
+     */
+    public static function restore($params, int $adminId = 0, array $adminInfo = []): bool
+    {
+        $ids = self::normalizeIds($params['ids'] ?? []);
+        if (empty($ids)) {
+            self::setError('请选择要恢复的素材');
+            return false;
+        }
+
+        $files = File::onlyTrashed()->whereIn('id', $ids)->select();
+        if ($files->isEmpty()) {
+            self::setError('未找到可恢复的素材');
+            return false;
+        }
+
+        $restorableIds = [];
+        foreach ($files as $file) {
+            if (!self::isMaterialManager($adminId, $adminInfo) && !self::isOwnFile($file, $adminId)) {
+                self::setError('无权限恢复部分素材');
+                return false;
+            }
+            $restorableIds[] = (int)$file['id'];
+        }
+
+        $data = ['delete_time' => null];
+        if (File::hasRecycleColumns()) {
+            $data['recycle_expire_time'] = 0;
+            $data['deleted_by_admin_id'] = 0;
+        }
+
+        File::withTrashed()->whereIn('id', $restorableIds)->update($data);
         return true;
     }
 

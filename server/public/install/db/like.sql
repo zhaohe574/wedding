@@ -914,7 +914,10 @@ CREATE TABLE `la_file` (
   `create_time` int(10) unsigned DEFAULT NULL COMMENT '创建时间',
   `update_time` int(10) DEFAULT NULL COMMENT '更新时间',
   `delete_time` int(10) DEFAULT NULL COMMENT '删除时间',
-  PRIMARY KEY (`id`) USING BTREE
+  `recycle_expire_time` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '回收站保留截止时间戳(0=未进入回收站)',
+  `deleted_by_admin_id` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '软删操作管理员ID',
+  PRIMARY KEY (`id`) USING BTREE,
+  KEY `idx_delete_recycle` (`delete_time`,`recycle_expire_time`) USING BTREE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='文件表';
 CREATE TABLE `la_file_cate` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT COMMENT '主键ID',

@@ -12,11 +12,12 @@ use app\common\model\file\File;
 use app\common\model\file\FileCleanupLog;
 use app\common\service\ConfigService;
 use app\common\service\FileService;
-use app\common\service\storage\Driver as StorageDriver;
+use app\common\service\MaterialReferenceService;
 use FilesystemIterator;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use think\facade\Db;
+use think\facade\Log;
 use Throwable;
 
 class MaterialCleanupLogic extends BaseLogic
@@ -634,24 +635,7 @@ class MaterialCleanupLogic extends BaseLogic
                     ['delete_time', 'null'],
                 ],
             ],
-            [
-                'table' => 'staff_music_track',
-                'fields' => ['audio_url', 'mood_image_url'],
-                'state' => self::REFERENCE_ACTIVE,
-                'label' => '婚礼配乐曲库',
-                'where' => [
-                    ['delete_time', 'null'],
-                ],
-            ],
-            [
-                'table' => 'order_ceremony_program',
-                'fields' => ['acts_json'],
-                'state' => self::REFERENCE_ACTIVE,
-                'label' => '仪式流程方案',
-                'where' => [
-                    ['delete_time', 'null'],
-                ],
-            ],
+            ...MaterialReferenceService::weddingReferenceRules(),
         ];
     }
 
@@ -678,6 +662,8 @@ class MaterialCleanupLogic extends BaseLogic
             'retention_days' => self::DEFAULT_RETENTION_DAYS,
             'scan_scope' => str_replace('\\', '/', rtrim(public_path(), '/\\') . '/' . self::UPLOAD_ROOT),
             'storage_default' => ConfigService::get('storage', 'default', 'local'),
+            'scan_incomplete' => (bool)($result['scan_incomplete'] ?? false),
+            'failed_rules' => (array)($result['failed_rules'] ?? []),
             'scan_time' => date('Y-m-d H:i:s'),
         ];
     }
@@ -710,7 +696,10 @@ class MaterialCleanupLogic extends BaseLogic
             $candidateMap[$candidate['id']] = $candidate;
         }
 
-        $storageDriver = self::localStorageDriver();
+        if (!empty($scan['scan_incomplete'])) {
+            throw new \RuntimeException('素材引用扫描不完整（' . implode('、', (array)($scan['failed_rules'] ?? [])) . '），已熔断禁止执行清理删除');
+        }
+
         $successItems = [];
         $failedItems = [];
         $deletedCount = 0;
@@ -731,7 +720,7 @@ class MaterialCleanupLogic extends BaseLogic
 
             try {
                 if ($candidate['source_type'] === 'registered') {
-                    self::deleteRegisteredCandidate($candidate, $storageDriver);
+                    self::deleteRegisteredCandidate($candidate, $adminId);
                     $registeredCount++;
                 } else {
                     self::deleteOrphanCandidate($candidate);
@@ -781,7 +770,11 @@ class MaterialCleanupLogic extends BaseLogic
     {
         $params = self::normalizeParams($params);
         $cutoffTime = time() - self::DEFAULT_RETENTION_DAYS * 86400;
-        $references = self::collectReferences();
+        $snapshot = self::scanReferenceSnapshot();
+        $references = $snapshot['references'];
+        $failedRules = $snapshot['failed_rules'];
+        $scanIncomplete = $snapshot['scan_incomplete'];
+        $recycledProtected = self::recycledProtectedUris();
         $localFiles = self::scanLocalFiles();
         $registeredFiles = self::registeredFiles();
         $registeredUris = [];
@@ -841,6 +834,12 @@ class MaterialCleanupLogic extends BaseLogic
                 continue;
             }
 
+            if (isset($recycledProtected[$uri])) {
+                $stats['protected_count']++;
+                $stats['protected_size'] += (int)($disk['size'] ?? 0);
+                continue;
+            }
+
             $timestamp = (int)($disk['mtime'] ?? 0);
             $candidate = self::makeOrphanCandidate($uri, $disk, $timestamp);
             $referenceInfo = self::referenceInfo($uri, $references);
@@ -879,6 +878,8 @@ class MaterialCleanupLogic extends BaseLogic
         return [
             'candidates' => $candidates,
             'stats' => $stats,
+            'scan_incomplete' => $scanIncomplete,
+            'failed_rules' => $failedRules,
         ];
     }
 
@@ -915,8 +916,8 @@ class MaterialCleanupLogic extends BaseLogic
                 ->whereNull('delete_time')
                 ->select()
                 ->toArray();
-        } catch (Throwable) {
-            return [];
+        } catch (Throwable $e) {
+            throw new \RuntimeException('素材注册表查询失败：' . $e->getMessage(), 0, $e);
         }
     }
 
@@ -959,18 +960,23 @@ class MaterialCleanupLogic extends BaseLogic
         return $files;
     }
 
-    private static function collectReferences(): array
+    public static function scanReferenceSnapshot(): array
     {
         $references = self::emptyReferenceBuckets();
+        $failedRules = [];
 
         foreach (self::referenceRules() as $rule) {
-            self::collectRuleReferences($references, $rule);
+            self::collectRuleReferences($references, $rule, $failedRules);
         }
 
-        return $references;
+        return [
+            'references' => $references,
+            'failed_rules' => $failedRules,
+            'scan_incomplete' => !empty($failedRules),
+        ];
     }
 
-    private static function collectRuleReferences(array &$references, array $rule): void
+    private static function collectRuleReferences(array &$references, array $rule, array &$failedRules): void
     {
         $table = (string)($rule['table'] ?? '');
         $fields = (array)($rule['fields'] ?? []);
@@ -979,42 +985,67 @@ class MaterialCleanupLogic extends BaseLogic
             return;
         }
 
-        $availableFields = self::existingFields($table, $fields);
-        if (!$availableFields) {
+        // 表确不存在：允许跳过未安装模块表（SHOW TABLES LIKE 转义 _ / % 精确匹配表名）
+        try {
+            $escapedTable = str_replace(['\\', '_', '%'], ['\\\\', '\\_', '\\%'], self::prefixedTableName($table));
+            $tableExists = !empty(Db::query("SHOW TABLES LIKE '" . addslashes($escapedTable) . "'"));
+        } catch (Throwable $e) {
+            $failedRules[] = self::formatFailedRule($rule, $table, $e);
+            Log::error('[MaterialCleanup] 表存在性查询异常：' . self::formatFailedRule($rule, $table, $e));
             return;
         }
-
-        $tableFields = self::getTableFields($table);
-        $sourceFields = self::existingFields($table, (array)($rule['source_fields'] ?? []));
-        $selectFields = array_values(array_unique(array_merge($availableFields, $sourceFields)));
-        $resolverField = (string)($rule['resolver_field'] ?? '');
-        if ($resolverField !== '' && isset($tableFields[$resolverField])) {
-            $selectFields[] = $resolverField;
-        }
-
-        $query = Db::name($table)->field(implode(',', array_values(array_unique($selectFields))));
-        self::applyRuleWhere($query, $tableFields, (array)($rule['where'] ?? []));
-        self::applyRuleWhereAny($query, $tableFields, (array)($rule['where_any'] ?? []));
-        self::applyRuleStatusField($query, $tableFields, $rule);
-        if (!self::ruleContainsField($rule, 'delete_time') && isset($tableFields['delete_time'])) {
-            $query->whereNull('delete_time');
-        }
-        if (!self::applyResolverFilter($query, $tableFields, $rule)) {
+        if (!$tableExists) {
             return;
         }
 
         try {
-            $rows = $query->select()->toArray();
-        } catch (Throwable) {
-            return;
-        }
-
-        foreach ($rows as $row) {
-            $source = self::formatReferenceSource($rule, $row);
-            foreach ($availableFields as $field) {
-                self::extractReferencesFromValue($row[$field] ?? '', $source . '.' . $field, $references[$state]);
+            $availableFields = self::existingFields($table, $fields);
+            if (!$availableFields) {
+                return;
             }
+
+            $tableFields = self::getTableFields($table);
+            $sourceFields = self::existingFields($table, (array)($rule['source_fields'] ?? []));
+            $selectFields = array_values(array_unique(array_merge($availableFields, $sourceFields)));
+            $resolverField = (string)($rule['resolver_field'] ?? '');
+            if ($resolverField !== '' && isset($tableFields[$resolverField])) {
+                $selectFields[] = $resolverField;
+            }
+
+            $query = Db::name($table)->field(implode(',', array_values(array_unique($selectFields))));
+            self::applyRuleWhere($query, $tableFields, (array)($rule['where'] ?? []));
+            self::applyRuleWhereAny($query, $tableFields, (array)($rule['where_any'] ?? []));
+            self::applyRuleStatusField($query, $tableFields, $rule);
+            if (!self::ruleContainsField($rule, 'delete_time') && isset($tableFields['delete_time'])) {
+                $query->whereNull('delete_time');
+            }
+            if (!self::applyResolverFilter($query, $tableFields, $rule)) {
+                return;
+            }
+
+            try {
+                $rows = $query->select()->toArray();
+            } catch (Throwable $e) {
+                $failedRules[] = self::formatFailedRule($rule, $table, $e);
+                Log::error('[MaterialCleanup] 业务表扫描异常：' . self::formatFailedRule($rule, $table, $e));
+                return;
+            }
+
+            foreach ($rows as $row) {
+                $source = self::formatReferenceSource($rule, $row);
+                foreach ($availableFields as $field) {
+                    self::extractReferencesFromValue($row[$field] ?? '', $source . '.' . $field, $references[$state]);
+                }
+            }
+        } catch (Throwable $e) {
+            $failedRules[] = self::formatFailedRule($rule, $table, $e);
+            Log::error('[MaterialCleanup] 表字段查询异常：' . self::formatFailedRule($rule, $table, $e));
         }
+    }
+
+    private static function formatFailedRule(array $rule, string $table, Throwable $e): string
+    {
+        return (string)($rule['label'] ?? $table) . '（' . $e->getMessage() . '）';
     }
 
     private static function extractReferencesFromValue($value, string $source, array &$references): void
@@ -1424,7 +1455,7 @@ class MaterialCleanupLogic extends BaseLogic
         return true;
     }
 
-    private static function deleteRegisteredCandidate(array $candidate, StorageDriver $storageDriver): void
+    private static function deleteRegisteredCandidate(array $candidate, int $adminId): void
     {
         $fileId = (int)($candidate['file_id'] ?? 0);
         $file = File::where('id', $fileId)->findOrEmpty();
@@ -1437,8 +1468,12 @@ class MaterialCleanupLogic extends BaseLogic
             throw new \RuntimeException('素材路径已变化，已跳过');
         }
 
-        if ($candidate['exists'] && !$storageDriver->delete($uri)) {
-            throw new \RuntimeException('本地文件删除失败');
+        // 30 天软删进入回收站，不再立即物理删盘
+        if (File::hasRecycleColumns()) {
+            File::where('id', $fileId)->update([
+                'recycle_expire_time' => time() + File::RECYCLE_RETENTION_DAYS * 86400,
+                'deleted_by_admin_id' => $adminId,
+            ]);
         }
 
         File::destroy([$fileId]);
@@ -1457,12 +1492,40 @@ class MaterialCleanupLogic extends BaseLogic
         }
     }
 
-    private static function localStorageDriver(): StorageDriver
+    private static function recycledProtectedUris(): array
     {
-        return new StorageDriver([
-            'default' => 'local',
-            'engine' => ConfigService::get('storage') ?? ['local' => []],
-        ], 'local');
+        $hasRecycle = File::hasRecycleColumns();
+        $fields = $hasRecycle ? 'uri,delete_time,recycle_expire_time' : 'uri,delete_time';
+        try {
+            $rows = Db::name('file')
+                ->field($fields)
+                ->whereNotNull('delete_time')
+                ->select()
+                ->toArray();
+        } catch (Throwable $e) {
+            throw new \RuntimeException('回收站保护扫描失败：' . $e->getMessage(), 0, $e);
+        }
+
+        $now = time();
+        $protected = [];
+        foreach ($rows as $row) {
+            if ($hasRecycle && (int)($row['recycle_expire_time'] ?? 0) > 0) {
+                $inProtection = (int)$row['recycle_expire_time'] > $now;
+            } else {
+                $inProtection = ((int)($row['delete_time'] ?? 0) + File::RECYCLE_RETENTION_DAYS * 86400) > $now;
+            }
+
+            if (!$inProtection) {
+                continue;
+            }
+
+            $uri = self::normalizeUploadUri((string)($row['uri'] ?? ''));
+            if ($uri !== '') {
+                $protected[$uri] = true;
+            }
+        }
+
+        return $protected;
     }
 
     private static function writeCleanupLog(int $adminId, array $data): void
@@ -1663,7 +1726,16 @@ class MaterialCleanupLogic extends BaseLogic
 
     private static function tableExists(string $table): bool
     {
-        return (bool)self::getTableFields($table);
+        try {
+            return (bool)self::getTableFields($table);
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    private static function prefixedTableName(string $table): string
+    {
+        return (string)config('database.connections.mysql.prefix', 'la_') . $table;
     }
 
     private static function getTableFields(string $table): array
@@ -1672,12 +1744,8 @@ class MaterialCleanupLogic extends BaseLogic
             return self::$tableFields[$table];
         }
 
-        try {
-            $fields = Db::name($table)->getFields();
-            self::$tableFields[$table] = is_array($fields) ? $fields : [];
-        } catch (Throwable) {
-            self::$tableFields[$table] = [];
-        }
+        $fields = Db::name($table)->getFields();
+        self::$tableFields[$table] = is_array($fields) ? $fields : [];
 
         return self::$tableFields[$table];
     }
