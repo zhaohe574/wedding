@@ -376,6 +376,13 @@
                                     @click="goCopyTemplates(item.order_id, 0)"
                                 />
                                 <base-button
+                                    text="转发给客户"
+                                    variant="gold"
+                                    size="sm"
+                                    :block="false"
+                                    @click="openOrderShare(item)"
+                                />
+                                <base-button
                                     v-if="!isCommercialOrder(item)"
                                     text="新人档案"
                                     variant="ghost"
@@ -519,6 +526,12 @@
                 </template>
             </view>
         </view>
+        <staff-order-share-sheet
+            v-model="shareSheetVisible"
+            :target="shareTarget"
+            @prepare-share="prepareOrderShare"
+            @questionnaire-sent="reload"
+        />
         <app-toast />
     </page-shell>
 </template>
@@ -528,7 +541,7 @@
  * 服务日作战面板：聚合当日全部平台订单、线下档期、新人问卷避讳、同场团队与履约动作。
  */
 import { computed, onUnmounted, reactive, ref, watch } from 'vue'
-import { onLoad, onShow } from '@dcloudio/uni-app'
+import { onLoad, onShareAppMessage, onShow } from '@dcloudio/uni-app'
 import {
     ORDER_STATUS_NAME_MAP,
     ORDER_STATUS_TONE,
@@ -550,6 +563,8 @@ import {
     type StaffServiceDayQuestionnaireHighlight
 } from '@/api/staff'
 import StaffGuard from '../../components/staff-guard/staff-guard.vue'
+import StaffOrderShareSheet from '../../components/staff-order-share-sheet/staff-order-share-sheet.vue'
+import { useStaffOrderShare } from '../../composables/useStaffOrderShare'
 import { useStaffGuard } from '@/composables/useStaffGuard'
 import { toast } from '@/composables/useToast'
 import { navigate } from '@/utils/link'
@@ -580,6 +595,14 @@ const error = ref(false)
 const hasLoadedOnce = ref(false)
 const busyKey = ref('')
 const checklistState = reactive<Record<string, boolean>>({})
+
+const {
+    shareSheetVisible,
+    shareTarget,
+    openOrderShareSheet,
+    prepareOrderShare,
+    resolveOrderShareMessage
+} = useStaffOrderShare()
 
 let firstShow = true
 
@@ -693,6 +716,27 @@ function manualStatusTone(status: number): Tone {
 
 function isCommercialOrder(item: any): boolean {
     return Boolean(item?.is_commercial) || Number(item?.order_type) === 4
+}
+
+/** 待到付状态才有必要发付款卡：订单在待支付且支付状态不是已支付 */
+function isUnpaidOrderItem(item: StaffServiceDayOrderItem): boolean {
+    return Number(item.order_status) === 1 && String(item.pay_status_desc || '').trim() !== '已支付'
+}
+
+function openOrderShare(item: StaffServiceDayOrderItem): void {
+    if (!item?.order_id) return
+    openOrderShareSheet({
+        orderId: item.order_id,
+        customerName: String((item as any).customer_name || item.contact_name || ''),
+        isCommercial: isCommercialOrder(item),
+        isUnpaid: isUnpaidOrderItem(item),
+        questionnaire: item.questionnaire || null,
+        canSendQuestionnaire:
+            !isCommercialOrder(item) &&
+            (!item.questionnaire ||
+                item.questionnaire.status === 0 ||
+                item.questionnaire.status === 3)
+    })
 }
 
 function isTabooHighlight(item: StaffServiceDayQuestionnaireHighlight): boolean {
@@ -971,6 +1015,8 @@ async function init(forceGuard = false): Promise<void> {
     await fetchPanel()
     hasLoadedOnce.value = true
 }
+
+onShareAppMessage((res) => resolveOrderShareMessage(res))
 
 onLoad((options?: Record<string, any>) => {
     firstShow = true

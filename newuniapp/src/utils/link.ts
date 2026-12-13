@@ -244,6 +244,7 @@ const IMPLEMENTED = new Set<string>([
     '/packages/pkg-user/pages/wallet/wallet',
     '/packages/pkg-staff/pages/order-list/order-list',
     '/packages/pkg-staff/pages/order-detail/order-detail',
+    '/packages/pkg-staff/pages/order-create/order-create',
     '/packages/pkg-staff/pages/schedule/schedule',
     '/packages/pkg-staff/pages/center/center',
     '/packages/pkg-staff/pages/activity-checkin/activity-checkin',

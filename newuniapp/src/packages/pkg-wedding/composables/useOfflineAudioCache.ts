@@ -28,6 +28,13 @@ export interface OfflineAudioProgress {
 export interface OfflineAudioDownloadResult {
     cachedCount: number
     failedCount: number
+    unsupported?: boolean
+}
+
+export interface OfflineAudioCacheStats {
+    cachedCount: number
+    totalBytes: number
+    formattedSize: string
 }
 
 interface OfflineAudioCacheRecord {
@@ -230,12 +237,7 @@ export async function downloadAllTracks(
 ): Promise<OfflineAudioDownloadResult> {
     const fs = getFileSystem()
     if (!fs) {
-        uni.showToast({
-            title: '当前环境不支持离线缓存，将使用在线播放',
-            icon: 'none',
-            duration: 2200
-        })
-        return { cachedCount: 0, failedCount: 0 }
+        return { cachedCount: 0, failedCount: 0, unsupported: true }
     }
 
     const unique: OfflineAudioManifestItem[] = []
@@ -364,9 +366,37 @@ export function clearWorkspaceCache(workspaceId: number): void {
     }
 }
 
+export function getCacheStats(workspaceId: number): OfflineAudioCacheStats {
+    const map = getCachedMap(workspaceId)
+    const paths = Object.values(map)
+    const fs = getFileSystem()
+    let totalBytes = 0
+    if (fs && typeof fs.statSync === 'function') {
+        for (const p of paths) {
+            try {
+                const stat = fs.statSync(p)
+                if (stat && Number.isFinite(Number(stat.size))) {
+                    totalBytes += Number(stat.size)
+                }
+            } catch {
+                /* 忽略单文件统计异常 */
+            }
+        }
+    }
+    const mb = totalBytes / (1024 * 1024)
+    const formattedSize =
+        totalBytes <= 0 ? '' : mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.max(1, Math.round(totalBytes / 1024))} KB`
+    return {
+        cachedCount: paths.length,
+        totalBytes,
+        formattedSize
+    }
+}
+
 export function useOfflineAudioCache() {
     return {
         getCachedMap,
+        getCacheStats,
         resolveLocalSrc,
         downloadAllTracks,
         cleanupExpiredCaches,

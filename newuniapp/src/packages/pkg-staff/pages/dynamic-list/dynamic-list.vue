@@ -97,10 +97,10 @@
                         </view>
                         <text v-if="rejectText(item)" class="reason">{{ rejectText(item) }}</text>
                         <!-- 卡片操作：待审/已发布可编辑；删除全状态可用（showModal 二次确认）。
-                             灰度关闭时整行隐藏 -->
-                        <view v-if="canWrite" class="ops">
+                             灰度关闭时写操作隐藏，但已发布动态仍可转发 -->
+                        <view v-if="canWrite || canShareDynamic(item)" class="ops">
                             <view
-                                v-if="canEdit(item)"
+                                v-if="canWrite && canEdit(item)"
                                 hover-class="is-pressed"
                                 class="ops__btn"
                                 :aria-label="`编辑动态：${item.title || ''}`"
@@ -109,6 +109,7 @@
                                 <text class="ops__text">编辑</text>
                             </view>
                             <view
+                                v-if="canWrite"
                                 hover-class="is-pressed"
                                 class="ops__btn"
                                 :aria-label="`删除动态：${item.title || ''}`"
@@ -116,6 +117,18 @@
                             >
                                 <text class="ops__text ops__text--danger">删除</text>
                             </view>
+                            <button
+                                v-if="canShareDynamic(item)"
+                                class="ops__btn ops__btn--share"
+                                open-type="share"
+                                :data-dynamic-id="item.id"
+                                :data-dynamic-title="item.title || item.content || ''"
+                                :data-dynamic-cover="dynamicCover(item)"
+                                @tap.stop
+                            >
+                                <tn-icon name="share" :size="22" />
+                                <text class="ops__text ops__text--brand">转发</text>
+                            </button>
                         </view>
                     </base-card>
                 </view>
@@ -137,7 +150,7 @@
  * 用户端「浏览」动态的页面在 pkg-catalog/case-list；这里管理的是自己发布的。
  */
 import { computed, onUnmounted, ref, watch } from 'vue'
-import { onLoad, onShow } from '@dcloudio/uni-app'
+import { onLoad, onShareAppMessage, onShow } from '@dcloudio/uni-app'
 import { DynamicStatus, DYNAMIC_STATUS_NAME_MAP } from '@shared/contracts'
 import { getStaffDynamicList, staffDynamicDelete } from '@/api/staff-center'
 import StaffGuard from '../../components/staff-guard/staff-guard.vue'
@@ -149,6 +162,8 @@ import { navigate } from '@/utils/link'
 import { toast } from '@/composables/useToast'
 import { haptic } from '@/utils/haptics'
 import { schemeColor } from '@/utils/scheme-color'
+import { buildShare } from '@/utils/share'
+import { STAFF_DETAIL_PATH } from '@/utils/share-lock'
 
 const TABS = [
     { key: '', label: '全部' },
@@ -177,6 +192,7 @@ const {
     guardReason,
     guardError,
     guardAllowed,
+    guardStaffId,
     verify,
     onGuardRetry,
     onGuardAction
@@ -233,6 +249,22 @@ function rejectText(item: any) {
 
 function canEdit(item: any) {
     return EDITABLE_STATUS.has(Number(item?.status))
+}
+
+/** 已发布动态才允许转发（待审 / 已下架 / 已拒绝不对外） */
+function canShareDynamic(item: any): boolean {
+    return Number(item?.status) === DynamicStatus.PUBLISHED
+}
+
+/** 动态封面：显式封面 > 视频封面 > 媒体封面 > 图文首图 */
+function dynamicCover(item: any): string {
+    return (
+        item?.cover ||
+        item?.video_cover ||
+        item?.media_cover ||
+        (Array.isArray(item?.images) ? item.images[0] : '') ||
+        ''
+    )
 }
 
 function goPublish() {
@@ -334,6 +366,29 @@ async function init(forceGuard = false) {
 }
 
 onLoad(() => void init())
+
+onShareAppMessage((res: any) => {
+    const ds = res?.target?.dataset || {}
+    const dynamicId = Number(ds.dynamicId || 0)
+    if (res?.from === 'button' && dynamicId > 0) {
+        return buildShare({
+            title: String(ds.dynamicTitle || ''),
+            suffix: ' · 婚礼动态',
+            path: '/packages/pkg-catalog/pages/feed-detail/feed-detail',
+            query: { id: dynamicId },
+            imageUrls: [String(ds.dynamicCover || '')],
+            pageKey: 'feed_detail'
+        })
+    }
+    if (guardStaffId.value <= 0) {
+        return buildShare({ path: '/pages/index/index' })
+    }
+    return buildShare({
+        path: STAFF_DETAIL_PATH,
+        query: { id: guardStaffId.value, share: '1' },
+        pageKey: 'staff_detail'
+    })
+})
 
 onShow(() => {
     if (hasLoaded && guardAllowed.value) {
@@ -537,6 +592,24 @@ async function onRefresh(done: () => void) {
 
         &--danger {
             color: var(--c-danger);
+        }
+
+        &--brand {
+            color: var(--c-brand-text);
+        }
+    }
+
+    /* 原生转发按钮：抹平微信默认边框与底色，与文字按钮同高同形 */
+    &__btn--share {
+        gap: var(--sp-1);
+        margin: 0;
+        border: none;
+        background: transparent;
+        color: var(--c-brand-text);
+        line-height: var(--lh-none);
+
+        &::after {
+            border: none;
         }
     }
 }

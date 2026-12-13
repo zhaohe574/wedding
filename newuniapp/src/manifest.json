@@ -72,6 +72,9 @@
            首页首帧要等所有组件登记完成，冷启动会出现「页面已存在但内容空白」。
            本项目没有动态 <component :is>，静态声明足够，开这个只会更快。 */
         "lazyCodeLoading" : "requiredComponents",
+        /* 时间轴地点「地图选点」需要声明 chooseLocation 隐私接口，
+           未声明时真机调用 wx.chooseLocation 会直接 fail。 */
+        "requiredPrivateInfos" : ["chooseLocation"],
         "__usePrivacyCheck__": true,
         "usingComponents" : true
     },

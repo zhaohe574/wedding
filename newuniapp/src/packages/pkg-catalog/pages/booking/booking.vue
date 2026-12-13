@@ -343,7 +343,7 @@
  * 锁档状态机 / 角色选人 / 核价下单分别下沉到同目录 composables 与子组件。
  */
 import { computed, nextTick, reactive, ref, watch } from 'vue'
-import { onLoad, onPageScroll, onShow, onUnload } from '@dcloudio/uni-app'
+import { onLoad, onPageScroll, onShareAppMessage, onShow, onUnload } from '@dcloudio/uni-app'
 import { formatDate, parseDateValue } from '@shared/utils/format'
 import { getScheduleRule, getStaffDetail } from '@/api/catalog'
 import { getNavBarHeight } from '@/platform/device'
@@ -358,7 +358,9 @@ import { navigate } from '@/utils/link'
 import { sortStaffPackages } from '@/utils/package-sort'
 import { EMPTY_REGION, hasRegionContext, regionParams, type RegionContext } from '@/utils/region'
 import { resolveErrorView } from '@/utils/resolveErrorView'
+import { buildShare, enableShareMenu } from '@/utils/share'
 import {
+    activateShareLock,
     getLockedStaffDetailUrl,
     isShareLocked,
     lockedStaffId,
@@ -1295,11 +1297,20 @@ onUnload(() => {
 })
 
 onLoad((options: any) => {
+    enableShareMenu()
     if (!appStore.configLoaded) appStore.getConfig().catch(() => undefined)
     // 提前预热订单进度订阅模板缓存，确保用户点击提交预约时 requestSubscribe 留在手势同步栈内
     preloadSubscribeTemplates(['order_update']).catch(() => undefined)
     staffId.value = Number(options?.staff_id || 0)
     packageId.value = Number(options?.package_id || 0)
+    // 分享 / 扫码进入：只锁到这位服务人员，防止顺着返回与站内链接溜进别人的主页
+    if (
+        staffId.value > 0 &&
+        (String(options?.share || '') === '1' ||
+            String(options?.from || '').toLowerCase() === 'share')
+    ) {
+        activateShareLock(staffId.value)
+    }
     if (!staffId.value) {
         error.value = true
         loading.value = false
@@ -1316,6 +1327,21 @@ onLoad((options: any) => {
         load().then(() => {
             if (!date.value || !regionReady.value) nextTick(() => openDatePicker())
         })
+    })
+})
+
+onShareAppMessage(() => {
+    const name = String(staffName.value || '').trim()
+    const pkg = String(currentPackageName.value || '').trim()
+    return buildShare({
+        title: [name, pkg].filter(Boolean).join(' · '),
+        suffix: ' · 在线预约',
+        path: '/packages/pkg-catalog/pages/booking/booking',
+        query: {
+            staff_id: staffId.value || undefined,
+            package_id: packageId.value || undefined,
+            share: staffId.value > 0 ? '1' : undefined
+        }
     })
 })
 </script>

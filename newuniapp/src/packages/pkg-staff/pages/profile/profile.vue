@@ -79,10 +79,21 @@
                     </view>
 
                     <view class="hero__foot">
-                        <text class="hero__foot-item t-num">工号 {{ info.sn || '—' }}</text>
-                        <text v-if="joinedText" class="hero__foot-item t-num"
-                            >入驻 {{ joinedText }}</text
+                        <view class="hero__foot-meta">
+                            <text class="hero__foot-item t-num">工号 {{ info.sn || '—' }}</text>
+                            <text v-if="joinedText" class="hero__foot-item t-num"
+                                >入驻 {{ joinedText }}</text
+                            >
+                        </view>
+                        <button
+                            v-if="shareStaffId > 0"
+                            class="hero__share press-spring"
+                            open-type="share"
+                            aria-label="转发个人主页"
                         >
+                            <tn-icon name="share" :size="20" />
+                            <text class="hero__share-t">转发主页</text>
+                        </button>
                     </view>
                 </view>
 
@@ -218,7 +229,7 @@
  * 改动是否可展示由审核状态决定，编辑页说了不算，这里说了算。
  */
 import { computed, reactive, ref } from 'vue'
-import { onShow } from '@dcloudio/uni-app'
+import { onShareAppMessage, onShow } from '@dcloudio/uni-app'
 import { formatDate } from '@shared/utils/format'
 import { getStaffCenterProfile } from '@/api/staff-center'
 import StaffGuard from '../../components/staff-guard/staff-guard.vue'
@@ -227,6 +238,8 @@ import { useStaffWriteGate } from '@/composables/useStaffWriteGate'
 import { resolveErrorView } from '@/utils/resolveErrorView'
 import { navigate } from '@/utils/link'
 import { toast } from '@/composables/useToast'
+import { buildShare } from '@/utils/share'
+import { STAFF_DETAIL_PATH } from '@/utils/share-lock'
 import type { LoadPhase } from '@/api/types'
 
 const certificatePath = '/packages/pkg-staff/pages/certificate-list/certificate-list'
@@ -238,6 +251,7 @@ const {
     guardReason,
     guardError,
     guardAllowed,
+    guardStaffId,
     verify,
     onGuardRetry,
     onGuardAction
@@ -289,6 +303,9 @@ const ratingText = computed(() => {
     return rating.toFixed(1)
 })
 const joinedText = computed(() => formatDate(info.create_time, 'YYYY-MM-DD'))
+
+/** 转发名片的服务人员 ID：资料接口未下发 id 时回落到守卫快照 */
+const shareStaffId = computed(() => Number((info as any).id || guardStaffId.value || 0))
 const profileMeta = computed(() => {
     const years = toNumber(info.experience_years)
     return [
@@ -452,6 +469,21 @@ async function load(forceGuard = false) {
     }
 }
 
+onShareAppMessage(() => {
+    if (shareStaffId.value <= 0) {
+        return buildShare({ path: '/pages/index/index' })
+    }
+    const name = String(info.name || '').trim()
+    const category = String(info.category_name || '').trim()
+    return buildShare({
+        title: [name, category].filter(Boolean).join(' · '),
+        path: STAFF_DETAIL_PATH,
+        query: { id: shareStaffId.value, share: '1' },
+        imageUrls: [info.avatar],
+        pageKey: 'staff_detail'
+    })
+})
+
 onShow(() => {
     void load()
 })
@@ -602,6 +634,41 @@ function onRefresh(done: () => void) {
         margin-top: var(--sp-4);
         padding-top: var(--sp-3);
         border-top: 1rpx solid var(--c-dark-3);
+    }
+
+    &__foot-meta {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--sp-2);
+    }
+
+    &__share {
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6rpx;
+        min-height: 60rpx;
+        margin: 0;
+        padding: 0 var(--sp-2);
+        border: 1rpx solid var(--c-brand-soft);
+        border-radius: var(--r-pill);
+        background: var(--c-dark-3);
+        color: var(--c-brand-soft);
+        font-size: var(--fs-xs);
+        line-height: var(--lh-none);
+
+        &::after {
+            border: none;
+        }
+    }
+
+    &__share-t {
+        color: var(--c-brand-soft);
+        white-space: nowrap;
     }
 
     &__foot-item {

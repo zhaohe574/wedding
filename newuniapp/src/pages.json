@@ -1098,6 +1098,19 @@
                     "meta": { "auth": false }
                 },
                 {
+                    "path": "pages/couple-timeline/couple-timeline",
+                    "style": {
+                        // #ifndef H5
+                        "navigationStyle": "custom",
+                        // #endif
+                        // #ifdef H5
+                        "navigationBarTitleText": "全天时间轴",
+                        // #endif
+                        "enablePullDownRefresh": false
+                    },
+                    "meta": { "auth": false }
+                },
+                {
                     "path": "pages/director-soundpad/director-soundpad",
                     "style": {
                         // #ifndef H5
@@ -1132,6 +1145,32 @@
                         // #endif
                         // #ifdef H5
                         "navigationBarTitleText": "婚礼声音纪念卡",
+                        // #endif
+                        "enablePullDownRefresh": false
+                    },
+                    "meta": { "auth": false }
+                },
+                {
+                    "path": "pages/speech-invite/speech-invite",
+                    "style": {
+                        // #ifndef H5
+                        "navigationStyle": "custom",
+                        // #endif
+                        // #ifdef H5
+                        "navigationBarTitleText": "致辞提报",
+                        // #endif
+                        "enablePullDownRefresh": false
+                    },
+                    "meta": { "auth": false }
+                },
+                {
+                    "path": "pages/couple-meta/couple-meta",
+                    "style": {
+                        // #ifndef H5
+                        "navigationStyle": "custom",
+                        // #endif
+                        // #ifdef H5
+                        "navigationBarTitleText": "称呼与避讳",
                         // #endif
                         "enablePullDownRefresh": false
                     },

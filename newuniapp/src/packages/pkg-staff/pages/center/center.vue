@@ -60,15 +60,26 @@
                                 <text>{{ profile.status_desc || '状态待确认' }}</text>
                             </view>
                         </view>
-                        <view
-                            class="hero__profile-link"
-                            hover-class="is-pressed"
-                            aria-role="button"
-                            aria-label="查看我的资料"
-                            @tap="goProfile"
-                        >
-                            <text>我的资料</text>
-                            <tn-icon name="right" :size="22" class="hero__profile-icon" />
+                        <view class="hero__top-ops">
+                            <button
+                                v-if="shareStaffId > 0"
+                                class="hero__share press-spring"
+                                open-type="share"
+                                aria-label="转发个人主页"
+                            >
+                                <tn-icon name="share" :size="22" />
+                                <text class="hero__share-t">转发主页</text>
+                            </button>
+                            <view
+                                class="hero__profile-link"
+                                hover-class="is-pressed"
+                                aria-role="button"
+                                aria-label="查看我的资料"
+                                @tap="goProfile"
+                            >
+                                <text>我的资料</text>
+                                <tn-icon name="right" :size="22" class="hero__profile-icon" />
+                            </view>
                         </view>
                     </view>
 
@@ -319,7 +330,7 @@
  * 订单履约、档期管理、结算收款/补交、候补通知已按 P1 能力陆续接入。
  */
 import { computed, onUnmounted, reactive, ref, watch } from 'vue'
-import { onShow } from '@dcloudio/uni-app'
+import { onShareAppMessage, onShow } from '@dcloudio/uni-app'
 import {
     ORDER_STATUS_NAME_MAP,
     ORDER_STATUS_TONE,
@@ -335,6 +346,8 @@ import { useBadgeStore } from '@/stores/badge'
 import { resolveErrorView } from '@/utils/resolveErrorView'
 import { navigate } from '@/utils/link'
 import { toast } from '@/composables/useToast'
+import { buildShare } from '@/utils/share'
+import { STAFF_DETAIL_PATH } from '@/utils/share-lock'
 import type { LoadPhase } from '@/api/types'
 
 const { canWrite } = useStaffWriteGate()
@@ -344,6 +357,7 @@ const {
     guardReason,
     guardError,
     guardAllowed,
+    guardStaffId,
     verify,
     onGuardRetry,
     onGuardAction
@@ -389,6 +403,9 @@ const auditTone = computed(() => {
     if (status === 2) return 'danger'
     return 'warning'
 })
+
+/** 转发名片的服务人员 ID：profile 未下发 id 时回落到守卫快照 */
+const shareStaffId = computed(() => Number((profile as any).id || guardStaffId.value || 0))
 
 const focusMetrics = computed(() => [
     {
@@ -782,6 +799,21 @@ async function load(forceGuard = false) {
     }
 }
 
+onShareAppMessage(() => {
+    if (shareStaffId.value <= 0) {
+        return buildShare({ path: '/pages/index/index' })
+    }
+    const name = String(profile.name || '').trim()
+    const category = String(profile.category_name || '').trim()
+    return buildShare({
+        title: [name, category].filter(Boolean).join(' · '),
+        path: STAFF_DETAIL_PATH,
+        query: { id: shareStaffId.value, share: '1' },
+        imageUrls: [profile.avatar],
+        pageKey: 'staff_detail'
+    })
+})
+
 onShow(() => {
     void load()
 })
@@ -812,10 +844,12 @@ function onRefresh(done: () => void) {
     animation: hero-in 320ms var(--ease-out) both;
 
     &__top,
+    &__top-ops,
     &__badges,
     &__role,
     &__status,
     &__profile-link,
+    &__share,
     &__person,
     &__name-row,
     &__rating {
@@ -826,6 +860,35 @@ function onRefresh(done: () => void) {
     &__top {
         justify-content: space-between;
         gap: var(--sp-2);
+    }
+
+    &__top-ops {
+        flex-shrink: 0;
+        gap: var(--sp-2);
+    }
+
+    &__share {
+        flex-shrink: 0;
+        justify-content: center;
+        gap: 6rpx;
+        min-height: 64rpx;
+        margin: 0;
+        padding: 0 var(--sp-2);
+        border: 1rpx solid var(--c-brand-soft);
+        border-radius: var(--r-pill);
+        background: var(--c-on-dark-fill-1);
+        color: var(--c-brand-soft);
+        font-size: var(--fs-xs);
+        line-height: var(--lh-none);
+
+        &::after {
+            border: none;
+        }
+    }
+
+    &__share-t {
+        color: var(--c-brand-soft);
+        white-space: nowrap;
     }
 
     &__badges {

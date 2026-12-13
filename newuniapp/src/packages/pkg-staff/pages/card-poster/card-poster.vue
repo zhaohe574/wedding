@@ -103,7 +103,7 @@
                                     }}
                                 </text>
                                 <text class="business-card__price t-num">{{
-                                    card.staff.price_text || '详询档期报价'
+                                    cardPriceText
                                 }}</text>
                             </view>
                         </view>
@@ -115,11 +115,17 @@
                                 >
                                 <text class="metric-item__label">综合口碑</text>
                             </view>
-                            <view class="metric-item">
+                            <view v-if="card.staff.order_count > 0" class="metric-item">
                                 <text class="metric-item__val t-num"
                                     >{{ card.staff.order_count }} 场</text
                                 >
                                 <text class="metric-item__label">累计服务</text>
+                            </view>
+                            <view v-else-if="card.staff.experience_years > 0" class="metric-item">
+                                <text class="metric-item__val t-num"
+                                    >{{ card.staff.experience_years }} 年</text
+                                >
+                                <text class="metric-item__label">从业资历</text>
                             </view>
                             <view class="metric-item">
                                 <text class="metric-item__val t-num"
@@ -305,6 +311,7 @@ import { onLoad, onShareAppMessage, onShow } from '@dcloudio/uni-app'
 import { getStaffBusinessCard, type StaffBusinessCard } from '@/api/staff'
 import StaffGuard from '../../components/staff-guard/staff-guard.vue'
 import BusinessCardCanvas from '../../components/business-card-canvas/business-card-canvas.vue'
+import { formatCardPrice } from '../../components/business-card-canvas/painter'
 import SchedulePosterEditor from '../../components/schedule-poster-editor/schedule-poster-editor.vue'
 import { useBrand } from '@/composables/useBrand'
 import { useStaffGuard } from '@/composables/useStaffGuard'
@@ -336,6 +343,9 @@ const cardAdminBadges = computed(() =>
 )
 
 const cardTeamBadge = computed(() => card.value?.staff?.team_badge || null)
+
+/** 报价规范化展示（纯数字自动补 ¥ 与千分位） */
+const cardPriceText = computed(() => formatCardPrice(card.value?.staff?.price_text))
 
 /** 名片工作手机号：预览 / 复制 / Canvas 一律用完整号码 */
 const cardMobile = computed(() =>
@@ -471,10 +481,14 @@ async function handleSaveCardImage(): Promise<void> {
 function handleCopyCardText(): void {
     if (!card.value?.staff) return
     const s = card.value.staff
+    const expParts = [
+        s.experience_years > 0 ? `从业 ${s.experience_years} 年` : '',
+        s.order_count > 0 ? `累计服务 ${s.order_count} 场` : ''
+    ].filter(Boolean)
     const lines = [
         `${s.name} · ${s.category_name || '认证婚礼人'}`,
-        s.experience_years > 0 ? `从业 ${s.experience_years} 年 | 累计服务 ${s.order_count} 场` : `累计服务 ${s.order_count} 场`,
-        `参考报价：${s.price_text || '欢迎详询'}`,
+        expParts.join(' | '),
+        `参考报价：${cardPriceText.value}`,
         `近14天可约：${card.value.available_days_14d} 天`,
         cardMobile.value ? `联系电话：${cardMobile.value}` : '',
         s.intro ? `服务简介：${s.intro}` : ''
@@ -703,8 +717,8 @@ onShow(() => {
     }
 
     &__metrics {
-        display: grid;
-        grid-template-columns: repeat(3, 1fr);
+        display: flex;
+        align-items: center;
         padding: var(--sp-2) 0;
         border-top: 1rpx solid var(--c-line-strong);
         border-bottom: 1rpx solid var(--c-line-strong);
@@ -772,6 +786,7 @@ onShow(() => {
 }
 
 .metric-item {
+    flex: 1;
     display: flex;
     flex-direction: column;
     align-items: center;

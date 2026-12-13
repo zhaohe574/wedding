@@ -1,184 +1,253 @@
 <template>
     <page-shell :title="pageTitle" bg="page" :show-back="true">
         <view class="page" :class="{ 'is-large': largeActive }">
-            <!-- 加载 -->
             <view v-if="loading" class="state">
-                <view class="state__sk state__sk--hero" />
-                <view class="state__sk state__sk--block" />
-                <view class="state__sk state__sk--block" />
+                <view class="sk sk--hero" />
+                <view class="sk sk--card" />
             </view>
 
-            <!-- 加载失败 -->
             <view v-else-if="errorText && !card" class="state state--center">
                 <text class="state__title">任务卡暂时打不开</text>
                 <text class="state__desc">{{ errorText }}</text>
-                <view class="state__btn" hover-class="is-pressed" @tap="load">重新加载</view>
+                <view class="state__btn press-spring" @tap="load()">
+                    <text class="state__btn-t">重新加载</text>
+                </view>
             </view>
 
             <template v-else-if="card">
-                <!-- 婚礼头部 -->
+                <!-- 婚礼头卡 -->
                 <view class="hero">
-                    <text class="hero__eyebrow">WEDDING DAY</text>
+                    <view class="hero__top">
+                        <text class="hero__role">{{ card.role_label }}</text>
+                        <view class="hero__ops">
+                            <button class="op op--share press-spring" open-type="share">
+                                <tn-icon name="share" :size="20" />
+                                <text class="op__t">转发</text>
+                            </button>
+                            <view class="op press-spring" @tap="refresh">
+                                <tn-icon name="clock" :size="20" />
+                                <text class="op__t">{{ refreshing ? '同步中' : '刷新' }}</text>
+                            </view>
+                            <view
+                                v-if="isParents"
+                                class="op op--gold press-spring"
+                                @tap="isLargeFont = !isLargeFont"
+                            >
+                                <text class="op__t">{{ isLargeFont ? '标准字' : '超大字' }}</text>
+                            </view>
+                        </view>
+                    </view>
+
                     <view class="hero__names">
                         <text class="hero__name">{{ card.wedding_header.groom_name || '新郎' }}</text>
                         <text class="hero__amp">&</text>
                         <text class="hero__name">{{ card.wedding_header.bride_name || '新娘' }}</text>
                     </view>
-                    <text class="hero__date">{{ dateText }}</text>
+                    <text class="hero__meta t-num">{{ dateText }}</text>
                     <text v-if="card.wedding_header.venue_name" class="hero__venue">{{
                         card.wedding_header.venue_name
                     }}</text>
+                </view>
 
-                    <view class="hero__ops">
-                        <view class="op" hover-class="is-pressed" @tap="refresh">
-                            <tn-icon name="clock" :size="22" class="op__ic" />
-                            <text class="op__text">{{ refreshing ? '同步中…' : '刷新时间' }}</text>
+                <!-- 视角切换 -->
+                <view class="sides">
+                    <view
+                        v-for="opt in SIDE_OPTIONS"
+                        :key="opt.value"
+                        class="side-pill"
+                        :class="{ 'is-on': side === opt.value }"
+                        @tap="changeSide(opt.value)"
+                    >
+                        <text class="side-pill__t">{{ opt.label }}</text>
+                    </view>
+                </view>
+
+                <!-- 顺延实时横幅 -->
+                <view v-if="activeDelayMin !== 0" class="delay-banner">
+                    <tn-icon name="tips" :size="26" />
+                    <text class="delay-banner__t">
+                        现场时刻已{{ activeDelayMin > 0 ? '顺延 +' : '提前 ' }}{{ Math.abs(activeDelayMin) }} 分钟 ·
+                        以下均为最新时刻
+                    </text>
+                </view>
+
+                <!-- 聚焦卡：接下来这一步（父母/伴娘/总管） -->
+                <view v-if="role !== 'car_captain' && nextNode" class="next-card">
+                    <text class="next-card__eyebrow">接下来这一步</text>
+                    <view class="next-card__row">
+                        <text class="next-card__time t-num">{{ nextNode.effective_time }}</text>
+                        <text class="next-card__title">{{ nextNode.title }}</text>
+                    </view>
+                    <text v-if="nodeLocation(nextNode)" class="next-card__loc">{{
+                        nodeLocation(nextNode)
+                    }}</text>
+                    <text v-if="roleTip(nextNode)" class="next-card__tip">{{ roleTip(nextNode) }}</text>
+                    <view class="next-card__ops">
+                        <view
+                            v-if="nodeContact(nextNode)"
+                            class="next-card__btn press-spring"
+                            @tap="callNodeContact(nextNode)"
+                        >
+                            <tn-icon name="phone" :size="24" />
+                            <text class="next-card__btn-t">致电 {{ nodeContactName(nextNode) }}</text>
                         </view>
                         <view
-                            v-if="isParents"
-                            class="op op--font"
-                            hover-class="is-pressed"
-                            @tap="isLargeFont = !isLargeFont"
+                            v-if="nextNode.address || nextNode.latitude"
+                            class="next-card__btn next-card__btn--ghost press-spring"
+                            @tap="openNodeMap(nextNode)"
                         >
-                            <text class="op__text">{{ isLargeFont ? '标准字' : '超大字' }}</text>
+                            <tn-icon name="location" :size="24" />
+                            <text class="next-card__btn-t next-card__btn-t--ghost">导航</text>
                         </view>
                     </view>
                 </view>
 
-                <!-- ============ 车队长：多站点导航 ============ -->
+                <!-- ============ 车队长：多站点一键导航 ============ -->
                 <template v-if="role === 'car_captain'">
-                    <view class="section-head">
-                        <text class="section-head__title">多站点导航</text>
-                        <text class="section-head__extra">{{ stops.length }} 站</text>
+                    <view class="sec-head">
+                        <text class="sec-head__t">车队路线</text>
+                        <text class="sec-head__sub t-num">{{ stops.length }} 站</text>
                     </view>
 
-                    <view v-if="!stops.length" class="empty">
-                        <text class="empty__text">管家还未排定车队站点</text>
-                    </view>
-
-                    <view v-for="(stop, index) in stops" :key="stop.id" class="stop">
-                        <view class="stop__index">
-                            <text class="stop__index-text">{{ index + 1 }}</text>
+                    <view v-for="group in stopGroups" :key="`stop-${group.offset}`" class="day">
+                        <view v-if="showDayHeaders" class="day__head">
+                            <text class="day__t">{{ group.label }}</text>
+                            <text class="day__n t-num">{{ group.nodes.length }}</text>
                         </view>
-                        <view class="stop__body">
-                            <view class="stop__time-row">
-                                <text class="stop__time">{{ stop.effective_time }}</text>
-                                <text class="stop__title">{{ stop.title }}</text>
+                        <view v-for="(stop, idx) in group.nodes" :key="stop.id" class="stop">
+                            <view class="stop__idx">
+                                <text class="stop__idx-t t-num">{{ idx + 1 }}</text>
                             </view>
-                            <text v-if="stop.location_name" class="stop__loc">{{
-                                stop.location_name
-                            }}</text>
-                            <text v-if="stop.address" class="stop__addr">{{ stop.address }}</text>
-                        </view>
-                        <view class="stop__nav" hover-class="is-pressed" @tap="openStop(stop)">
-                            <tn-icon name="location" :size="26" />
-                            <text class="stop__nav-text">导航</text>
+                            <view class="stop__body">
+                                <view class="stop__row">
+                                    <text class="stop__time t-num">{{ stop.effective_time }}</text>
+                                    <text class="stop__title">{{ stop.title }}</text>
+                                </view>
+                                <text v-if="stop.location_name" class="stop__loc">{{
+                                    stop.location_name
+                                }}</text>
+                                <text v-if="stop.address" class="stop__addr">{{ stop.address }}</text>
+                            </view>
+                            <view class="stop__nav press-spring" @tap="openStop(stop)">
+                                <tn-icon name="location" :size="24" />
+                                <text class="stop__nav-t">导航</text>
+                            </view>
                         </view>
                     </view>
 
                     <view
-                        v-if="butler && butler.mobile"
-                        class="big-call"
-                        hover-class="is-pressed"
+                        v-if="butler?.mobile"
+                        class="big-call press-spring"
                         @tap="callPhone(butler.mobile)"
                     >
-                        <tn-icon name="phone" :size="32" />
-                        <text class="big-call__text">直拨管家 {{ butler.name || '' }}</text>
+                        <tn-icon name="phone" :size="30" />
+                        <text class="big-call__t">直拨婚礼管家 {{ butler.name }}</text>
                     </view>
                 </template>
 
-                <!-- ============ 父母 / 伴娘 / 总管：时间轴 ============ -->
+                <!-- ============ 父母 / 伴娘 / 总管：个人时间线 ============ -->
                 <template v-else>
-                    <view class="section-head">
-                        <text class="section-head__title">我的时间线</text>
-                        <text class="section-head__extra">{{ nodes.length }} 个节点</text>
+                    <view class="sec-head">
+                        <text class="sec-head__t">我的全天安排</text>
+                        <text class="sec-head__sub t-num">{{ nodes.length }} 项</text>
                     </view>
 
-                    <view v-if="!nodes.length" class="empty">
-                        <text class="empty__text">管家还未安排需要你参与的节点</text>
-                    </view>
-
-                    <view
-                        v-for="node in nodes"
-                        :key="node.id"
-                        class="node"
-                        :class="{
-                            'is-done': node.is_done === 1,
-                            'is-shifted': node.delay_offset_min !== 0
-                        }"
-                    >
-                        <view class="node__time">
-                            <text class="node__effective">{{ node.effective_time }}</text>
-                            <text
-                                v-if="node.delay_offset_min !== 0"
-                                class="node__base"
-                                >原 {{ node.base_time }}</text
-                            >
+                    <view v-for="group in nodeGroups" :key="`node-${group.offset}`" class="day">
+                        <view v-if="showDayHeaders" class="day__head">
+                            <text class="day__t">{{ group.label }}</text>
+                            <text class="day__n t-num">{{ group.nodes.length }}</text>
                         </view>
-                        <view class="node__body">
-                            <view class="node__title-row">
-                                <text class="node__title">{{ node.title }}</text>
-                                <text
-                                    v-if="delayText(node)"
-                                    class="node__delay"
-                                    :class="{ 'is-ahead': node.delay_offset_min < 0 }"
-                                    >{{ delayText(node) }}</text
+                        <view
+                            v-for="node in group.nodes"
+                            :key="node.id"
+                            class="node"
+                            :class="{ 'is-done': node.is_done === 1 }"
+                        >
+                            <view class="node__time">
+                                <text class="node__eff t-num">{{ node.effective_time }}</text>
+                                <text v-if="node.delay_offset_min !== 0" class="node__base t-num"
+                                    >原 {{ node.base_time }}</text
                                 >
                             </view>
-                            <text v-if="nodeLocation(node)" class="node__loc">{{
-                                nodeLocation(node)
-                            }}</text>
-                            <view v-if="roleTip(node)" class="node__tip">
-                                <tn-icon name="tips" :size="22" class="node__tip-ic" />
-                                <text class="node__tip-text">{{ roleTip(node) }}</text>
-                            </view>
-                            <view
-                                v-if="nodeContact(node)"
-                                class="node__call"
-                                hover-class="is-pressed"
-                                @tap="callNodeContact(node)"
-                            >
-                                <tn-icon name="phone" :size="22" />
-                                <text class="node__call-text"
-                                    >联系 {{ nodeContactName(node) }}</text
+                            <view class="node__body">
+                                <view class="node__row">
+                                    <text class="node__title">{{ node.title }}</text>
+                                    <text
+                                        v-if="node.party_side === 'groom'"
+                                        class="node__side node__side--groom"
+                                        >男方</text
+                                    >
+                                    <text
+                                        v-else-if="node.party_side === 'bride'"
+                                        class="node__side node__side--bride"
+                                        >女方</text
+                                    >
+                                    <text v-if="delayText(node)" class="node__delay">{{
+                                        delayText(node)
+                                    }}</text>
+                                </view>
+                                <text v-if="nodeLocation(node)" class="node__loc">{{
+                                    nodeLocation(node)
+                                }}</text>
+                                <text v-if="roleTip(node)" class="node__tip">{{ roleTip(node) }}</text>
+                                <view
+                                    v-if="node.linked_materials && node.linked_materials.length"
+                                    class="links"
                                 >
+                                    <view
+                                        v-for="mat in node.linked_materials"
+                                        :key="mat.id"
+                                        class="link"
+                                    >
+                                        <view
+                                            class="link__dot"
+                                            :class="{ 'is-ready': mat.prepare_status === 'ready' }"
+                                        />
+                                        <text class="link__t">{{ mat.item_name }}</text>
+                                        <text v-if="mat.keeper_name" class="link__k"
+                                            >· {{ mat.keeper_name }}</text
+                                        >
+                                    </view>
+                                </view>
+                                <view
+                                    v-if="nodeContact(node)"
+                                    class="node__call press-spring"
+                                    @tap="callNodeContact(node)"
+                                >
+                                    <tn-icon name="phone" :size="20" />
+                                    <text class="node__call-t">联系 {{ nodeContactName(node) }}</text>
+                                </view>
                             </view>
+                            <text v-if="node.is_done === 1" class="node__done">已过</text>
                         </view>
-                        <text v-if="node.is_done === 1" class="node__done">已结束</text>
                     </view>
                 </template>
 
-                <!-- ============ 铁三角应急直拨 ============ -->
+                <!-- 铁三角应急直拨 -->
                 <view v-if="card.crew_contacts.length" class="crew">
-                    <view class="section-head section-head--crew">
-                        <text class="section-head__title">应急直拨</text>
-                        <text class="section-head__extra">铁三角</text>
+                    <view class="sec-head">
+                        <text class="sec-head__t">铁三角应急直拨</text>
                     </view>
-                    <view class="crew__grid">
+                    <view class="crew__list">
                         <view
                             v-for="member in card.crew_contacts"
                             :key="member.role + member.name"
-                            class="crew__i"
+                            class="crew__row press-spring"
+                            @tap="callPhone(member.mobile)"
                         >
-                            <text class="crew__role">{{ member.role_label }}</text>
-                            <text class="crew__name">{{ member.name || '待定' }}</text>
-                            <view
-                                v-if="member.mobile"
-                                class="crew__call"
-                                hover-class="is-pressed"
-                                @tap="callPhone(member.mobile)"
-                            >
-                                <tn-icon name="phone" :size="26" />
-                                <text class="crew__call-text">拨号</text>
+                            <view class="crew__info">
+                                <text class="crew__role">{{ member.role_label }}</text>
+                                <text class="crew__name">{{ member.name || '待定' }}</text>
                             </view>
-                            <text v-else class="crew__none">号码待补充</text>
+                            <view v-if="member.mobile" class="crew__btn">
+                                <tn-icon name="phone" :size="24" />
+                                <text class="crew__btn-t">拨号</text>
+                            </view>
                         </view>
                     </view>
                 </view>
 
-                <view class="foot">
-                    <text class="foot__text">时间有变以本卡为准，随时点「刷新时间」同步</text>
-                </view>
+                <view class="foot-space" />
             </template>
         </view>
     </page-shell>
@@ -186,17 +255,12 @@
 </template>
 
 <script setup lang="ts">
-/**
- * 免登录亲友切片任务卡。
- *
- * 同一路由按 role 输出四种体验：父母适老大字、车队长导航、
- * 伴娘 / 总管时间线；所有数据来自脱敏后的 kinCard 接口。
- */
 import { computed, ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { onHide, onLoad, onShareAppMessage, onShow, onUnload } from '@dcloudio/uni-app'
 import { WEDDING_KIN_ROLE_LABEL } from '@shared/contracts'
 import type { WeddingKinRole } from '@shared/contracts'
 import { formatDate, parseDateValue } from '@shared/utils/format'
+import { formatWeddingDayLabel } from '@shared/utils/wedding-day'
 import { getWeddingKinCard } from '@/api/wedding-workspace'
 import type {
     WeddingKinCard,
@@ -205,44 +269,89 @@ import type {
     WeddingKinNavigationStop
 } from '@/api/wedding-workspace'
 import { toast } from '@/composables/useToast'
+import { buildWeddingSharePayload } from '@/utils/wedding-share'
 
 const KIN_ROLES: WeddingKinRole[] = ['parents', 'car_captain', 'bridesmaid', 'chief']
 
+type KinSide = 'all' | 'groom' | 'bride'
+
+const SIDE_OPTIONS: Array<{ value: KinSide; label: string }> = [
+    { value: 'all', label: '全部' },
+    { value: 'groom', label: '男方' },
+    { value: 'bride', label: '女方' }
+]
+
 const token = ref('')
 const role = ref<WeddingKinRole>('parents')
+const side = ref<KinSide>('all')
 const loading = ref(true)
 const refreshing = ref(false)
 const errorText = ref('')
 const card = ref<WeddingKinCard | null>(null)
 const isLargeFont = ref(false)
+let autoTimer: ReturnType<typeof setInterval> | null = null
 
 const isParents = computed(() => role.value === 'parents')
 const largeActive = computed(() => isParents.value && isLargeFont.value)
-
-const pageTitle = computed(() => {
-    const label = card.value?.role_label || WEDDING_KIN_ROLE_LABEL[role.value] || '亲友'
-    return `${label}任务卡`
-})
+const pageTitle = computed(
+    () => `${card.value?.role_label || WEDDING_KIN_ROLE_LABEL[role.value] || '亲友'}任务卡`
+)
 
 const nodes = computed<WeddingKinCardNode[]>(() => card.value?.nodes || [])
 const stops = computed<WeddingKinNavigationStop[]>(() => card.value?.navigation_stops || [])
+const serviceDate = computed(() => String(card.value?.wedding_header?.service_date || ''))
+
+interface DayGroup<T> {
+    offset: number
+    label: string
+    nodes: T[]
+}
+
+function groupByDay<T extends { day_offset?: number }>(list: T[]): DayGroup<T>[] {
+    const map = new Map<number, T[]>()
+    for (const item of list) {
+        const offset = Number(item.day_offset || 0)
+        if (!map.has(offset)) map.set(offset, [])
+        map.get(offset)!.push(item)
+    }
+    return Array.from(map.entries())
+        .sort((a, b) => a[0] - b[0])
+        .map(([offset, groupNodes]) => ({
+            offset,
+            label: formatWeddingDayLabel(serviceDate.value, offset),
+            nodes: groupNodes
+        }))
+}
+
+const nodeGroups = computed(() => groupByDay(nodes.value))
+const stopGroups = computed(() => groupByDay(stops.value))
+const showDayHeaders = computed(
+    () =>
+        nodes.value.some((node) => Number(node.day_offset || 0) !== 0) ||
+        stops.value.some((stop) => Number(stop.day_offset || 0) !== 0)
+)
+
+const nextNode = computed(() => nodes.value.find((n) => n.is_done !== 1) || null)
+const activeDelayMin = computed(() => {
+    const target = nodes.value.find((n) => n.is_done !== 1 && Number(n.delay_offset_min || 0) !== 0)
+    return target ? Number(target.delay_offset_min || 0) : 0
+})
 
 const butler = computed<WeddingKinCrewContact | null>(
-    () => card.value?.crew_contacts.find((member) => member.role === 'butler') || null
+    () => card.value?.crew_contacts.find((m) => m.role === 'butler') || null
 )
 
 const dateText = computed(() => {
-    const date = parseDateValue(card.value?.wedding_header.service_date)
-    if (!date) return '婚期待定'
-    const week = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][date.getDay()]
-    return `${formatDate(date, 'YYYY.MM.DD')} ${week}`
+    const d = parseDateValue(card.value?.wedding_header.service_date)
+    if (!d) return '婚期待定'
+    const week = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getDay()]
+    return `${formatDate(d, 'YYYY.MM.DD')} ${week}`
 })
 
 function delayText(node: WeddingKinCardNode) {
-    const offset = Number(node.delay_offset_min || 0)
-    if (offset === 0) return ''
-    if (offset > 0) return `顺延 +${offset}分`
-    return `提前 ${Math.abs(offset)}分`
+    const off = Number(node.delay_offset_min || 0)
+    if (off === 0) return ''
+    return off > 0 ? `+${off}分` : `${off}分`
 }
 
 function roleTip(node: WeddingKinCardNode) {
@@ -254,7 +363,7 @@ function nodeLocation(node: WeddingKinCardNode) {
 }
 
 function nodeContact(node: WeddingKinCardNode) {
-    return (node.contacts || []).find((contact) => String(contact.mobile || '').trim()) || null
+    return (node.contacts || []).find((c) => String(c.mobile || '').trim()) || null
 }
 
 function nodeContactName(node: WeddingKinCardNode) {
@@ -266,54 +375,59 @@ function callNodeContact(node: WeddingKinCardNode) {
 }
 
 function callPhone(mobile: string) {
-    const number = String(mobile || '').trim()
-    if (!number) {
+    const num = String(mobile || '').trim()
+    if (!num) {
         toast.info('暂无联系电话')
         return
     }
-    uni.makePhoneCall({ phoneNumber: number })
+    uni.makePhoneCall({ phoneNumber: num })
+}
+
+function openMap(latVal: any, lngVal: any, name: string, address: string) {
+    const lat = Number(latVal)
+    const lng = Number(lngVal)
+    if (Number.isFinite(lat) && Number.isFinite(lng) && lat !== 0 && lng !== 0) {
+        uni.openLocation({ latitude: lat, longitude: lng, name, address, scale: 16 })
+        return
+    }
+    const text = String(address || name || '').trim()
+    if (!text) {
+        toast.info('暂无地址')
+        return
+    }
+    uni.setClipboardData({ data: text, success: () => toast.success('地址已复制') })
 }
 
 function openStop(stop: WeddingKinNavigationStop) {
-    const latitude = Number(stop.latitude)
-    const longitude = Number(stop.longitude)
-    if (Number.isFinite(latitude) && Number.isFinite(longitude) && latitude !== 0 && longitude !== 0) {
-        uni.openLocation({
-            latitude,
-            longitude,
-            name: stop.location_name || stop.title,
-            address: stop.address || '',
-            scale: 16
-        })
-        return
-    }
-    const address = String(stop.address || stop.location_name || '').trim()
-    if (!address) {
-        toast.info('该站点暂无地址信息')
-        return
-    }
-    uni.setClipboardData({
-        data: address,
-        success: () => toast.info('地址已复制，可粘贴到地图 App 导航')
-    })
+    openMap(stop.latitude, stop.longitude, stop.location_name || stop.title, stop.address || '')
+}
+
+function openNodeMap(node: WeddingKinCardNode) {
+    openMap(node.latitude, node.longitude, node.location_name || node.title, node.address || '')
 }
 
 async function load(showLoading = true) {
     if (!token.value) {
-        errorText.value = '缺少访问凭证，请从家人分享的卡片进入'
+        errorText.value = '缺少访问凭证'
         loading.value = false
         return
     }
     if (showLoading) loading.value = true
     try {
-        card.value = await getWeddingKinCard({ token: token.value, role: role.value })
-        if (card.value?.large_font_mode && isParents.value) isLargeFont.value = true
+        card.value = await getWeddingKinCard({ token: token.value, role: role.value, side: side.value })
+        if (card.value?.large_font_mode && isParents.value && showLoading) isLargeFont.value = true
         errorText.value = ''
     } catch (err: any) {
-        errorText.value = String(err?.message || '加载失败，请稍后重试')
+        if (showLoading) errorText.value = String(err?.message || '加载失败')
     } finally {
         loading.value = false
     }
+}
+
+function changeSide(next: KinSide) {
+    if (side.value === next) return
+    side.value = next
+    void load(false)
 }
 
 async function refresh() {
@@ -321,9 +435,23 @@ async function refresh() {
     refreshing.value = true
     try {
         await load(false)
-        if (card.value) toast.success('时间已更新')
+        if (card.value) toast.success('已同步最新时刻')
     } finally {
         refreshing.value = false
+    }
+}
+
+function startAutoSync() {
+    stopAutoSync()
+    autoTimer = setInterval(() => {
+        if (!refreshing.value) void load(false)
+    }, 15000)
+}
+
+function stopAutoSync() {
+    if (autoTimer) {
+        clearInterval(autoTimer)
+        autoTimer = null
     }
 }
 
@@ -331,570 +459,659 @@ onLoad((options: any) => {
     token.value = String(options?.token || '').trim()
     const raw = String(options?.role || '').trim() as WeddingKinRole
     role.value = KIN_ROLES.includes(raw) ? raw : 'parents'
+    const rawSide = String(options?.side || '').trim()
+    side.value = rawSide === 'groom' || rawSide === 'bride' ? rawSide : 'all'
     isLargeFont.value = role.value === 'parents'
-    load()
+    void load()
 })
+
+onShow(() => {
+    if (token.value) startAutoSync()
+})
+
+onHide(() => stopAutoSync())
+onUnload(() => stopAutoSync())
+
+onShareAppMessage(() =>
+    buildWeddingSharePayload('kin_card', {
+        token: token.value,
+        groomName: card.value?.wedding_header?.groom_name,
+        brideName: card.value?.wedding_header?.bride_name,
+        kinRole: role.value,
+        kinSide: side.value
+    })
+)
 </script>
 
 <style lang="scss" scoped>
 .page {
-    padding: var(--sp-3) var(--page-gutter) var(--sp-7);
+    padding: var(--sp-3) var(--page-gutter) 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-3);
 }
 
-/* ========== 状态 ========== */
 .state {
-    &--center {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        padding-top: 180rpx;
-    }
-
-    &__sk {
-        border-radius: var(--r-md);
-        background: var(--c-surface-2);
-
-        &--hero {
-            height: 300rpx;
-        }
-
-        &--block {
-            height: 220rpx;
-            margin-top: var(--sp-3);
-        }
-    }
-
-    &__title {
-        font-size: var(--fs-lg);
-        font-weight: var(--fw-semibold);
-        color: var(--c-ink);
-    }
-
-    &__desc {
-        margin-top: var(--sp-2);
-        padding: 0 var(--sp-5);
-        font-size: var(--fs-xs);
-        line-height: var(--lh-body);
-        color: var(--c-ink-3);
-        text-align: center;
-    }
-
-    &__btn {
-        margin-top: var(--sp-4);
-        padding: 18rpx 56rpx;
-        border-radius: var(--r-pill);
-        background: var(--c-ink);
-        color: var(--c-ink-inverse);
-        font-size: var(--fs-xs);
-    }
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-3);
 }
 
-/* ========== 头部 ========== */
-.hero {
-    padding: var(--sp-5) var(--sp-4);
+.state--center {
+    padding-top: var(--sp-7);
+    align-items: center;
+    text-align: center;
+}
+
+.state__title {
+    font-size: var(--fs-xl);
+    font-weight: var(--fw-semibold);
+    color: var(--c-ink);
+}
+
+.state__desc {
+    font-size: var(--fs-md);
+    color: var(--c-ink-3);
+}
+
+.state__btn {
+    padding: var(--sp-2) var(--sp-5);
+    border-radius: var(--r-pill);
+    background: var(--c-action-bg);
+}
+
+.state__btn-t {
+    font-size: var(--fs-md);
+    color: var(--c-action-fg);
+    font-weight: var(--fw-semibold);
+}
+
+.sk {
     border-radius: var(--r-lg);
-    background: linear-gradient(150deg, var(--c-dark-1) 0%, var(--c-dark-2) 70%, var(--c-dark-3) 100%);
+    background: var(--c-surface);
+}
+
+.sk--hero {
+    height: 240rpx;
+}
+
+.sk--card {
+    height: 280rpx;
+}
+
+.hero {
+    padding: var(--sp-4);
+    border-radius: var(--r-xl);
+    background: linear-gradient(180deg, var(--c-hero-bg) 0%, var(--c-surface) 100%);
+    border: 1rpx solid var(--c-card-border);
     box-shadow: var(--shadow-card);
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-1);
+}
 
-    &__eyebrow {
-        display: block;
-        font-family: var(--font-serif);
-        font-size: var(--fs-18);
-        letter-spacing: 0.24em;
-        color: var(--c-brand-soft);
-    }
+.hero__top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
 
-    &__names {
-        display: flex;
-        align-items: baseline;
-        flex-wrap: wrap;
-        gap: 12rpx;
-        margin-top: var(--sp-3);
-    }
+.hero__role {
+    padding: 6rpx var(--sp-2);
+    border-radius: var(--r-pill);
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-semibold);
+    color: var(--c-brand-text);
+    background: var(--c-brand-bg);
+}
 
-    &__name {
-        font-family: var(--font-serif);
-        font-size: var(--fs-40);
-        color: var(--c-on-dark);
-    }
-
-    &__amp {
-        font-family: var(--font-serif);
-        font-size: var(--fs-26);
-        color: var(--c-brand-soft);
-    }
-
-    &__date {
-        display: block;
-        margin-top: var(--sp-2);
-        font-size: var(--fs-xs);
-        letter-spacing: 0.04em;
-        color: var(--c-on-dark-2);
-    }
-
-    &__venue {
-        display: block;
-        margin-top: 10rpx;
-        font-size: var(--fs-20);
-        line-height: var(--lh-body);
-        color: var(--c-on-dark-2);
-    }
-
-    &__ops {
-        display: flex;
-        gap: var(--sp-2);
-        margin-top: var(--sp-4);
-        padding-top: var(--sp-3);
-        border-top: 1rpx solid var(--c-on-dark-fill-3);
-    }
+.hero__ops {
+    display: flex;
+    gap: var(--sp-1);
 }
 
 .op {
     display: inline-flex;
     align-items: center;
-    gap: 8rpx;
-    padding: 12rpx 24rpx;
+    gap: 6rpx;
+    padding: 8rpx var(--sp-2);
     border-radius: var(--r-pill);
-    border: 1rpx solid rgba(214, 178, 110, 0.4);
-    background: var(--c-on-dark-fill-1);
+    background: var(--c-surface-2);
+    color: var(--c-ink-2);
+}
 
-    &__ic {
-        color: var(--c-brand-soft);
-    }
+.op--gold {
+    background: var(--c-action-bg);
+    color: var(--c-action-fg);
+}
 
-    &__text {
-        font-size: var(--fs-19);
-        color: var(--c-brand-soft);
-    }
+.op--share {
+    margin: 0;
+    line-height: var(--lh-none);
 
-    &--font {
-        border-color: var(--c-on-dark-fill-3);
+    &::after {
+        border: none;
     }
 }
 
-/* ========== 分组标题 ========== */
-.section-head {
+.op__t {
+    font-size: var(--fs-22);
+    font-weight: var(--fw-medium);
+}
+
+.hero__names {
+    margin-top: var(--sp-1);
+    display: flex;
+    align-items: baseline;
+    gap: var(--sp-2);
+}
+
+.hero__name {
+    font-size: var(--fs-42);
+    font-weight: var(--fw-semibold);
+    color: var(--c-ink);
+}
+
+.hero__amp {
+    font-family: var(--font-serif);
+    font-size: var(--fs-xl);
+    color: var(--c-brand-text);
+}
+
+.hero__meta {
+    font-size: var(--fs-md);
+    color: var(--c-ink-2);
+}
+
+.hero__venue {
+    font-size: var(--fs-xs);
+    color: var(--c-ink-3);
+}
+
+.sides {
+    display: flex;
+    gap: var(--sp-1);
+}
+
+.side-pill {
+    padding: 8rpx var(--sp-3);
+    border-radius: var(--r-pill);
+    background: var(--c-surface-2);
+    border: 1rpx solid var(--c-line);
+}
+
+.side-pill.is-on {
+    background: var(--c-brand-bg);
+    border-color: var(--c-brand-bg);
+}
+
+.side-pill__t {
+    font-size: var(--fs-22);
+    color: var(--c-ink-3);
+}
+
+.side-pill.is-on .side-pill__t {
+    color: var(--c-brand-text);
+    font-weight: var(--fw-semibold);
+}
+
+.day {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+}
+
+.day__head {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    margin-top: var(--sp-4);
-    padding: 0 var(--sp-1);
-
-    &__title {
-        font-size: var(--fs-md);
-        font-weight: var(--fw-semibold);
-        color: var(--c-ink);
-    }
-
-    &__extra {
-        font-size: var(--fs-19);
-        color: var(--c-ink-3);
-    }
-
-    &--crew {
-        margin-top: 0;
-    }
+    padding: var(--sp-1) 4rpx 0;
 }
 
-/* ========== 车队长站点 ========== */
-.stop {
+.day__t {
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-semibold);
+    color: var(--c-brand-text);
+}
+
+.day__n {
+    font-size: var(--fs-20);
+    color: var(--c-ink-3);
+}
+
+.delay-banner {
+    padding: var(--sp-2) var(--sp-3);
+    border-radius: var(--r-md);
+    background: var(--c-warning-bg);
+    border: 1rpx solid var(--c-warning-border);
+    color: var(--c-warning);
     display: flex;
     align-items: center;
-    gap: var(--sp-3);
-    margin-top: var(--sp-2);
-    padding: var(--sp-3);
-    border-radius: var(--r-md);
-    background: var(--c-surface);
-    border: 1rpx solid var(--c-card-border);
-    box-shadow: var(--shadow-card);
-
-    &__index {
-        flex: none;
-        width: 56rpx;
-        height: 56rpx;
-        border-radius: var(--r-pill);
-        background: var(--c-brand-bg);
-        border: 1rpx solid var(--c-primary-border);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-    }
-
-    &__index-text {
-        font-family: var(--font-serif);
-        font-size: var(--fs-25);
-        color: var(--c-brand-text);
-    }
-
-    &__body {
-        flex: 1;
-        min-width: 0;
-    }
-
-    &__time-row {
-        display: flex;
-        align-items: baseline;
-        gap: 12rpx;
-    }
-
-    &__time {
-        font-family: var(--font-serif);
-        font-size: var(--fs-xl);
-        color: var(--c-ink);
-    }
-
-    &__title {
-        flex: 1;
-        min-width: 0;
-        font-size: var(--fs-xs);
-        color: var(--c-ink);
-    }
-
-    &__loc {
-        display: block;
-        margin-top: 6rpx;
-        font-size: var(--fs-20);
-        color: var(--c-ink-2);
-    }
-
-    &__addr {
-        display: block;
-        margin-top: 2rpx;
-        font-size: var(--fs-18);
-        line-height: var(--lh-body);
-        color: var(--c-ink-3);
-    }
-
-    &__nav {
-        flex: none;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 4rpx;
-        padding: 12rpx 18rpx;
-        border-radius: var(--r-sm);
-        background: var(--c-brand-bg);
-        color: var(--c-brand-text);
-    }
-
-    &__nav-text {
-        font-size: var(--fs-18);
-    }
+    gap: var(--sp-2);
 }
 
-.big-call {
+.delay-banner__t {
+    flex: 1;
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-semibold);
+    line-height: var(--lh-tight);
+}
+
+.next-card {
+    padding: var(--sp-4);
+    border-radius: var(--r-xl);
+    background: linear-gradient(135deg, var(--c-dark-1) 0%, var(--c-dark-2) 100%);
+    border: 1rpx solid var(--c-stage-gold-border);
+    box-shadow: var(--shadow-stage-gold);
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+}
+
+.next-card__eyebrow {
+    font-size: var(--fs-xs);
+    color: var(--c-stage-gold-soft);
+    font-weight: var(--fw-semibold);
+}
+
+.next-card__row {
+    display: flex;
+    align-items: baseline;
+    gap: var(--sp-3);
+}
+
+.next-card__time {
+    font-size: var(--fs-52);
+    font-weight: var(--fw-semibold);
+    color: var(--c-stage-gold-soft);
+    line-height: var(--lh-none);
+}
+
+.next-card__title {
+    flex: 1;
+    font-size: var(--fs-xl);
+    font-weight: var(--fw-semibold);
+    color: var(--c-stage-ink);
+    line-height: var(--lh-tight);
+}
+
+.next-card__loc {
+    font-size: var(--fs-md);
+    color: var(--c-stage-ink-2);
+}
+
+.next-card__tip {
+    font-size: var(--fs-md);
+    color: var(--c-stage-gold-soft);
+    line-height: var(--lh-body);
+}
+
+.next-card__ops {
+    margin-top: var(--sp-1);
+    display: flex;
+    gap: var(--sp-2);
+}
+
+.next-card__btn {
+    flex: 1;
+    height: 84rpx;
+    border-radius: var(--r-pill);
+    background: var(--c-stage-gold-grad);
+    color: var(--c-stage-on-gold);
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 12rpx;
-    margin-top: var(--sp-3);
-    height: 100rpx;
-    border-radius: var(--r-pill);
-    background: var(--c-ink);
-    color: var(--c-ink-inverse);
-
-    &__text {
-        font-size: var(--fs-xs);
-        letter-spacing: 0.04em;
-    }
+    gap: var(--sp-1);
 }
 
-/* ========== 时间轴节点 ========== */
-.node {
+.next-card__btn--ghost {
+    flex: 0.6;
+    background: var(--c-stage-surface-2);
+    border: 1rpx solid var(--c-stage-line-strong);
+    color: var(--c-stage-ink);
+}
+
+.next-card__btn-t {
+    font-size: var(--fs-md);
+    font-weight: var(--fw-semibold);
+}
+
+.next-card__btn-t--ghost {
+    color: var(--c-stage-ink);
+}
+
+.sec-head {
     display: flex;
-    gap: var(--sp-3);
-    margin-top: var(--sp-2);
-    padding: var(--sp-4);
-    border-radius: var(--r-md);
+    align-items: baseline;
+    justify-content: space-between;
+    padding-top: var(--sp-1);
+}
+
+.sec-head__t {
+    font-size: var(--fs-lg);
+    font-weight: var(--fw-semibold);
+    color: var(--c-ink);
+}
+
+.sec-head__sub {
+    font-size: var(--fs-xs);
+    color: var(--c-ink-3);
+}
+
+.stop,
+.node {
+    padding: var(--sp-3);
+    border-radius: var(--r-lg);
     background: var(--c-surface);
     border: 1rpx solid var(--c-card-border);
     box-shadow: var(--shadow-card);
-
-    &.is-shifted {
-        border-color: var(--c-warning-border);
-    }
-
-    &.is-done {
-        opacity: 0.68;
-    }
-
-    &__time {
-        flex: none;
-        display: flex;
-        flex-direction: column;
-        align-items: flex-start;
-        min-width: 118rpx;
-    }
-
-    &__effective {
-        font-family: var(--font-serif);
-        font-size: var(--fs-35);
-        color: var(--c-ink);
-    }
-
-    &__base {
-        margin-top: 4rpx;
-        font-size: var(--fs-17);
-        color: var(--c-ink-3);
-        text-decoration: line-through;
-    }
-
-    &__body {
-        flex: 1;
-        min-width: 0;
-    }
-
-    &__title-row {
-        display: flex;
-        align-items: center;
-        flex-wrap: wrap;
-        gap: 10rpx;
-    }
-
-    &__title {
-        font-size: var(--fs-md);
-        color: var(--c-ink);
-    }
-
-    &__delay {
-        padding: 4rpx 12rpx;
-        border-radius: var(--r-xs);
-        background: var(--c-warning-bg);
-        border: 1rpx solid var(--c-warning-border);
-        font-size: var(--fs-17);
-        color: var(--c-warning);
-
-        &.is-ahead {
-            background: var(--c-success-bg);
-            border-color: var(--c-success-border);
-            color: var(--c-success);
-        }
-    }
-
-    &__loc {
-        display: block;
-        margin-top: 8rpx;
-        font-size: var(--fs-20);
-        line-height: var(--lh-body);
-        color: var(--c-ink-2);
-    }
-
-    &__tip {
-        display: flex;
-        align-items: flex-start;
-        gap: 8rpx;
-        margin-top: 10rpx;
-        padding: var(--sp-2);
-        border-radius: var(--r-sm);
-        background: var(--c-brand-bg);
-    }
-
-    &__tip-ic {
-        flex: none;
-        color: var(--c-brand-text);
-    }
-
-    &__tip-text {
-        flex: 1;
-        min-width: 0;
-        font-size: var(--fs-19);
-        line-height: var(--lh-body);
-        color: var(--c-brand-text);
-    }
-
-    &__call {
-        display: inline-flex;
-        align-items: center;
-        gap: 6rpx;
-        margin-top: 12rpx;
-        padding: 10rpx 20rpx;
-        border-radius: var(--r-pill);
-        border: 1rpx solid var(--c-primary-border);
-        background: var(--c-brand-bg);
-        color: var(--c-brand-text);
-    }
-
-    &__call-text {
-        font-size: var(--fs-19);
-    }
-
-    &__done {
-        flex: none;
-        align-self: flex-start;
-        padding: 4rpx 12rpx;
-        border-radius: var(--r-xs);
-        background: var(--c-success-bg);
-        font-size: var(--fs-17);
-        color: var(--c-success);
-    }
+    display: flex;
+    align-items: flex-start;
+    gap: var(--sp-3);
 }
 
-/* ========== 铁三角直拨 ========== */
-.crew {
-    margin-top: var(--sp-4);
-    padding: var(--sp-4) var(--sp-3);
-    border-radius: var(--r-md);
+.node.is-done {
+    opacity: 0.52;
+}
+
+.stop__idx {
+    width: 56rpx;
+    height: 56rpx;
+    border-radius: var(--r-pill);
     background: var(--c-brand-bg);
-    border: 1rpx solid var(--c-primary-border);
-
-    &__grid {
-        display: flex;
-        gap: var(--sp-2);
-        margin-top: var(--sp-3);
-    }
-
-    &__i {
-        flex: 1;
-        min-width: 0;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        padding: var(--sp-3) 8rpx;
-        border-radius: var(--r-sm);
-        background: var(--c-surface);
-    }
-
-    &__role {
-        font-size: var(--fs-18);
-        color: var(--c-ink-3);
-    }
-
-    &__name {
-        max-width: 100%;
-        margin-top: 6rpx;
-        font-size: var(--fs-xs);
-        color: var(--c-ink);
-        text-align: center;
-    }
-
-    &__call {
-        display: inline-flex;
-        align-items: center;
-        gap: 6rpx;
-        margin-top: 12rpx;
-        padding: 10rpx 20rpx;
-        border-radius: var(--r-pill);
-        background: var(--c-ink);
-        color: var(--c-ink-inverse);
-    }
-
-    &__call-text {
-        font-size: var(--fs-18);
-    }
-
-    &__none {
-        margin-top: 12rpx;
-        font-size: var(--fs-17);
-        color: var(--c-ink-3);
-    }
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
 }
 
-/* ========== 空态 / 底部 ========== */
-.empty {
-    margin-top: var(--sp-2);
-    padding: var(--sp-6) var(--sp-4);
-    border-radius: var(--r-md);
+.stop__idx-t {
+    font-size: var(--fs-md);
+    font-weight: var(--fw-semibold);
+    color: var(--c-brand-text);
+}
+
+.stop__body,
+.node__body {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6rpx;
+}
+
+.stop__row,
+.node__row {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-2);
+}
+
+.stop__time,
+.node__eff {
+    font-size: var(--fs-lg);
+    font-weight: var(--fw-semibold);
+    color: var(--c-ink);
+}
+
+.stop__title,
+.node__title {
+    font-size: var(--fs-lg);
+    font-weight: var(--fw-semibold);
+    color: var(--c-ink);
+}
+
+.stop__loc,
+.stop__addr,
+.node__loc {
+    font-size: var(--fs-xs);
+    color: var(--c-ink-2);
+}
+
+.stop__nav {
+    flex-shrink: 0;
+    padding: var(--sp-2) var(--sp-3);
+    border-radius: var(--r-pill);
+    background: var(--c-action-bg);
+    color: var(--c-action-fg);
+    display: flex;
+    align-items: center;
+    gap: 6rpx;
+}
+
+.stop__nav-t {
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-semibold);
+}
+
+.big-call {
+    height: 96rpx;
+    border-radius: var(--r-pill);
+    background: var(--c-action-bg);
+    color: var(--c-action-fg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--sp-2);
+}
+
+.big-call__t {
+    font-size: var(--fs-lg);
+    font-weight: var(--fw-semibold);
+}
+
+.node__time {
+    width: 112rpx;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.node__base {
+    font-size: var(--fs-20);
+    color: var(--c-ink-3);
+    text-decoration: line-through;
+}
+
+.node__delay {
+    padding: 2rpx 10rpx;
+    border-radius: var(--r-pill);
+    font-size: var(--fs-20);
+    color: var(--c-warning);
+    background: var(--c-warning-bg);
+}
+
+.node__tip {
+    font-size: var(--fs-md);
+    color: var(--c-brand-text);
+    line-height: var(--lh-body);
+}
+
+.node__call {
+    align-self: flex-start;
+    margin-top: 4rpx;
+    padding: 8rpx var(--sp-3);
+    border-radius: var(--r-pill);
+    background: var(--c-brand-bg);
+    color: var(--c-brand-text);
+    display: inline-flex;
+    align-items: center;
+    gap: 6rpx;
+}
+
+.node__call-t {
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-medium);
+}
+
+.node__done {
+    font-size: var(--fs-20);
+    color: var(--c-success);
+}
+
+.node__side {
+    padding: 2rpx 10rpx;
+    border-radius: var(--r-pill);
+    font-size: var(--fs-18);
+    font-weight: var(--fw-medium);
+}
+
+.node__side--groom {
+    color: var(--c-brand-text);
+    background: var(--c-brand-bg);
+}
+
+.node__side--bride {
+    color: var(--c-danger);
+    background: var(--c-danger-bg);
+}
+
+.links {
+    margin-top: 2rpx;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6rpx;
+}
+
+.link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4rpx;
+    padding: 4rpx var(--sp-2);
+    border-radius: var(--r-pill);
+    background: var(--c-surface-2);
+    max-width: 100%;
+}
+
+.link__dot {
+    width: 10rpx;
+    height: 10rpx;
+    flex-shrink: 0;
+    border-radius: var(--r-pill);
+    background: var(--c-ink-3);
+}
+
+.link__dot.is-ready {
+    background: var(--c-success);
+}
+
+.link__t {
+    font-size: var(--fs-20);
+    color: var(--c-ink-2);
+}
+
+.link__k {
+    font-size: var(--fs-18);
+    color: var(--c-ink-3);
+}
+
+.crew {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+}
+
+.crew__list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+}
+
+.crew__row {
+    padding: var(--sp-3);
+    border-radius: var(--r-lg);
     background: var(--c-surface);
-    text-align: center;
-
-    &__text {
-        font-size: var(--fs-20);
-        color: var(--c-ink-3);
-    }
+    border: 1rpx solid var(--c-card-border);
+    box-shadow: var(--shadow-card);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
 }
 
-.foot {
-    margin-top: var(--sp-4);
-    text-align: center;
-
-    &__text {
-        font-size: var(--fs-18);
-        line-height: var(--lh-body);
-        color: var(--c-ink-3);
-    }
+.crew__info {
+    display: flex;
+    align-items: baseline;
+    gap: var(--sp-2);
 }
 
-/* ========== 父母适老大字 ========== */
-.is-large {
-    .hero__name {
-        font-size: var(--fs-52);
+.crew__role {
+    font-size: var(--fs-xs);
+    color: var(--c-brand-text);
+    font-weight: var(--fw-semibold);
+}
+
+.crew__name {
+    font-size: var(--fs-lg);
+    font-weight: var(--fw-semibold);
+    color: var(--c-ink);
+}
+
+.crew__btn {
+    padding: 12rpx var(--sp-3);
+    border-radius: var(--r-pill);
+    background: var(--c-action-bg);
+    color: var(--c-action-fg);
+    display: inline-flex;
+    align-items: center;
+    gap: 6rpx;
+}
+
+.crew__btn-t {
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-semibold);
+}
+
+.foot-space {
+    height: calc(var(--sp-6) + var(--safe-bottom));
+}
+
+/* 父母 1.5x 适老高对比大字模式 */
+.page.is-large {
+    .next-card__time {
+        font-size: var(--fs-number);
     }
 
-    .hero__date {
-        font-size: var(--fs-lg);
-    }
-
-    .hero__venue {
-        font-size: var(--fs-30);
-    }
-
-    .section-head__title {
-        font-size: var(--fs-xl);
-    }
-
-    .node {
-        padding: var(--sp-5) var(--sp-4);
-    }
-
-    .node__effective {
-        font-size: var(--fs-58);
-    }
-
-    .node__base {
-        font-size: var(--fs-25);
-    }
-
-    .node__title {
-        font-size: var(--fs-xl);
-    }
-
-    .node__loc {
-        font-size: var(--fs-md);
-    }
-
-    .node__tip {
-        padding: var(--sp-3);
-    }
-
-    .node__tip-ic {
-        color: var(--c-warning);
-    }
-
-    .node__tip-text {
-        font-size: var(--fs-xs);
-        color: var(--c-warning);
-    }
-
-    .node__call {
-        padding: 16rpx 30rpx;
-    }
-
-    .node__call-text {
-        font-size: var(--fs-xs);
-    }
-
-    .crew__role {
-        font-size: var(--fs-20);
-    }
-
+    .next-card__title,
+    .node__title,
+    .node__eff,
     .crew__name {
+        font-size: var(--fs-42);
+    }
+
+    .next-card__loc,
+    .next-card__tip,
+    .node__loc,
+    .node__tip,
+    .delay-banner__t,
+    .sec-head__t {
+        font-size: var(--fs-lg);
+    }
+
+    .node__time {
+        width: 140rpx;
+    }
+
+    .crew__btn {
+        padding: var(--sp-2) var(--sp-4);
+    }
+
+    .crew__btn-t,
+    .node__call-t {
         font-size: var(--fs-md);
     }
 
-    .crew__call {
-        padding: 14rpx 30rpx;
+    .link__t {
+        font-size: var(--fs-md);
     }
 
-    .crew__call-text {
-        font-size: var(--fs-20);
+    .link__k,
+    .node__side {
+        font-size: var(--fs-22);
     }
 
-    .big-call {
-        height: 128rpx;
-    }
-
-    .big-call__text {
-        font-size: var(--fs-lg);
+    .side-pill__t,
+    .day__t {
+        font-size: var(--fs-md);
     }
 }
 </style>

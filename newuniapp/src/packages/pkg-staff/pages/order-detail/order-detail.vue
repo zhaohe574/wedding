@@ -79,6 +79,25 @@
                             </view>
                         </view>
                     </view>
+
+                    <view v-if="orderId > 0 && !showCancelBanner" class="hero__share-row">
+                        <button
+                            v-if="isUnpaidOrder && !isTempCustomer"
+                            class="hero-share hero-share--gold press-spring"
+                            open-type="share"
+                            :data-share-path="orderPaySharePayload.path"
+                            :data-share-title="orderPaySharePayload.title"
+                            :data-share-image="orderPaySharePayload.imageUrl || ''"
+                            @tap="prepareOrderShare(orderPaySharePayload)"
+                        >
+                            <tn-icon name="share" :size="22" />
+                            <text class="hero-share__t">发客户付款</text>
+                        </button>
+                        <view class="hero-share press-spring" @tap="openShareSheet">
+                            <tn-icon name="share" :size="22" />
+                            <text class="hero-share__t">{{ isCommercial ? '转发订单' : '转发给客户' }}</text>
+                        </view>
+                    </view>
                 </view>
 
                 <!-- 已取消 / 协作服务已取消 -->
@@ -577,6 +596,14 @@
                             :block="false"
                             @click="goCoupleDetail"
                         />
+                        <base-button
+                            v-if="!showCancelBanner"
+                            text="转发给客户"
+                            variant="gold"
+                            size="sm"
+                            :block="false"
+                            @click="openShareSheet"
+                        />
                     </view>
 
                     <view v-if="letterHistory.length > 1" class="letter-history">
@@ -849,6 +876,13 @@
                 :is-unpaid="isUnpaidOrder"
                 @bound="onUserBound"
             />
+
+            <staff-order-share-sheet
+                v-model="shareSheetVisible"
+                :target="shareTarget"
+                @prepare-share="prepareOrderShare"
+                @questionnaire-sent="() => load(false)"
+            />
         </template>
         <app-toast />
     </page-shell>
@@ -864,7 +898,7 @@
  * 一律以服务端下发为准，页面不做二次推断。
  */
 import { computed, ref } from 'vue'
-import { onLoad, onShow } from '@dcloudio/uni-app'
+import { onLoad, onShareAppMessage, onShow } from '@dcloudio/uni-app'
 import {
     ORDER_CHANGE_STATUS_NAME_MAP,
     ORDER_CHANGE_STATUS_TONE,
@@ -891,6 +925,8 @@ import {
 import StaffGuard from '../../components/staff-guard/staff-guard.vue'
 import ReceiptSubmitSheet from '../../components/receipt-submit-sheet/receipt-submit-sheet.vue'
 import BindOrderUserSheet from '../../components/bind-order-user-sheet/bind-order-user-sheet.vue'
+import StaffOrderShareSheet from '../../components/staff-order-share-sheet/staff-order-share-sheet.vue'
+import { useStaffOrderShare } from '../../composables/useStaffOrderShare'
 import type { OrderBindUserResult, ReceiptPhase } from '@/api/staff-manual-order'
 import { useStaffGuard } from '@/composables/useStaffGuard'
 import { useBadgeStore } from '@/stores/badge'
@@ -898,6 +934,7 @@ import { resolveErrorView } from '@/utils/resolveErrorView'
 import { navigate } from '@/utils/link'
 import { haptic } from '@/utils/haptics'
 import { toast } from '@/composables/useToast'
+import { buildOrderPaymentSharePayload } from '@/utils/wedding-share'
 import type { LoadPhase } from '@/api/types'
 
 const badgeStore = useBadgeStore()
@@ -932,6 +969,14 @@ const cancelError = ref('')
 const cancelSubmitting = ref(false)
 const receiptSheetVisible = ref(false)
 const bindSheetVisible = ref(false)
+
+const {
+    shareSheetVisible,
+    shareTarget,
+    openOrderShareSheet,
+    prepareOrderShare,
+    resolveOrderShareMessage
+} = useStaffOrderShare()
 
 const latestLetter = computed(() => letterHistory.value[0] || null)
 
@@ -1398,6 +1443,25 @@ const isUnpaidOrder = computed(
     () => Number(order.value?.order_status) === 1 && toNumber(order.value?.paid_amount) <= 0
 )
 
+const orderPaySharePayload = computed(() =>
+    buildOrderPaymentSharePayload(orderId.value, {
+        customerName: String(order.value?.contact_name || order.value?.customer_name || ''),
+        isUnpaid: isUnpaidOrder.value
+    })
+)
+
+function openShareSheet() {
+    if (!orderId.value) return
+    openOrderShareSheet({
+        orderId: orderId.value,
+        customerName: String(order.value?.contact_name || order.value?.customer_name || ''),
+        isCommercial: isCommercial.value,
+        isUnpaid: isUnpaidOrder.value,
+        questionnaire: (order.value as any)?.questionnaire || null,
+        canSendQuestionnaire: Boolean((order.value as any)?.can_send_questionnaire)
+    })
+}
+
 const canSubmitReceipt = computed(
     () =>
         Boolean(order.value?.can_submit_receipt) &&
@@ -1685,6 +1749,8 @@ async function load(forceGuard = false) {
     }
 }
 
+onShareAppMessage((res) => resolveOrderShareMessage(res, () => orderPaySharePayload.value))
+
 onLoad((options: any) => {
     orderId.value = Number(options?.id || options?.order_id || 0)
     void load().then(() => {
@@ -1750,6 +1816,49 @@ function onRefresh(done: () => void) {
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: var(--sp-2);
         margin-top: var(--sp-4);
+    }
+
+    &__share-row {
+        display: flex;
+        gap: var(--sp-2);
+        margin-top: var(--sp-3);
+        padding-top: var(--sp-3);
+        border-top: 1rpx solid var(--c-line-strong);
+    }
+}
+
+/* 原生 button 默认带边框 / 内边距 / 行高，快捷转发条需全部抹平 */
+.hero-share {
+    flex: 1;
+    min-width: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6rpx;
+    margin: 0;
+    height: 72rpx;
+    padding: 0 var(--sp-3);
+    border: 1rpx solid var(--c-brand-soft);
+    border-radius: var(--r-pill);
+    background: var(--c-dark-3);
+    line-height: 1.2;
+    color: var(--c-brand-soft);
+    box-sizing: border-box;
+
+    &::after {
+        border: none;
+    }
+
+    &__t {
+        font-size: var(--fs-xs);
+        font-weight: var(--fw-medium);
+        color: inherit;
+    }
+
+    &--gold {
+        background: var(--c-brand);
+        border-color: var(--c-brand);
+        color: var(--c-on-brand);
     }
 }
 

@@ -1,629 +1,411 @@
 <template>
     <page-shell
         title="督导离线音控台"
+        bg="transparent"
         :show-back="true"
         nav-variant="transparent"
-        nav-background="#0b0b0f"
-        nav-title-color="#f6efe2"
         nav-tone="light"
     >
-        <!-- 导航走 transparent：page-shell 的 nav-background 只认 surface / page，
-             深色 #0b0b0f 实际由本页 stage 底色承载，标题色保持暖白 -->
         <view class="stage" :style="{ paddingTop: navPx + 'px' }">
-            <!-- 未带参数：居中的 8 位场控口令解锁面板 -->
+            <!-- 8 位场控口令解锁门禁 -->
             <view v-if="mode === 'locked'" class="gate">
                 <view class="gate__panel">
                     <text class="gate__eyebrow">DIRECTOR SOUNDPAD</text>
                     <text class="gate__title">输入 8 位场控口令</text>
                     <input
                         v-model="padInput"
-                        class="gate__input"
+                        class="gate__input t-num"
                         type="text"
                         maxlength="8"
                         confirm-type="done"
-                        placeholder="请输入 8 位字母数字口令（区分大小写）"
-                        placeholder-style="font-size: 26rpx; letter-spacing: 0.02em; color: rgba(214, 178, 110, 0.26)"
+                        placeholder="区分大小写 · 8 位字母数字"
+                        placeholder-class="ph"
                         @confirm="unlock"
                     />
                     <view
-                        class="gate__btn"
+                        class="gate__btn press-spring"
                         :class="{ 'is-busy': unlocking }"
-                        hover-class="is-pressed"
                         @tap="unlock"
                     >
-                        <text class="gate__btn-text">{{
-                            unlocking ? '解锁中' : '解锁音控台'
-                        }}</text>
+                        <text class="gate__btn-text">{{ unlocking ? '解锁中' : '解锁音控台' }}</text>
                     </view>
                     <text v-if="loadError" class="gate__error">{{ loadError }}</text>
                 </view>
             </view>
 
-            <!-- 加载 -->
             <view v-else-if="loading" class="state">
-                <view class="state__sk state__sk--title" />
-                <view class="state__sk state__sk--panel" />
-                <view class="state__sk state__sk--panel" />
+                <view class="sk sk--head" />
+                <view class="sk sk--card" />
+                <view class="sk sk--card" />
             </view>
 
-            <!-- 加载失败 -->
             <view v-else-if="loadError && !cockpit" class="state state--center">
                 <text class="state__title">音控台暂时打不开</text>
                 <text class="state__desc">{{ loadError }}</text>
-                <view v-if="mode === 'pad'" class="state__btn" hover-class="is-pressed" @tap="backToGate">
-                    <text class="state__btn-text">重新输入场控码</text>
-                </view>
-                <view v-else class="state__btn" hover-class="is-pressed" @tap="load">
-                    <text class="state__btn-text">重新加载</text>
+                <view
+                    class="state__btn press-spring"
+                    @tap="mode === 'pad' ? backToGate() : load()"
+                >
+                    <text class="state__btn-text">{{
+                        mode === 'pad' ? '重新输入场控码' : '重新加载'
+                    }}</text>
                 </view>
             </view>
 
             <template v-else-if="cockpit">
-                <!-- 场次头 -->
+                <!-- 紧凑演播顶眉 -->
                 <view class="head">
-                    <view class="head__top">
-                        <text class="head__eyebrow">DIRECTOR SOUNDPAD</text>
-                        <view class="head__mode">
-                            <text class="head__mode-text">{{
-                                mode === 'pad' ? '场控码链路' : '作战舱链路'
+                    <view class="head__left">
+                        <text class="head__title ellipsis">{{ coupleNames }}</text>
+                        <view class="head__live">
+                            <view class="head__dot" :class="{ 'is-on': player.playing }" />
+                            <text class="head__live-t t-num">
+                                LIVE {{ liveSceneNo ? `NO.${padNo(liveSceneNo)}` : '待起播' }}
+                            </text>
+                            <text v-if="currentScene" class="head__scene ellipsis">{{
+                                currentScene.title
                             }}</text>
                         </view>
                     </view>
-                    <text class="head__title">{{ coupleNames }}</text>
-                    <view class="head__meta">
-                        <text v-if="serviceDate" class="head__meta-text">{{ serviceDate }}</text>
-                        <text v-if="serviceVenue" class="head__meta-text ellipsis">{{
-                            serviceVenue
-                        }}</text>
-                    </view>
-                    <view class="head__live">
-                        <view class="head__live-dot" :class="{ 'is-on': player.playing }" />
-                        <text class="head__live-label"
-                            >LIVE {{ liveSceneNo ? 'NO.' + padNo(liveSceneNo) : '待起播' }}</text
+                    <view class="head__badges">
+                        <view class="badge" :class="`is-${sync.status.value}`" @tap="sync.tick()">
+                            <view class="badge__dot" />
+                            <text class="badge__t">{{ syncLabel }}</text>
+                        </view>
+                        <view
+                            class="badge"
+                            :class="{ 'is-keep': screenKeep.keepOn.value }"
+                            @tap="toggleKeepScreen"
                         >
-                        <text v-if="currentScene" class="head__live-scene ellipsis">{{
-                            currentScene.title
-                        }}</text>
+                            <text class="badge__t">{{ screenKeep.keepOn.value ? '常亮' : '息屏' }}</text>
+                        </view>
                     </view>
                 </view>
 
-                <view class="console">
-                    <!-- 离线缓存条 -->
-                    <view class="offline">
-                        <view class="offline__head">
-                            <view class="offline__status">
-                                <view
-                                    class="offline__dot"
-                                    :class="{ 'is-ready': totalTracks > 0 && cachedCount >= totalTracks }"
-                                />
-                                <text class="offline__label">已离线</text>
-                                <text class="offline__count t-num">{{ cachedCount }}</text>
-                                <text class="offline__total">/ {{ totalTracks }} 首</text>
+                <!-- 离线缓存条 -->
+                <view class="offline">
+                    <view class="offline__row">
+                        <view class="offline__info">
+                            <view
+                                class="offline__dot"
+                                :class="{ 'is-ready': totalTracks > 0 && cachedCount >= totalTracks }"
+                            />
+                            <text class="offline__label">离线音轨</text>
+                            <text class="offline__num t-num">{{ cachedCount }}/{{ totalTracks }}</text>
+                            <text v-if="cacheSizeLabel" class="offline__size t-num">{{ cacheSizeLabel }}</text>
+                        </view>
+                        <view class="offline__ops">
+                            <view
+                                v-if="cachedCount > 0 && !downloading"
+                                class="offline__clear"
+                                @tap="clearCache"
+                            >
+                                <text class="offline__clear-t">清缓存</text>
                             </view>
                             <view
-                                class="offline__btn"
+                                class="offline__btn press-spring"
                                 :class="{ 'is-busy': downloading }"
-                                hover-class="is-pressed"
                                 @tap="startOfflineCache"
                             >
-                                <text class="offline__btn-text">{{
-                                    downloading ? '缓存中' : '离线缓存本场'
-                                }}</text>
-                            </view>
-                        </view>
-                        <view v-if="downloading" class="offline__progress">
-                            <view class="offline__bar">
-                                <view
-                                    class="offline__bar-fill"
-                                    :style="{ width: downloadInfo.percent + '%' }"
-                                />
-                            </view>
-                            <view class="offline__progress-meta">
-                                <text class="offline__percent t-num"
-                                    >{{ downloadInfo.percent }}%</text
-                                >
-                                <text class="offline__current ellipsis">{{
-                                    downloadInfo.currentTitle || '准备中'
+                                <text class="offline__btn-t">{{
+                                    downloading
+                                        ? `${downloadInfo.percent}%`
+                                        : cachedCount >= totalTracks && totalTracks > 0
+                                        ? '校验缓存'
+                                        : '离线缓存本场'
                                 }}</text>
                             </view>
                         </view>
                     </view>
-
-                    <!-- 控音推子（移动端吸顶 / 平板右栏） -->
-                    <view class="side" :style="{ top: navPx + 'px' }">
-                    <view class="mixer">
-                        <view class="mixer__player">
-                            <view class="mixer__toggle" hover-class="is-pressed" @tap="togglePlay">
-                                <view v-if="player.playing" class="mixer__pause">
-                                    <view class="mixer__pause-bar" />
-                                    <view class="mixer__pause-bar" />
-                                </view>
-                                <tn-icon v-else name="play-fill" :size="26" />
-                            </view>
-                            <view class="mixer__now">
-                                <text class="mixer__track ellipsis">{{
-                                    player.currentTrackTitle || '待起播'
-                                }}</text>
-                                <view class="mixer__bar">
-                                    <view
-                                        class="mixer__bar-fill"
-                                        :style="{ width: progressPct + '%' }"
-                                    />
-                                </view>
-                            </view>
-                            <view class="mixer__readout">
-                                <text class="mixer__volume t-num">{{ volumePct }}%</text>
-                                <text class="mixer__time t-num">{{
-                                    fmtTime(player.currentTime)
-                                }}</text>
-                            </view>
-                        </view>
-
-                        <view class="mixer__keys">
-                            <view
-                                class="mixer-key mixer-key--duck"
-                                hover-class="is-pressed"
-                                @tap="duck"
-                            >
-                                <text class="mixer-key__title">压垫乐</text>
-                                <text class="mixer-key__value t-num">28%</text>
-                            </view>
-                            <view
-                                class="mixer-key mixer-key--swell"
-                                hover-class="is-pressed"
-                                @tap="swell"
-                            >
-                                <text class="mixer-key__title">推高潮</text>
-                                <text class="mixer-key__value t-num">100%</text>
-                            </view>
-                            <view
-                                class="mixer-key mixer-key--fade"
-                                :class="{ 'is-busy': fading }"
-                                hover-class="is-pressed"
-                                @tap="fadeToNext"
-                            >
-                                <text class="mixer-key__title">{{
-                                    fading ? '淡出中' : '淡出切下一环'
-                                }}</text>
-                                <text class="mixer-key__value t-num">3s</text>
-                            </view>
-                        </view>
-                    </view>
-
-                    <!-- 平板右栏：下一环预警 -->
-                    <view class="next-card">
-                        <view class="next-card__head">
-                            <text class="next-card__label">下一环预警</text>
-                            <text class="next-card__no t-num">{{
-                                nextScene ? 'NO.' + padNo(nextScene.scene_no) : 'END'
-                            }}</text>
-                        </view>
-                        <text class="next-card__title">{{
-                            nextScene ? nextScene.title : '已是最后一环'
-                        }}</text>
-                        <view class="next-card__chips">
-                            <text v-if="nextCue.standby_tip" class="next-chip"
-                                >催场 · {{ nextCue.standby_tip }}</text
-                            >
-                            <text v-if="nextCue.light_tip" class="next-chip"
-                                >追光 · {{ nextCue.light_tip }}</text
-                            >
-                            <text v-if="nextCue.mic_tip" class="next-chip"
-                                >麦位 · {{ nextCue.mic_tip }}</text
-                            >
-                            <text
-                                v-for="tag in nextPropTags"
-                                :key="tag"
-                                class="next-chip next-chip--prop"
-                                >道具 · {{ tag }}</text
-                            >
-                            <text v-if="!hasNextCue" class="next-chip next-chip--quiet"
-                                >无特殊提示</text
-                            >
-                        </view>
-                    </view>
-
-                    <!-- 平板右栏：贵重道具核销入口 -->
-                    <view class="props-card">
-                        <view class="props-card__head">
-                            <text class="props-card__title">贵重道具</text>
-                            <text class="props-card__count t-num"
-                                >{{ handledPropCount }}/{{ criticalProps.length }}</text
-                            >
-                        </view>
-                        <view v-if="criticalProps.length" class="props-card__list">
-                            <view
-                                v-for="prop in criticalProps.slice(0, 4)"
-                                :key="prop.id"
-                                class="props-card__row"
-                            >
-                                <text class="props-card__name ellipsis">{{
-                                    prop.item_name
-                                }}</text>
-                                <text
-                                    class="props-card__status"
-                                    :class="`is-${prop.handover_status}`"
-                                    >{{ propLabel(prop) }}</text
-                                >
-                            </view>
-                        </view>
-                        <text v-else class="props-card__empty">本场没有标记贵重的道具</text>
-                        <view
-                            class="props-card__btn"
-                            hover-class="is-pressed"
-                            @tap="openProps"
-                        >
-                            <text class="props-card__btn-text"
-                                >道具点收 ({{ handledPropCount }}/{{ criticalProps.length }})</text
-                            >
-                        </view>
-                    </view>
-                    </view>
-
-                    <!-- 超大 Cue 垫片矩阵 -->
-                    <view class="cues">
-                        <view class="cues__head">
-                            <text class="cues__title">CUE 触发垫</text>
-                            <text class="cues__count">{{ scenes.length }} 个环节</text>
-                        </view>
-
-                        <view v-if="scenes.length" class="cues__grid">
-                            <view
-                                v-for="scene in scenes"
-                                :key="scene.scene_no"
-                                class="pad"
-                                :class="{ 'is-live': isLive(scene) }"
-                                hover-class="is-pressed"
-                                @tap="playScene(scene)"
-                            >
-                                <view class="pad__top">
-                                    <text class="pad__no">{{ padNo(scene.scene_no) }}</text>
-                                    <view class="pad__flags">
-                                        <view
-                                            v-if="scene.audio_url"
-                                            class="pad__ready"
-                                            :class="{ 'is-ready': isCached(scene) }"
-                                        />
-                                        <text v-else class="pad__muted">无配乐</text>
-                                    </view>
-                                </view>
-                                <text class="pad__title">{{ scene.title }}</text>
-                                <view class="pad__cue">
-                                    <text class="pad__cue-time t-num">{{
-                                        fmtTime(scene.cue_sec)
-                                    }}</text>
-                                    <text class="pad__cue-label ellipsis">{{
-                                        scene.cue_button_label || '整曲起播'
-                                    }}</text>
-                                </view>
-                                <text class="pad__track ellipsis">{{
-                                    scene.track_title || '—'
-                                }}</text>
-                                <view v-if="isLive(scene)" class="pad__live-tag">
-                                    <text class="pad__live-text">LIVE</text>
-                                </view>
-                            </view>
-                        </view>
-
-                        <view v-else class="empty">
-                            <text class="empty__title">仪式流程尚未编排</text>
-                            <text class="empty__desc"
-                                >铁三角完成流程后，这里会出现可触发的 Cue 垫片</text
-                            >
-                        </view>
+                    <view v-if="downloading" class="offline__bar">
+                        <view class="offline__fill" :style="{ width: downloadInfo.percent + '%' }" />
                     </view>
                 </view>
+
+                <!-- 主演播台：手机单栏 / 平板横屏双栏 -->
+                <view class="console">
+                    <view class="side" :style="{ top: navPx + 'px' }">
+                        <soundpad-mixer
+                            :playing="player.playing"
+                            :track-title="player.currentTrackTitle"
+                            :current-time="player.currentTime"
+                            :duration="player.duration"
+                            :volume="player.volume"
+                            :fading="fading"
+                            @toggle="togglePlay"
+                            @seek="onSeek"
+                            @seek-delta="onSeekDelta"
+                            @set-volume="onSetVolume"
+                            @duck="duck"
+                            @swell="swell"
+                            @fade-only="fadeOnly"
+                            @fade-next="fadeToNext"
+                        />
+
+                        <!-- 平板右栏：避讳速览 + 下一环预警 + 道具核销入口 -->
+                        <view v-if="tabooAlerts.length" class="side-taboo">
+                            <text class="side-taboo__k">避讳红线</text>
+                            <text class="side-taboo__v ellipsis">{{
+                                tabooAlerts.map((t) => t.content || t.title).join(' · ')
+                            }}</text>
+                        </view>
+
+                        <view class="next-card">
+                            <view class="next-card__head">
+                                <text class="next-card__k">下一环预警</text>
+                                <text class="next-card__no t-num">{{
+                                    nextScene ? `NO.${padNo(nextScene.scene_no)}` : 'END'
+                                }}</text>
+                            </view>
+                            <text class="next-card__title">{{
+                                nextScene ? nextScene.title : '已是最后一环'
+                            }}</text>
+                            <view v-if="hasNextCue" class="next-chips">
+                                <text v-if="nextCue.standby_tip" class="nchip nchip--standby"
+                                    >催场 · {{ nextCue.standby_tip }}</text
+                                >
+                                <text v-if="nextCue.light_tip" class="nchip nchip--light"
+                                    >追光 · {{ nextCue.light_tip }}</text
+                                >
+                                <text v-if="nextCue.mic_tip" class="nchip nchip--mic"
+                                    >麦位 · {{ nextCue.mic_tip }}</text
+                                >
+                                <text
+                                    v-for="tag in nextPropTags"
+                                    :key="tag"
+                                    class="nchip nchip--prop"
+                                    >道具 · {{ tag }}</text
+                                >
+                            </view>
+                            <text v-else class="next-quiet">无特殊提示</text>
+
+                            <view class="prop-trigger press-spring" @tap="propVisible = true">
+                                <text class="prop-trigger__t"
+                                    >贵重道具核销 ({{ handledPropCount }}/{{ criticalProps.length }})</text
+                                >
+                            </view>
+                        </view>
+                    </view>
+
+                    <view class="pads">
+                        <soundpad-pad-grid
+                            :scenes="scenes"
+                            :live-scene-no="liveSceneNo"
+                            :next-scene-no="nextScene?.scene_no || 0"
+                            :cached-map="cachedMap"
+                            @trigger="playScene"
+                        />
+                    </view>
+                </view>
+
+                <view class="foot-space" />
             </template>
         </view>
 
-        <!-- 移动端底部固定预警条 -->
+        <!-- 移动端底部固定预警 + 道具核销入口 -->
         <template #bottom>
-            <view v-if="cockpit" class="alert">
-                <view class="alert__pulse" />
-                <view class="alert__main">
-                    <view class="alert__head">
-                        <text class="alert__label"
-                            >下一环
-                            {{ nextScene ? 'NO.' + padNo(nextScene.scene_no) : 'END' }}</text
-                        >
-                        <text class="alert__title ellipsis">{{
+            <view v-if="cockpit" class="alert-bar">
+                <view class="alert-bar__dot" />
+                <view class="alert-bar__main">
+                    <view class="alert-bar__head">
+                        <text class="alert-bar__tag t-num">
+                            NEXT {{ nextScene ? `NO.${padNo(nextScene.scene_no)}` : 'END' }}
+                        </text>
+                        <text class="alert-bar__title ellipsis">{{
                             nextScene ? nextScene.title : '已是最后一环'
                         }}</text>
                     </view>
-                    <scroll-view
-                        v-if="hasNextCue"
-                        class="alert__scroll"
-                        scroll-x
-                        :show-scrollbar="false"
-                    >
-                        <view class="alert__chips">
-                            <text v-if="nextCue.standby_tip" class="alert__chip"
-                                >催场 {{ nextCue.standby_tip }}</text
-                            >
-                            <text v-if="nextCue.light_tip" class="alert__chip"
-                                >追光 {{ nextCue.light_tip }}</text
-                            >
-                            <text v-if="nextCue.mic_tip" class="alert__chip"
-                                >麦位 {{ nextCue.mic_tip }}</text
-                            >
-                            <text
-                                v-for="tag in nextPropTags"
-                                :key="tag"
-                                class="alert__chip alert__chip--prop"
+                    <scroll-view v-if="hasNextCue" class="alert-bar__scroll" scroll-x :show-scrollbar="false">
+                        <view class="alert-bar__chips">
+                            <text v-if="nextCue.standby_tip" class="achip">催场 {{ nextCue.standby_tip }}</text>
+                            <text v-if="nextCue.light_tip" class="achip">追光 {{ nextCue.light_tip }}</text>
+                            <text v-if="nextCue.mic_tip" class="achip">麦位 {{ nextCue.mic_tip }}</text>
+                            <text v-for="tag in nextPropTags" :key="tag" class="achip achip--prop"
                                 >道具 {{ tag }}</text
                             >
                         </view>
                     </scroll-view>
-                    <text v-else class="alert__quiet">下一环无特殊提示</text>
                 </view>
-                <view class="alert__prop" hover-class="is-pressed" @tap="openProps">
-                    <text class="alert__prop-label">道具点收</text>
-                    <text class="alert__prop-count t-num"
-                        >{{ handledPropCount }}/{{ criticalProps.length }}</text
-                    >
+                <view class="alert-bar__prop press-spring" @tap="propVisible = true">
+                    <text class="alert-bar__prop-k">道具</text>
+                    <text class="alert-bar__prop-v t-num">{{ handledPropCount }}/{{ criticalProps.length }}</text>
                 </view>
             </view>
         </template>
 
-        <!-- 贵重道具核销抽屉 -->
-        <view v-if="propVisible" class="sheet">
-            <view class="sheet__mask" @tap="closeProps" />
-            <view class="sheet__panel">
-                <view class="sheet__head">
-                    <view class="sheet__head-meta">
-                        <text class="sheet__title">贵重道具核销</text>
-                        <text class="sheet__sub"
-                            >点收 {{ receivedPropCount }} · 已还 {{ returnedPropCount }} / 共
-                            {{ criticalProps.length }} 件</text
-                        >
-                    </view>
-                    <view class="sheet__close hit-88" @tap="closeProps">
-                        <tn-icon name="close" :size="26" />
-                    </view>
-                </view>
-
-                <scroll-view class="sheet__body" scroll-y>
-                    <view v-for="prop in criticalProps" :key="prop.id" class="prop">
-                        <view class="prop__head">
-                            <text class="prop__name ellipsis">{{ prop.item_name }}</text>
-                            <text
-                                class="prop__status"
-                                :class="`is-${prop.handover_status}`"
-                                >{{ propLabel(prop) }}</text
-                            >
-                        </view>
-                        <view class="prop__meta">
-                            <text class="prop__meta-text">{{ prop.quantity_text || '1 件' }}</text>
-                            <text v-if="prop.keeper_name" class="prop__meta-text"
-                                >保管人 {{ prop.keeper_name }}</text
-                            >
-                            <text v-if="propTime(prop)" class="prop__meta-text t-num">{{
-                                propTime(prop)
-                            }}</text>
-                        </view>
-
-                        <view
-                            v-if="prop.handover_status === 'director_received'"
-                            class="prop__return"
-                        >
-                            <input
-                                v-model="returnNames[prop.id]"
-                                class="prop__input"
-                                maxlength="20"
-                                placeholder="签收人姓名"
-                                placeholder-style="color: rgba(246, 239, 226, 0.28)"
-                            />
-                            <view
-                                class="prop__btn prop__btn--gold"
-                                hover-class="is-pressed"
-                                @tap="updateProp(prop, 'return')"
-                            >
-                                <text class="prop__btn-text prop__btn-text--dark">已归还</text>
-                            </view>
-                        </view>
-
-                        <view class="prop__ops">
-                            <view
-                                v-if="prop.handover_status === 'with_keeper'"
-                                class="prop__btn"
-                                hover-class="is-pressed"
-                                @tap="updateProp(prop, 'receive')"
-                            >
-                                <text class="prop__btn-text">督导点收</text>
-                            </view>
-                            <view
-                                v-if="prop.handover_status === 'director_received'"
-                                class="prop__btn prop__btn--ghost"
-                                hover-class="is-pressed"
-                                @tap="resetProp(prop)"
-                            >
-                                <text class="prop__btn-text">重置</text>
-                            </view>
-                            <view
-                                v-if="prop.handover_status === 'returned'"
-                                class="prop__btn"
-                                hover-class="is-pressed"
-                                @tap="resetProp(prop)"
-                            >
-                                <text class="prop__btn-text">重置</text>
-                            </view>
-                        </view>
-                    </view>
-
-                    <view v-if="!criticalProps.length" class="empty empty--sheet">
-                        <text class="empty__title">本场没有标记贵重的道具</text>
-                        <text class="empty__desc">在物资清单标记「贵重道具」后会出现在这里</text>
-                    </view>
-                    <view class="sheet__space" />
-                </scroll-view>
-            </view>
-        </view>
+        <soundpad-props-sheet
+            v-model="propVisible"
+            :critical-props="criticalProps"
+            :prop-busy-id="propBusyId"
+            @receive="(p) => updateProp(p, 'receive')"
+            @return="(p, name) => updateProp(p, 'return', name)"
+            @reset="resetProp"
+        />
     </page-shell>
     <app-toast />
 </template>
 
 <script setup lang="ts">
-/**
- * 督导离线音控台（Batch 9A）。
- *
- * 入口两条链路：
- *  - order_id：服务人员从工作台 / 作战舱直达，走登录态 cockpit；
- *  - pad_code：8 位场控口令免登录进入，走 padSnapshot。
- *
- * 音控复用 useWeddingAudioEngine 全局单例；离线缓存命中时把本地
- * savedFilePath 交给引擎，断网也能零缓冲起播。游标上报全部静默，
- * 失败绝不打断现场播音。
- */
-import { computed, onMounted, reactive, ref } from 'vue'
-import { onLoad, onUnload } from '@dcloudio/uni-app'
-import { WEDDING_PROP_HANDOVER_LABEL } from '@shared/contracts'
+import { computed, onMounted, ref } from 'vue'
+import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import type { WeddingDirectorCue, WeddingMaterialPropDto } from '@shared/contracts'
 import {
     advanceWeddingLiveScene,
     advanceWeddingPadScene,
     getWeddingLiveCockpit,
+    getWeddingLiveState,
+    getWeddingPadLiveState,
     getWeddingPadSnapshot,
     updateWeddingPadProp,
     updateWeddingPropHandover
 } from '@/api/wedding-live'
 import type { WeddingLiveCockpit, WeddingLiveScene } from '@/api/wedding-live'
-import { useOfflineAudioCache } from '@/packages/pkg-wedding/composables/useOfflineAudioCache'
-import { useWeddingAudioEngine } from '@/packages/pkg-wedding/composables/useWeddingAudioEngine'
-import { getNavBarHeight } from '@/platform/device'
-import { formatDate } from '@shared/utils/format'
-import { haptic } from '@/utils/haptics'
 import { toast } from '@/composables/useToast'
+import { getNavBarHeight } from '@/platform/device'
+import { haptic } from '@/utils/haptics'
+import { useWeddingAudioEngine } from '../../composables/useWeddingAudioEngine'
+import { useOfflineAudioCache } from '../../composables/useOfflineAudioCache'
+import type { OfflineAudioProgress } from '../../composables/useOfflineAudioCache'
+import { useKeepScreenOn } from '../../composables/useKeepScreenOn'
+import { useLiveSync } from '../../composables/useLiveSync'
+import SoundpadMixer from '../../components/soundpad-mixer.vue'
+import SoundpadPadGrid from '../../components/soundpad-pad-grid.vue'
+import SoundpadPropsSheet from '../../components/soundpad-props-sheet.vue'
 
-type SoundpadMode = 'staff' | 'pad' | 'locked'
+type SoundpadMode = 'locked' | 'staff' | 'pad'
 type PropAction = 'receive' | 'return' | 'reset'
 
 const navPx = getNavBarHeight()
-const audioCache = useOfflineAudioCache()
 const engine = useWeddingAudioEngine()
 const player = engine.state
+const audioCache = useOfflineAudioCache()
+const screenKeep = useKeepScreenOn()
 
 const mode = ref<SoundpadMode>('locked')
 const orderId = ref(0)
 const padCode = ref('')
 const padInput = ref('')
 const unlocking = ref(false)
-
-const cockpit = ref<WeddingLiveCockpit | null>(null)
 const loading = ref(false)
 const loadError = ref('')
 
+const cockpit = ref<WeddingLiveCockpit | null>(null)
 const liveSceneNo = ref(0)
-const playingSceneNo = ref(0)
 const fading = ref(false)
 
-const downloading = ref(false)
-const downloadInfo = ref({ done: 0, total: 0, percent: 0, currentTitle: '' })
 const cachedMap = ref<Record<string, string>>({})
+const cacheSizeLabel = ref('')
+const downloading = ref(false)
+const downloadInfo = ref<OfflineAudioProgress>({ done: 0, total: 0, percent: 0, currentTitle: '' })
 
 const propVisible = ref(false)
 const propBusyId = ref(0)
-const returnNames = reactive<Record<number, string>>({})
 
-const workspaceId = computed(() => Number(cockpit.value?.workspace.id || 0))
+const sync = useLiveSync({
+    intervalMs: 4000,
+    fetchState: ({ timelineAt, propsAt }) => {
+        if (mode.value === 'staff' && orderId.value > 0) {
+            return getWeddingLiveState({
+                order_id: orderId.value,
+                since_timeline_at: timelineAt,
+                since_props_at: propsAt
+            })
+        }
+        if (mode.value === 'pad' && padCode.value) {
+            return getWeddingPadLiveState({
+                pad_code: padCode.value,
+                since_timeline_at: timelineAt,
+                since_props_at: propsAt
+            })
+        }
+        return Promise.resolve(null)
+    },
+    onState: (state) => {
+        if (!cockpit.value) return
+        const remoteScene = Number(state.current_live_scene_no || 0)
+        if (remoteScene !== liveSceneNo.value) {
+            liveSceneNo.value = remoteScene
+        }
+        if (state.materials?.lists) {
+            cockpit.value.materials = {
+                ...cockpit.value.materials,
+                lists: state.materials.lists
+            }
+        }
+    }
+})
+
+const workspaceId = computed(() => Number(cockpit.value?.workspace?.id || 0))
 const scenes = computed<WeddingLiveScene[]>(() => cockpit.value?.scenes_flat || [])
 const manifest = computed(() => cockpit.value?.offline_audio_manifest || [])
-const totalTracks = computed(() => manifest.value.length)
-
-const cachedCount = computed(
-    () => manifest.value.filter((track) => Boolean(cachedMap.value[track.audio_url])).length
-)
+const tabooAlerts = computed(() => cockpit.value?.workspace?.taboo_alerts || [])
 
 const coupleNames = computed(() => {
-    const workspace = cockpit.value?.workspace
-    if (!workspace) return ''
-    const names = [workspace.groom_name, workspace.bride_name]
-        .map((name) => String(name || '').trim())
-        .filter(Boolean)
-    return names.join(' & ') || cockpit.value?.order.order_sn || '婚礼现场'
+    const ws = cockpit.value?.workspace
+    const names = [ws?.groom_name, ws?.bride_name].map((v) => String(v || '').trim()).filter(Boolean)
+    return names.join(' & ') || cockpit.value?.order?.order_sn || '现场音控台'
 })
-const serviceDate = computed(() => String(cockpit.value?.order.service_date || ''))
-const serviceVenue = computed(() => String(cockpit.value?.order.service_address || ''))
+
+const syncLabel = computed(() => {
+    if (sync.status.value === 'offline') return '离线'
+    if (sync.status.value === 'syncing') return '同步中'
+    return '同频'
+})
 
 const currentScene = computed(
-    () => scenes.value.find((scene) => scene.scene_no === liveSceneNo.value) || null
+    () => scenes.value.find((s) => Number(s.scene_no) === liveSceneNo.value) || null
 )
 const nextScene = computed(
-    () => scenes.value.find((scene) => scene.scene_no > liveSceneNo.value) || null
+    () => scenes.value.find((s) => Number(s.scene_no) > liveSceneNo.value) || null
 )
 const nextCue = computed<WeddingDirectorCue>(() => nextScene.value?.director_cue || {})
 const nextPropTags = computed(() =>
-    Array.isArray(nextCue.value.prop_tags) ? nextCue.value.prop_tags : []
+    Array.isArray(nextCue.value.prop_tags) ? nextCue.value.prop_tags.filter(Boolean) : []
 )
-const hasNextCue = computed(() => {
-    const cue = nextCue.value
-    return Boolean(
-        cue.standby_tip ||
-            cue.light_tip ||
-            cue.mic_tip ||
-            (Array.isArray(cue.prop_tags) && cue.prop_tags.length > 0)
+const hasNextCue = computed(() =>
+    Boolean(
+        nextCue.value.standby_tip ||
+            nextCue.value.light_tip ||
+            nextCue.value.mic_tip ||
+            nextPropTags.value.length
     )
+)
+
+const totalTracks = computed(() => manifest.value.length)
+const cachedCount = computed(() => {
+    const map = cachedMap.value
+    return manifest.value.filter((item) => Boolean(item.audio_url && map[item.audio_url])).length
 })
 
 const criticalProps = computed(() =>
-    (cockpit.value?.materials.lists || []).filter((prop) => Number(prop.is_critical_prop) === 1)
+    (cockpit.value?.materials?.lists || []).filter((p) => Number(p.is_critical_prop) === 1)
 )
-const receivedPropCount = computed(
+const handledPropCount = computed(
     () =>
-        criticalProps.value.filter((prop) => prop.handover_status === 'director_received').length
+        criticalProps.value.filter(
+            (p) => p.handover_status === 'director_received' || p.handover_status === 'returned'
+        ).length
 )
-const returnedPropCount = computed(
-    () => criticalProps.value.filter((prop) => prop.handover_status === 'returned').length
-)
-const handledPropCount = computed(() => receivedPropCount.value + returnedPropCount.value)
 
-const volumePct = computed(() => Math.round(Number(player.volume || 0) * 100))
-const progressPct = computed(() => {
-    const duration = Number(player.duration || 0)
-    if (duration <= 0) return 0
-    return Math.min(100, Math.max(0, (Number(player.currentTime || 0) / duration) * 100))
-})
-
-function padNo(value: number): string {
-    return String(Math.max(0, Number(value) || 0)).padStart(2, '0')
+function padNo(n: number) {
+    return String(Math.max(0, Math.floor(Number(n) || 0))).padStart(2, '0')
 }
 
-function fmtTime(sec: number): string {
-    const total = Math.max(0, Math.floor(Number(sec) || 0))
-    return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(
-        2,
-        '0'
-    )}`
+function refreshCacheStats() {
+    if (workspaceId.value <= 0) return
+    cachedMap.value = audioCache.getCachedMap(workspaceId.value)
+    cacheSizeLabel.value = audioCache.getCacheStats(workspaceId.value).formattedSize
 }
 
-function isCached(scene: WeddingLiveScene): boolean {
-    return Boolean(cachedMap.value[scene.audio_url])
+function toggleKeepScreen() {
+    screenKeep.toggle()
+    haptic('light', 'soundpad-screen')
+    toast.info(screenKeep.keepOn.value ? '已开启常亮' : '已关闭常亮')
 }
-
-function isLive(scene: WeddingLiveScene): boolean {
-    return player.playing && playingSceneNo.value === scene.scene_no
-}
-
-function propLabel(prop: WeddingMaterialPropDto): string {
-    return WEDDING_PROP_HANDOVER_LABEL[prop.handover_status] || '保管人持有'
-}
-
-function formatStamp(timestamp: number): string {
-    const value = Number(timestamp || 0)
-    return value > 0 ? formatDate(value, 'MM.DD HH:mm') : ''
-}
-
-function propTime(prop: WeddingMaterialPropDto): string {
-    if (prop.handover_status === 'returned') return formatStamp(prop.returned_at)
-    if (prop.handover_status === 'director_received') return formatStamp(prop.received_at)
-    return ''
-}
-
-/* ---------------- 数据加载 ---------------- */
 
 async function load() {
     if (mode.value === 'staff' && orderId.value <= 0) return
     if (mode.value === 'pad' && !/^[A-Za-z0-9]{8}$/.test(padCode.value)) return
-
     loading.value = true
     loadError.value = ''
     try {
@@ -633,10 +415,17 @@ async function load() {
                 : await getWeddingLiveCockpit({ order_id: orderId.value })
         cockpit.value = data
         liveSceneNo.value = Number(data.program?.current_live_scene_no || 0)
-        cachedMap.value = audioCache.getCachedMap(Number(data.workspace.id || 0))
+        refreshCacheStats()
+        if (data.live_versions) {
+            sync.setWatermarks(
+                Number(data.live_versions.timeline_updated_at || 0),
+                Number(data.live_versions.props_updated_at || 0)
+            )
+        }
+        sync.start(false)
     } catch (err: any) {
         cockpit.value = null
-        loadError.value = String(err?.message || '加载失败，请稍后重试')
+        loadError.value = String(err?.message || '加载失败，请重试')
     } finally {
         loading.value = false
     }
@@ -647,10 +436,9 @@ async function unlock() {
     const code = padInput.value.trim().slice(0, 8)
     padInput.value = code
     if (!/^[A-Za-z0-9]{8}$/.test(code)) {
-        toast.info('请输入完整的 8 位场控口令（区分大小写）')
+        toast.info('请输入 8 位场控口令（区分大小写）')
         return
     }
-
     unlocking.value = true
     padCode.value = code
     mode.value = 'pad'
@@ -659,24 +447,29 @@ async function unlock() {
 }
 
 function backToGate() {
+    sync.stop()
+    engine.pause()
     mode.value = 'locked'
     cockpit.value = null
     padInput.value = ''
     padCode.value = ''
     loadError.value = ''
-    loading.value = false
 }
 
-/* ---------------- 播音 ---------------- */
-
+/** 触发环节 Cue：无配乐环节自动平滑淡出上一曲并推进同步游标，绝不卡死 */
 function playScene(scene: WeddingLiveScene) {
+    haptic('medium')
+    sync.markLocalMutation()
+    void reportLiveScene(scene.scene_no)
+
     if (!scene.audio_url) {
-        toast.info('该环节暂未配置音乐')
+        if (player.playing) {
+            void engine.fadeOutOnly(1200)
+        }
+        toast.info(`NO.${padNo(scene.scene_no)} 无配乐 · 已静音推进`)
         return
     }
 
-    haptic('light', 'wedding-cue')
-    playingSceneNo.value = scene.scene_no
     engine.playCue({
         url: scene.audio_url,
         title: scene.track_title,
@@ -684,61 +477,79 @@ function playScene(scene: WeddingLiveScene) {
         cueSec: Number(scene.cue_sec || 0),
         resolveLocalSrc: (url) => audioCache.resolveLocalSrc(workspaceId.value, url)
     })
-    void reportLiveScene(scene.scene_no)
 }
 
 function togglePlay() {
     if (!player.currentUrl) {
-        const first = currentScene.value || scenes.value[0]
+        const first = currentScene.value || scenes.value.find((s) => Boolean(s.audio_url))
         if (first) playScene(first)
-        else toast.info('当前还没有可播放的环节')
+        else toast.info('当前无可播放曲目')
         return
     }
     engine.togglePlay()
 }
 
+function onSeek(sec: number) {
+    engine.seek(sec)
+}
+
+function onSeekDelta(delta: number) {
+    haptic('light', 'soundpad-nudge')
+    engine.seekByDelta(delta)
+}
+
+function onSetVolume(vol: number) {
+    engine.setVolume(vol)
+}
+
 function duck() {
-    haptic('light', 'wedding-duck')
+    haptic('light', 'soundpad-duck')
     engine.duckTo(0.28, 1500)
 }
 
 function swell() {
-    haptic('light', 'wedding-swell')
+    haptic('light', 'soundpad-swell')
     engine.swellTo(1.0, 800)
 }
 
-async function fadeToNext() {
+async function fadeOnly() {
     if (fading.value) return
     fading.value = true
+    haptic('medium')
     try {
-        await engine.fadeOutAndPause(2800)
-        const next = nextScene.value
-        if (next) {
-            playScene(next)
-        } else {
-            toast.info('已是最后一环')
-        }
+        await engine.fadeOutOnly(1800)
     } finally {
         fading.value = false
     }
 }
 
-/** 静默上报现场游标：断网失败只在本地推进，不打断播音 */
-async function reportLiveScene(sceneNo: number) {
-    liveSceneNo.value = sceneNo
+async function fadeToNext() {
+    if (fading.value) return
+    fading.value = true
+    haptic('medium')
     try {
-        const result =
-            mode.value === 'pad'
-                ? await advanceWeddingPadScene({ pad_code: padCode.value, scene_no: sceneNo })
-                : await advanceWeddingLiveScene({ order_id: orderId.value, scene_no: sceneNo })
-        const current = Number(result?.current_live_scene_no)
-        if (Number.isFinite(current)) liveSceneNo.value = current
-    } catch {
-        /* 现场断网：保持本地游标，播放不受影响 */
+        await engine.fadeOutAndPause(2800)
+        const next = nextScene.value
+        if (next) playScene(next)
+        else toast.info('已是最后一环')
+    } finally {
+        fading.value = false
     }
 }
 
-/* ---------------- 离线缓存 ---------------- */
+async function reportLiveScene(sceneNo: number) {
+    liveSceneNo.value = sceneNo
+    try {
+        const res =
+            mode.value === 'pad'
+                ? await advanceWeddingPadScene({ pad_code: padCode.value, scene_no: sceneNo })
+                : await advanceWeddingLiveScene({ order_id: orderId.value, scene_no: sceneNo })
+        const cur = Number(res?.current_live_scene_no)
+        if (Number.isFinite(cur)) liveSceneNo.value = cur
+    } catch {
+        /* 断网保持本地游标，不打断播音 */
+    }
+}
 
 async function startOfflineCache() {
     if (downloading.value || workspaceId.value <= 0) return
@@ -746,69 +557,65 @@ async function startOfflineCache() {
         toast.info('本场暂未配置配乐')
         return
     }
-
     downloading.value = true
-    downloadInfo.value = {
-        done: 0,
-        total: manifest.value.length,
-        percent: 0,
-        currentTitle: ''
-    }
+    downloadInfo.value = { done: 0, total: manifest.value.length, percent: 0, currentTitle: '' }
     try {
-        const result = await audioCache.downloadAllTracks(
-            workspaceId.value,
-            manifest.value,
-            (info) => {
-                downloadInfo.value = info
-            }
-        )
-        cachedMap.value = audioCache.getCachedMap(workspaceId.value)
-        if (result.failedCount > 0) {
-            toast.info(`已缓存 ${result.cachedCount} 首，${result.failedCount} 首失败`)
+        const res = await audioCache.downloadAllTracks(workspaceId.value, manifest.value, (info) => {
+            downloadInfo.value = info
+        })
+        refreshCacheStats()
+        if (res.unsupported) {
+            toast.info('当前环境不支持本地缓存，将在线播音')
+        } else if (res.failedCount > 0) {
+            toast.info(`已离线 ${res.cachedCount} 首，${res.failedCount} 首失败`)
         } else {
-            toast.success('本场配乐已全部离线')
+            haptic('medium')
+            toast.success('本场配乐已全部离线就绪')
         }
     } catch {
-        toast.info('离线缓存失败，可继续在线播放')
+        toast.info('离线缓存异常，可继续在线播音')
     } finally {
         downloading.value = false
     }
 }
 
-/* ---------------- 道具核销 ---------------- */
-
-function openProps() {
-    propVisible.value = true
+function clearCache() {
+    if (workspaceId.value <= 0) return
+    uni.showModal({
+        title: '清理离线缓存',
+        content: '清理后将在播音时重新拉取远端音频，确认清理？',
+        success: (res) => {
+            if (!res.confirm) return
+            audioCache.clearWorkspaceCache(workspaceId.value)
+            refreshCacheStats()
+            toast.success('缓存已清理')
+        }
+    })
 }
 
-function closeProps() {
-    propVisible.value = false
-}
-
-async function updateProp(prop: WeddingMaterialPropDto, action: PropAction) {
+async function updateProp(prop: WeddingMaterialPropDto, action: PropAction, returnedToName = '') {
     if (propBusyId.value) return
-    const returnedToName = action === 'return' ? String(returnNames[prop.id] || '').trim() : ''
-    if (action === 'return' && !returnedToName) {
+    if (action === 'return' && !returnedToName.trim()) {
         toast.info('请填写签收人姓名')
         return
     }
-
     propBusyId.value = prop.id
+    sync.markLocalMutation()
     try {
         const payload = {
             prop_id: prop.id,
             action,
-            ...(returnedToName ? { returned_to_name: returnedToName } : {})
+            ...(returnedToName.trim() ? { returned_to_name: returnedToName.trim() } : {})
         }
-        const result =
+        const res =
             mode.value === 'pad'
                 ? await updateWeddingPadProp({ pad_code: padCode.value, ...payload })
                 : await updateWeddingPropHandover({ order_id: orderId.value, ...payload })
-        if (cockpit.value) cockpit.value.materials = result.materials
-        if (action === 'return') returnNames[prop.id] = ''
-        toast.success(action === 'receive' ? '已点收' : action === 'return' ? '已归还' : '已重置')
+        if (cockpit.value) cockpit.value.materials = res.materials
+        haptic('medium')
+        toast.success(action === 'receive' ? '已点收' : action === 'return' ? '已归还核销' : '已重置')
     } catch (err: any) {
-        toast.info(String(err?.message || '道具交接更新失败'))
+        toast.error(String(err?.message || '道具状态更新失败'))
     } finally {
         propBusyId.value = 0
     }
@@ -824,28 +631,23 @@ function resetProp(prop: WeddingMaterialPropDto) {
     })
 }
 
-/* ---------------- 生命周期 ---------------- */
-
 onLoad((options: any) => {
-    const targetOrderId = Number(options?.order_id || 0)
-    const targetPadCode = String(options?.pad_code || '')
-        .trim()
-        .slice(0, 8)
-
-    if (targetOrderId > 0) {
-        orderId.value = targetOrderId
+    screenKeep.enable()
+    const oid = Number(options?.order_id || 0)
+    const code = String(options?.pad_code || '').trim().slice(0, 8)
+    if (oid > 0) {
+        orderId.value = oid
         mode.value = 'staff'
         void load()
         return
     }
-    if (/^[A-Za-z0-9]{8}$/.test(targetPadCode)) {
-        padCode.value = targetPadCode
+    if (/^[A-Za-z0-9]{8}$/.test(code)) {
+        padCode.value = code
         mode.value = 'pad'
         void load()
         return
     }
-
-    padInput.value = targetPadCode
+    padInput.value = code
     mode.value = 'locked'
 })
 
@@ -853,1257 +655,595 @@ onMounted(() => {
     audioCache.cleanupExpiredCaches(7)
 })
 
+onShow(() => {
+    screenKeep.enable()
+    if (cockpit.value) sync.start(true)
+})
+
+onHide(() => {
+    sync.stop()
+    screenKeep.disable()
+})
+
 onUnload(() => {
+    sync.stop()
+    screenKeep.disable()
     engine.pause()
 })
 </script>
 
 <style lang="scss" scoped>
 .stage {
-    --wd-bg: #0b0b0f;
-    --wd-panel: #14141b;
-    --wd-panel-2: #1b1b24;
-    --wd-gold: #d6b26e;
-    --wd-gold-fill: rgba(214, 178, 110, 0.14);
-    --wd-gold-line: rgba(214, 178, 110, 0.32);
-    --wd-green: #34d399;
-    --wd-amber: #f59e0b;
-    --wd-ivory: #f6efe2;
-    --wd-ivory-2: rgba(246, 239, 226, 0.66);
-    --wd-ivory-3: rgba(246, 239, 226, 0.4);
-    --wd-line: rgba(246, 239, 226, 0.1);
-    --wd-line-gold: rgba(214, 178, 110, 0.2);
-
     min-height: 100vh;
-    box-sizing: border-box;
-    padding-left: 32rpx;
-    padding-right: 32rpx;
-    padding-bottom: 320rpx;
-    background:
-        radial-gradient(120% 42% at 50% 0%, rgba(214, 178, 110, 0.12) 0%, rgba(11, 11, 15, 0) 60%),
-        linear-gradient(180deg, #111117 0%, var(--wd-bg) 30%, var(--wd-bg) 100%);
-    color: var(--wd-ivory);
+    background: linear-gradient(180deg, var(--c-stage-bg-top) 0%, var(--c-stage-bg) 32%, var(--c-stage-bg) 100%);
+    color: var(--c-stage-ink);
 }
 
-/* ========== 场控码解锁 ========== */
 .gate {
+    min-height: 75vh;
+    padding: var(--sp-5) var(--page-gutter);
     display: flex;
-    justify-content: center;
-    padding-top: 180rpx;
-
-    &__panel {
-        width: 100%;
-        max-width: 560rpx;
-        padding: 56rpx 40rpx 44rpx;
-        border-radius: 32rpx;
-        border: 1rpx solid var(--wd-gold-line);
-        background: linear-gradient(180deg, rgba(27, 27, 36, 0.96) 0%, rgba(15, 15, 21, 0.98) 100%);
-        box-shadow: 0 30rpx 80rpx rgba(0, 0, 0, 0.55);
-        text-align: center;
-    }
-
-    &__eyebrow {
-        display: block;
-        font-family: var(--font-serif);
-        font-size: var(--fs-18);
-        letter-spacing: 0.3em;
-        color: var(--wd-gold);
-    }
-
-    &__title {
-        display: block;
-        margin-top: 18rpx;
-        font-family: var(--font-serif);
-        font-size: var(--fs-37);
-        font-weight: var(--fw-medium);
-        color: var(--wd-ivory);
-    }
-
-    &__input {
-        width: 100%;
-        box-sizing: border-box;
-        height: 128rpx;
-        margin-top: 40rpx;
-        border-radius: 24rpx;
-        border: 1rpx solid var(--wd-gold-line);
-        background: rgba(11, 11, 15, 0.72);
-        font-family: var(--font-serif);
-        font-size: 44rpx;
-        letter-spacing: 0.12em;
-        text-align: center;
-        color: var(--wd-gold);
-    }
-
-    &__btn {
-        margin-top: 32rpx;
-        padding: 24rpx 0;
-        border-radius: var(--r-pill);
-        background: linear-gradient(135deg, #ecd49c 0%, #c9a35c 100%);
-        box-shadow: 0 0 30rpx rgba(214, 178, 110, 0.3);
-
-        &.is-busy {
-            opacity: 0.6;
-        }
-    }
-
-    &__btn-text {
-        font-size: var(--fs-xs);
-        font-weight: var(--fw-semibold);
-        color: #1a1510;
-    }
-
-    &__error {
-        display: block;
-        margin-top: 24rpx;
-        font-size: var(--fs-22);
-        line-height: var(--lh-body);
-        color: #f0a6a0;
-    }
-}
-
-/* ========== 加载 / 异常 ========== */
-.state {
-    padding-top: 40rpx;
-
-    &--center {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        padding-top: 200rpx;
-    }
-
-    &__sk {
-        border-radius: 24rpx;
-        background: rgba(246, 239, 226, 0.06);
-
-        &--title {
-            height: 130rpx;
-        }
-
-        &--panel {
-            height: 220rpx;
-            margin-top: 24rpx;
-        }
-    }
-
-    &__title {
-        font-family: var(--font-serif);
-        font-size: var(--fs-lg);
-        color: var(--wd-ivory);
-    }
-
-    &__desc {
-        margin-top: var(--sp-2);
-        padding: 0 var(--sp-5);
-        font-size: var(--fs-xs);
-        line-height: var(--lh-body);
-        color: var(--wd-ivory-2);
-        text-align: center;
-    }
-
-    &__btn {
-        margin-top: var(--sp-4);
-        padding: 18rpx 52rpx;
-        border-radius: var(--r-pill);
-        border: 1rpx solid var(--wd-gold-line);
-        background: var(--wd-gold-fill);
-    }
-
-    &__btn-text {
-        font-size: var(--fs-xs);
-        color: var(--wd-gold);
-    }
-}
-
-/* ========== 场次头 ========== */
-.head {
-    padding-top: 10rpx;
-
-    &__top {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: var(--sp-2);
-    }
-
-    &__eyebrow {
-        font-family: var(--font-serif);
-        font-size: var(--fs-18);
-        letter-spacing: 0.28em;
-        color: var(--wd-gold);
-    }
-
-    &__mode {
-        padding: 6rpx 16rpx;
-        border-radius: var(--r-pill);
-        border: 1rpx solid var(--wd-line-gold);
-        background: var(--wd-gold-fill);
-    }
-
-    &__mode-text {
-        font-size: var(--fs-18);
-        color: var(--wd-gold);
-    }
-
-    &__title {
-        display: block;
-        margin-top: 14rpx;
-        font-family: var(--font-serif);
-        font-size: var(--fs-46);
-        font-weight: var(--fw-medium);
-        line-height: var(--lh-tight);
-        color: var(--wd-ivory);
-    }
-
-    &__meta {
-        display: flex;
-        align-items: center;
-        gap: 14rpx;
-        margin-top: 12rpx;
-        min-width: 0;
-    }
-
-    &__meta-text {
-        flex: none;
-        font-size: var(--fs-20);
-        color: var(--wd-ivory-3);
-
-        &.ellipsis {
-            flex: 1;
-            min-width: 0;
-        }
-    }
-
-    &__live {
-        display: flex;
-        align-items: center;
-        gap: 12rpx;
-        margin-top: 18rpx;
-        padding: 14rpx 20rpx;
-        border-radius: var(--r-pill);
-        border: 1rpx solid var(--wd-line);
-        background: rgba(20, 20, 27, 0.72);
-        min-width: 0;
-    }
-
-    &__live-dot {
-        flex: none;
-        width: 12rpx;
-        height: 12rpx;
-        border-radius: var(--r-pill);
-        background: rgba(246, 239, 226, 0.24);
-
-        &.is-on {
-            background: var(--wd-green);
-            box-shadow: 0 0 16rpx rgba(52, 211, 153, 0.9);
-        }
-    }
-
-    &__live-label {
-        flex: none;
-        font-family: var(--font-serif);
-        font-size: var(--fs-20);
-        letter-spacing: 0.06em;
-        color: var(--wd-gold);
-    }
-
-    &__live-scene {
-        flex: 1;
-        min-width: 0;
-        font-size: var(--fs-20);
-        color: var(--wd-ivory-2);
-    }
-}
-
-/* ========== 控制台骨架 ========== */
-.console {
-    margin-top: var(--sp-3);
-}
-
-/* ========== 离线缓存条 ========== */
-.offline {
-    padding: 22rpx 24rpx;
-    border-radius: 24rpx;
-    border: 1rpx solid var(--wd-line);
-    background: var(--wd-panel);
-
-    &__head {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: var(--sp-2);
-    }
-
-    &__status {
-        display: flex;
-        align-items: baseline;
-        gap: 10rpx;
-        min-width: 0;
-    }
-
-    &__dot {
-        align-self: center;
-        flex: none;
-        width: 12rpx;
-        height: 12rpx;
-        border-radius: var(--r-pill);
-        background: rgba(246, 239, 226, 0.22);
-
-        &.is-ready {
-            background: var(--wd-green);
-            box-shadow: 0 0 16rpx rgba(52, 211, 153, 0.9);
-        }
-    }
-
-    &__label {
-        font-size: var(--fs-22);
-        color: var(--wd-ivory-2);
-    }
-
-    &__count {
-        font-family: var(--font-serif);
-        font-size: var(--fs-34);
-        color: var(--wd-ivory);
-    }
-
-    &__total {
-        font-size: var(--fs-20);
-        color: var(--wd-ivory-3);
-    }
-
-    &__btn {
-        flex: none;
-        padding: 14rpx 24rpx;
-        border-radius: var(--r-pill);
-        border: 1rpx solid var(--wd-gold-line);
-        background: var(--wd-gold-fill);
-
-        &.is-busy {
-            opacity: 0.55;
-        }
-    }
-
-    &__btn-text {
-        font-size: var(--fs-20);
-        color: var(--wd-gold);
-    }
-
-    &__progress {
-        margin-top: 18rpx;
-    }
-
-    &__bar {
-        height: 8rpx;
-        border-radius: var(--r-pill);
-        background: rgba(246, 239, 226, 0.1);
-        overflow: hidden;
-    }
-
-    &__bar-fill {
-        height: 100%;
-        border-radius: var(--r-pill);
-        background: linear-gradient(90deg, #34d399 0%, #d6b26e 100%);
-        transition: width 0.2s ease;
-    }
-
-    &__progress-meta {
-        display: flex;
-        align-items: center;
-        gap: 14rpx;
-        margin-top: 10rpx;
-        min-width: 0;
-    }
-
-    &__percent {
-        flex: none;
-        font-family: var(--font-serif);
-        font-size: var(--fs-20);
-        color: var(--wd-green);
-    }
-
-    &__current {
-        flex: 1;
-        min-width: 0;
-        font-size: var(--fs-18);
-        color: var(--wd-ivory-3);
-    }
-}
-
-/* ========== 控音推子 ========== */
-.side {
-    position: sticky;
-    z-index: 30;
-}
-
-.mixer {
-    margin-top: 18rpx;
-    padding: 20rpx;
-    border-radius: 26rpx;
-    border: 1rpx solid var(--wd-gold-line);
-    background: rgba(20, 20, 27, 0.94);
-    backdrop-filter: blur(20px);
-    box-shadow: 0 16rpx 48rpx rgba(0, 0, 0, 0.45);
-
-    &__player {
-        display: flex;
-        align-items: center;
-        gap: 16rpx;
-    }
-
-    &__toggle {
-        flex: none;
-        width: 80rpx;
-        height: 80rpx;
-        border-radius: var(--r-pill);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        color: #1a1510;
-        background: linear-gradient(135deg, #ecd49c 0%, #c9a35c 100%);
-        box-shadow: 0 0 24rpx rgba(214, 178, 110, 0.34);
-    }
-
-    &__pause {
-        display: flex;
-        align-items: center;
-        gap: 8rpx;
-    }
-
-    &__pause-bar {
-        width: 8rpx;
-        height: 28rpx;
-        border-radius: var(--r-pill);
-        background: #1a1510;
-    }
-
-    &__now {
-        flex: 1;
-        min-width: 0;
-    }
-
-    &__track {
-        display: block;
-        font-size: var(--fs-22);
-        font-weight: var(--fw-medium);
-        color: var(--wd-ivory);
-    }
-
-    &__bar {
-        height: 6rpx;
-        margin-top: 12rpx;
-        border-radius: var(--r-pill);
-        background: rgba(246, 239, 226, 0.12);
-        overflow: hidden;
-    }
-
-    &__bar-fill {
-        height: 100%;
-        border-radius: var(--r-pill);
-        background: var(--wd-gold);
-    }
-
-    &__readout {
-        flex: none;
-        display: flex;
-        flex-direction: column;
-        align-items: flex-end;
-        gap: 6rpx;
-    }
-
-    &__volume {
-        font-family: var(--font-serif);
-        font-size: var(--fs-30);
-        color: var(--wd-green);
-    }
-
-    &__time {
-        font-size: var(--fs-18);
-        color: var(--wd-ivory-3);
-    }
-
-    &__keys {
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 12rpx;
-        margin-top: 18rpx;
-    }
-}
-
-.mixer-key {
-    min-height: 104rpx;
-    padding: 14rpx 10rpx;
-    border-radius: 18rpx;
-    border: 1rpx solid var(--wd-line);
-    background: var(--wd-panel-2);
-    display: flex;
-    flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 6rpx;
-
-    &__title {
-        font-size: var(--fs-20);
-        color: var(--wd-ivory-2);
-        text-align: center;
-    }
-
-    &__value {
-        font-family: var(--font-serif);
-        font-size: var(--fs-30);
-        color: var(--wd-ivory);
-    }
-
-    &--duck {
-        border-color: rgba(52, 211, 153, 0.32);
-
-        .mixer-key__value {
-            color: var(--wd-green);
-        }
-    }
-
-    &--swell {
-        border-color: var(--wd-gold-line);
-        background: var(--wd-gold-fill);
-
-        .mixer-key__title {
-            color: var(--wd-gold);
-        }
-
-        .mixer-key__value {
-            color: var(--wd-gold);
-        }
-    }
-
-    &--fade {
-        border-color: rgba(245, 158, 11, 0.36);
-
-        .mixer-key__value {
-            color: var(--wd-amber);
-        }
-
-        &.is-busy {
-            opacity: 0.6;
-        }
-    }
 }
 
-/* ========== Cue 垫片 ========== */
-.cues {
-    margin-top: var(--sp-3);
-
-    &__head {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: var(--sp-2);
-    }
-
-    &__title {
-        font-family: var(--font-serif);
-        font-size: var(--fs-30);
-        font-weight: var(--fw-medium);
-        color: var(--wd-ivory);
-    }
-
-    &__count {
-        font-size: var(--fs-18);
-        color: var(--wd-ivory-3);
-    }
-
-    &__grid {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 16rpx;
-        margin-top: 18rpx;
-    }
-}
-
-.pad {
-    position: relative;
-    min-height: 208rpx;
-    padding: 22rpx;
-    box-sizing: border-box;
-    border-radius: 24rpx;
-    border: 1rpx solid var(--wd-line);
-    background:
-        radial-gradient(120% 90% at 20% 0%, rgba(214, 178, 110, 0.08) 0%, rgba(20, 20, 27, 0) 60%),
-        var(--wd-panel);
+.gate__panel {
+    width: 100%;
+    padding: var(--sp-5) var(--sp-4);
+    border-radius: var(--r-xl);
+    background: var(--c-stage-surface);
+    border: 1rpx solid var(--c-stage-line-strong);
+    box-shadow: var(--shadow-stage-gold);
     display: flex;
     flex-direction: column;
-    overflow: hidden;
-
-    &__top {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10rpx;
-    }
-
-    &__no {
-        font-family: var(--font-serif);
-        font-size: var(--fs-26);
-        letter-spacing: 0.08em;
-        color: var(--wd-gold);
-    }
-
-    &__flags {
-        display: flex;
-        align-items: center;
-        gap: 8rpx;
-    }
-
-    &__ready {
-        width: 12rpx;
-        height: 12rpx;
-        border-radius: var(--r-pill);
-        background: rgba(246, 239, 226, 0.2);
-
-        &.is-ready {
-            background: var(--wd-green);
-            box-shadow: 0 0 14rpx rgba(52, 211, 153, 0.9);
-        }
-    }
-
-    &__muted {
-        font-size: var(--fs-18);
-        color: var(--wd-ivory-3);
-    }
-
-    &__title {
-        display: block;
-        margin-top: 14rpx;
-        font-family: var(--font-serif);
-        font-size: var(--fs-34);
-        font-weight: var(--fw-medium);
-        line-height: var(--lh-tight);
-        color: var(--wd-ivory);
-    }
-
-    &__cue {
-        display: flex;
-        align-items: center;
-        gap: 12rpx;
-        margin-top: 14rpx;
-        min-width: 0;
-    }
-
-    &__cue-time {
-        flex: none;
-        padding: 4rpx 12rpx;
-        border-radius: 10rpx;
-        border: 1rpx solid var(--wd-gold-line);
-        background: var(--wd-gold-fill);
-        font-family: var(--font-serif);
-        font-size: var(--fs-22);
-        color: var(--wd-gold);
-    }
-
-    &__cue-label {
-        flex: 1;
-        min-width: 0;
-        font-size: var(--fs-20);
-        color: var(--wd-ivory-2);
-    }
-
-    &__track {
-        display: block;
-        margin-top: auto;
-        padding-top: 14rpx;
-        font-size: var(--fs-18);
-        color: var(--wd-ivory-3);
-    }
-
-    &__live-tag {
-        position: absolute;
-        top: 18rpx;
-        right: 18rpx;
-        padding: 4rpx 12rpx;
-        border-radius: var(--r-pill);
-        background: var(--wd-gold);
-        box-shadow: 0 0 18rpx rgba(214, 178, 110, 0.5);
-    }
-
-    &__live-text {
-        font-family: var(--font-serif);
-        font-size: var(--fs-16);
-        letter-spacing: 0.14em;
-        color: #1a1510;
-    }
-
-    &.is-live {
-        border-color: var(--wd-gold);
-        box-shadow:
-            0 0 0 1rpx rgba(214, 178, 110, 0.36),
-            0 0 42rpx rgba(214, 178, 110, 0.24);
-        animation: pad-breathe 1.9s ease-in-out infinite;
-    }
+    gap: var(--sp-3);
 }
 
-.empty {
-    margin-top: 18rpx;
-    padding: 56rpx 28rpx;
-    border-radius: 24rpx;
-    border: 1rpx dashed var(--wd-line);
+.gate__eyebrow {
+    font-size: var(--fs-20);
+    color: var(--c-stage-gold);
+    letter-spacing: 0.14em;
+}
+
+.gate__title {
+    font-size: var(--fs-2xl);
+    font-weight: var(--fw-semibold);
+    color: var(--c-stage-ink);
+}
+
+.gate__input {
+    height: 96rpx;
+    padding: 0 var(--sp-3);
+    border-radius: var(--r-md);
+    background: var(--c-stage-surface-2);
+    border: 1rpx solid var(--c-stage-line-strong);
+    color: var(--c-stage-gold-soft);
+    font-size: var(--fs-xl);
     text-align: center;
-
-    &__title {
-        display: block;
-        font-family: var(--font-serif);
-        font-size: var(--fs-29);
-        color: var(--wd-ivory-2);
-    }
-
-    &__desc {
-        display: block;
-        margin-top: 10rpx;
-        font-size: var(--fs-20);
-        line-height: var(--lh-body);
-        color: var(--wd-ivory-3);
-    }
-
-    &--sheet {
-        margin-top: 0;
-    }
+    letter-spacing: 0.16em;
 }
 
-/* ========== 平板右栏：下一环 / 道具 ========== */
-.next-card,
-.props-card {
+.gate__btn {
+    height: 92rpx;
+    border-radius: var(--r-pill);
+    background: var(--c-stage-gold-grad);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.gate__btn.is-busy {
+    opacity: 0.5;
+}
+
+.gate__btn-text {
+    font-size: var(--fs-lg);
+    font-weight: var(--fw-semibold);
+    color: var(--c-stage-on-gold);
+}
+
+.gate__error {
+    font-size: var(--fs-xs);
+    color: var(--c-stage-danger);
+    text-align: center;
+}
+
+.state {
+    padding: var(--sp-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-3);
+}
+
+.state--center {
+    padding-top: var(--sp-7);
+    align-items: center;
+    text-align: center;
+}
+
+.state__title {
+    font-size: var(--fs-xl);
+    font-weight: var(--fw-semibold);
+    color: var(--c-stage-ink);
+}
+
+.state__desc {
+    font-size: var(--fs-md);
+    color: var(--c-stage-ink-2);
+}
+
+.state__btn {
+    margin-top: var(--sp-2);
+    padding: var(--sp-2) var(--sp-5);
+    border-radius: var(--r-pill);
+    background: var(--c-stage-gold-grad);
+}
+
+.state__btn-text {
+    font-size: var(--fs-md);
+    font-weight: var(--fw-semibold);
+    color: var(--c-stage-on-gold);
+}
+
+.sk {
+    border-radius: var(--r-lg);
+    background: var(--c-stage-surface);
+}
+
+.sk--head {
+    height: 96rpx;
+}
+
+.sk--card {
+    height: 260rpx;
+}
+
+.head {
+    padding: var(--sp-2) var(--page-gutter) var(--sp-2);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sp-2);
+}
+
+.head__left {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4rpx;
+}
+
+.head__title {
+    font-size: var(--fs-xl);
+    font-weight: var(--fw-semibold);
+    color: var(--c-stage-ink);
+}
+
+.head__live {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-1);
+}
+
+.head__dot {
+    width: 12rpx;
+    height: 12rpx;
+    border-radius: var(--r-pill);
+    background: var(--c-stage-ink-3);
+}
+
+.head__dot.is-on {
+    background: var(--c-stage-gold);
+}
+
+.head__live-t {
+    font-size: var(--fs-20);
+    font-weight: var(--fw-semibold);
+    color: var(--c-stage-gold-soft);
+}
+
+.head__scene {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--fs-22);
+    color: var(--c-stage-ink-2);
+}
+
+.head__badges {
+    flex-shrink: 0;
+    display: flex;
+    gap: var(--sp-1);
+}
+
+.badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6rpx;
+    padding: 8rpx var(--sp-2);
+    border-radius: var(--r-pill);
+    background: var(--c-stage-surface);
+    border: 1rpx solid var(--c-stage-line);
+}
+
+.badge__dot {
+    width: 10rpx;
+    height: 10rpx;
+    border-radius: var(--r-pill);
+    background: var(--c-stage-success);
+}
+
+.badge.is-offline .badge__dot {
+    background: var(--c-stage-danger);
+}
+
+.badge.is-keep {
+    background: var(--c-stage-gold-bg);
+    border-color: var(--c-stage-gold-border);
+}
+
+.badge__t {
+    font-size: var(--fs-20);
+    color: var(--c-stage-ink-2);
+}
+
+.badge.is-keep .badge__t {
+    color: var(--c-stage-gold-soft);
+}
+
+.offline {
+    margin: 0 var(--page-gutter) var(--sp-3);
+    padding: var(--sp-2) var(--sp-3);
+    border-radius: var(--r-md);
+    background: var(--c-stage-surface);
+    border: 1rpx solid var(--c-stage-line);
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+}
+
+.offline__row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sp-2);
+}
+
+.offline__info {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-1);
+}
+
+.offline__dot {
+    width: 12rpx;
+    height: 12rpx;
+    border-radius: var(--r-pill);
+    background: var(--c-stage-warning);
+}
+
+.offline__dot.is-ready {
+    background: var(--c-stage-success);
+}
+
+.offline__label {
+    font-size: var(--fs-xs);
+    color: var(--c-stage-ink-2);
+}
+
+.offline__num {
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-semibold);
+    color: var(--c-stage-ink);
+}
+
+.offline__size {
+    font-size: var(--fs-20);
+    color: var(--c-stage-ink-3);
+}
+
+.offline__ops {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-2);
+}
+
+.offline__clear {
+    padding: 8rpx var(--sp-2);
+}
+
+.offline__clear-t {
+    font-size: var(--fs-20);
+    color: var(--c-stage-ink-3);
+}
+
+.offline__btn {
+    padding: 10rpx var(--sp-3);
+    border-radius: var(--r-pill);
+    background: var(--c-stage-gold-bg);
+    border: 1rpx solid var(--c-stage-gold-border);
+}
+
+.offline__btn.is-busy {
+    opacity: 0.6;
+}
+
+.offline__btn-t {
+    font-size: var(--fs-22);
+    font-weight: var(--fw-semibold);
+    color: var(--c-stage-gold-soft);
+}
+
+.offline__bar {
+    height: 6rpx;
+    border-radius: var(--r-pill);
+    background: var(--c-stage-line);
+    overflow: hidden;
+}
+
+.offline__fill {
+    height: 100%;
+    background: var(--c-stage-gold-grad);
+}
+
+.console {
+    padding: 0 var(--page-gutter);
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-3);
+}
+
+.side {
+    position: sticky;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+}
+
+.side-taboo,
+.next-card {
     display: none;
 }
 
-.next-card {
-    padding: 22rpx;
-    border-radius: 24rpx;
-    border: 1rpx solid rgba(245, 158, 11, 0.36);
-    background: rgba(28, 22, 12, 0.86);
-
-    &__head {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10rpx;
-    }
-
-    &__label {
-        font-size: var(--fs-18);
-        letter-spacing: 0.16em;
-        color: var(--wd-amber);
-    }
-
-    &__no {
-        font-family: var(--font-serif);
-        font-size: var(--fs-20);
-        color: var(--wd-amber);
-    }
-
-    &__title {
-        display: block;
-        margin-top: 10rpx;
-        font-family: var(--font-serif);
-        font-size: var(--fs-34);
-        font-weight: var(--fw-medium);
-        color: var(--wd-ivory);
-    }
-
-    &__chips {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 10rpx;
-        margin-top: 16rpx;
-    }
+.foot-space {
+    height: calc(156rpx + var(--safe-bottom));
 }
 
-.next-chip {
-    padding: 8rpx 14rpx;
-    border-radius: 10rpx;
-    border: 1rpx solid rgba(245, 158, 11, 0.24);
-    background: rgba(245, 158, 11, 0.1);
-    font-size: var(--fs-18);
-    line-height: var(--lh-body);
-    color: #f3c26b;
-
-    &--prop {
-        border-color: var(--wd-gold-line);
-        background: var(--wd-gold-fill);
-        color: var(--wd-gold);
-    }
-
-    &--quiet {
-        border-color: var(--wd-line);
-        background: transparent;
-        color: var(--wd-ivory-3);
-    }
-}
-
-.props-card {
-    padding: 22rpx;
-    border-radius: 24rpx;
-    border: 1rpx solid var(--wd-line);
-    background: var(--wd-panel);
-
-    &__head {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-    }
-
-    &__title {
-        font-family: var(--font-serif);
-        font-size: var(--fs-29);
-        color: var(--wd-ivory);
-    }
-
-    &__count {
-        font-family: var(--font-serif);
-        font-size: var(--fs-26);
-        color: var(--wd-gold);
-    }
-
-    &__list {
-        margin-top: 14rpx;
-    }
-
-    &__row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12rpx;
-        padding: 12rpx 0;
-        border-bottom: 1rpx solid rgba(246, 239, 226, 0.06);
-    }
-
-    &__name {
-        flex: 1;
-        min-width: 0;
-        font-size: var(--fs-20);
-        color: var(--wd-ivory-2);
-    }
-
-    &__status {
-        flex: none;
-        font-size: var(--fs-18);
-        color: var(--wd-ivory-3);
-
-        &.is-director_received {
-            color: var(--wd-gold);
-        }
-
-        &.is-returned {
-            color: var(--wd-green);
-        }
-    }
-
-    &__empty {
-        display: block;
-        margin-top: 14rpx;
-        font-size: var(--fs-20);
-        color: var(--wd-ivory-3);
-    }
-
-    &__btn {
-        margin-top: 18rpx;
-        padding: 16rpx 0;
-        border-radius: var(--r-pill);
-        border: 1rpx solid var(--wd-gold-line);
-        background: var(--wd-gold-fill);
-        text-align: center;
-    }
-
-    &__btn-text {
-        font-size: var(--fs-20);
-        color: var(--wd-gold);
-    }
-}
-
-/* ========== 底部固定预警条 ========== */
-.alert {
+.alert-bar {
     position: fixed;
-    left: 20rpx;
-    right: 20rpx;
-    bottom: calc(16rpx + env(safe-area-inset-bottom));
-    z-index: 80;
+    left: var(--sp-3);
+    right: var(--sp-3);
+    bottom: calc(var(--sp-3) + var(--safe-bottom));
+    z-index: 40;
+    padding: var(--sp-2) var(--sp-3);
+    border-radius: var(--r-lg);
+    background: var(--c-stage-dock-bg);
+    border: 1rpx solid var(--c-stage-warning-border);
+    box-shadow: var(--shadow-stage-dock);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
     display: flex;
     align-items: center;
-    gap: 14rpx;
-    padding: 16rpx 18rpx;
-    border-radius: 24rpx;
-    border: 1rpx solid rgba(245, 158, 11, 0.42);
-    background: rgba(20, 17, 10, 0.95);
-    backdrop-filter: blur(22px);
-    box-shadow:
-        0 16rpx 48rpx rgba(0, 0, 0, 0.6),
-        0 0 0 1rpx rgba(245, 158, 11, 0.08);
-
-    &__pulse {
-        flex: none;
-        width: 12rpx;
-        height: 12rpx;
-        border-radius: var(--r-pill);
-        background: var(--wd-amber);
-        box-shadow: 0 0 16rpx rgba(245, 158, 11, 0.9);
-        animation: alert-blink 1.4s ease-in-out infinite;
-    }
-
-    &__main {
-        flex: 1;
-        min-width: 0;
-    }
-
-    &__head {
-        display: flex;
-        align-items: baseline;
-        gap: 10rpx;
-        min-width: 0;
-    }
-
-    &__label {
-        flex: none;
-        font-family: var(--font-serif);
-        font-size: var(--fs-18);
-        letter-spacing: 0.1em;
-        color: var(--wd-amber);
-    }
-
-    &__title {
-        flex: 1;
-        min-width: 0;
-        font-size: var(--fs-22);
-        font-weight: var(--fw-medium);
-        color: var(--wd-ivory);
-    }
-
-    &__scroll {
-        width: 100%;
-        margin-top: 8rpx;
-        white-space: nowrap;
-    }
-
-    &__chips {
-        display: inline-flex;
-        align-items: center;
-        gap: 10rpx;
-        padding-right: 8rpx;
-    }
-
-    &__chip {
-        flex: none;
-        padding: 4rpx 12rpx;
-        border-radius: 8rpx;
-        background: rgba(245, 158, 11, 0.12);
-        font-size: var(--fs-18);
-        color: #f3c26b;
-
-        &--prop {
-            background: var(--wd-gold-fill);
-            color: var(--wd-gold);
-        }
-    }
-
-    &__quiet {
-        display: block;
-        margin-top: 6rpx;
-        font-size: var(--fs-18);
-        color: var(--wd-ivory-3);
-    }
-
-    &__prop {
-        flex: none;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 2rpx;
-        padding: 12rpx 18rpx;
-        border-radius: 16rpx;
-        border: 1rpx solid var(--wd-gold-line);
-        background: var(--wd-gold-fill);
-    }
-
-    &__prop-label {
-        font-size: var(--fs-18);
-        color: var(--wd-gold);
-    }
-
-    &__prop-count {
-        font-family: var(--font-serif);
-        font-size: var(--fs-25);
-        color: var(--wd-gold);
-    }
+    gap: var(--sp-2);
 }
 
-/* ========== 道具核销抽屉 ========== */
-.sheet {
-    position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 120;
+.alert-bar__dot {
+    width: 12rpx;
+    height: 12rpx;
+    border-radius: var(--r-pill);
+    background: var(--c-stage-warning);
+    flex-shrink: 0;
+}
+
+.alert-bar__main {
+    flex: 1;
+    min-width: 0;
     display: flex;
-    align-items: flex-end;
-
-    &__mask {
-        position: absolute;
-        top: 0;
-        left: 0;
-        right: 0;
-        bottom: 0;
-        background: rgba(0, 0, 0, 0.68);
-    }
-
-    &__panel {
-        position: relative;
-        width: 100%;
-        max-height: 78vh;
-        display: flex;
-        flex-direction: column;
-        border-radius: 32rpx 32rpx 0 0;
-        border-top: 1rpx solid var(--wd-gold-line);
-        background: var(--wd-panel);
-        padding-bottom: env(safe-area-inset-bottom);
-        box-shadow: 0 -20rpx 60rpx rgba(0, 0, 0, 0.55);
-    }
-
-    &__head {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: var(--sp-2);
-        padding: var(--sp-3) var(--sp-3) var(--sp-2) var(--sp-4);
-    }
-
-    &__head-meta {
-        flex: 1;
-        min-width: 0;
-    }
-
-    &__title {
-        display: block;
-        font-family: var(--font-serif);
-        font-size: var(--fs-30);
-        color: var(--wd-ivory);
-    }
-
-    &__sub {
-        display: block;
-        margin-top: 6rpx;
-        font-size: var(--fs-18);
-        color: var(--wd-ivory-3);
-    }
-
-    &__close {
-        display: flex;
-        align-items: center;
-        justify-content: flex-end;
-        color: var(--wd-ivory-2);
-    }
-
-    &__body {
-        flex: 1;
-        min-height: 0;
-        max-height: 58vh;
-    }
-
-    &__space {
-        height: var(--sp-4);
-    }
+    flex-direction: column;
+    gap: 6rpx;
 }
 
-.prop {
-    margin: 0 var(--sp-3) 14rpx;
-    padding: 20rpx;
-    border-radius: 20rpx;
-    border: 1rpx solid var(--wd-line);
-    background: var(--wd-panel-2);
-
-    &__head {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12rpx;
-    }
-
-    &__name {
-        flex: 1;
-        min-width: 0;
-        font-size: var(--fs-26);
-        font-weight: var(--fw-medium);
-        color: var(--wd-ivory);
-    }
-
-    &__status {
-        flex: none;
-        padding: 4rpx 12rpx;
-        border-radius: var(--r-pill);
-        border: 1rpx solid var(--wd-line);
-        font-size: var(--fs-18);
-        color: var(--wd-ivory-3);
-
-        &.is-director_received {
-            border-color: var(--wd-gold-line);
-            background: var(--wd-gold-fill);
-            color: var(--wd-gold);
-        }
-
-        &.is-returned {
-            border-color: rgba(52, 211, 153, 0.4);
-            background: rgba(52, 211, 153, 0.12);
-            color: var(--wd-green);
-        }
-    }
-
-    &__meta {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 12rpx;
-        margin-top: 10rpx;
-    }
-
-    &__meta-text {
-        font-size: var(--fs-18);
-        color: var(--wd-ivory-3);
-    }
-
-    &__return {
-        display: flex;
-        align-items: center;
-        gap: 12rpx;
-        margin-top: 16rpx;
-    }
-
-    &__input {
-        flex: 1;
-        min-width: 0;
-        height: 72rpx;
-        padding: 0 18rpx;
-        border-radius: 14rpx;
-        border: 1rpx solid var(--wd-line);
-        background: rgba(11, 11, 15, 0.6);
-        font-size: var(--fs-22);
-        color: var(--wd-ivory);
-    }
-
-    &__ops {
-        display: flex;
-        gap: 12rpx;
-        margin-top: 16rpx;
-    }
-
-    &__btn {
-        min-width: 150rpx;
-        padding: 14rpx 26rpx;
-        border-radius: var(--r-pill);
-        border: 1rpx solid var(--wd-gold-line);
-        background: var(--wd-gold-fill);
-        text-align: center;
-
-        &--gold {
-            background: linear-gradient(135deg, #ecd49c 0%, #c9a35c 100%);
-        }
-
-        &--ghost {
-            border-color: var(--wd-line);
-            background: transparent;
-        }
-    }
-
-    &__btn-text {
-        font-size: var(--fs-20);
-        color: var(--wd-gold);
-
-        &--dark {
-            font-weight: var(--fw-semibold);
-            color: #1a1510;
-        }
-    }
+.alert-bar__head {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-1);
 }
 
-/* ========== 平板 / iPad 横屏双栏 ========== */
+.alert-bar__tag {
+    flex-shrink: 0;
+    font-size: var(--fs-20);
+    font-weight: var(--fw-semibold);
+    color: var(--c-stage-warning);
+}
+
+.alert-bar__title {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-semibold);
+    color: var(--c-stage-ink);
+}
+
+.alert-bar__scroll {
+    white-space: nowrap;
+}
+
+.alert-bar__chips {
+    display: inline-flex;
+    gap: var(--sp-1);
+}
+
+.achip {
+    padding: 4rpx 10rpx;
+    border-radius: var(--r-xs);
+    font-size: var(--fs-20);
+    color: var(--c-stage-ink-2);
+    background: var(--c-stage-surface-2);
+}
+
+.achip--prop {
+    color: var(--c-stage-danger);
+    background: var(--c-stage-danger-bg);
+}
+
+.alert-bar__prop {
+    flex-shrink: 0;
+    padding: var(--sp-2);
+    border-radius: var(--r-md);
+    background: var(--c-stage-gold-bg);
+    border: 1rpx solid var(--c-stage-gold-border);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2rpx;
+}
+
+.alert-bar__prop-k {
+    font-size: var(--fs-18);
+    color: var(--c-stage-gold-soft);
+}
+
+.alert-bar__prop-v {
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-semibold);
+    color: var(--c-stage-ink);
+}
+
 @media (min-width: 720px) {
-    .stage {
-        padding-left: 48rpx;
-        padding-right: 48rpx;
-        padding-bottom: 60rpx;
-    }
-
     .console {
-        display: grid;
-        grid-template-columns: minmax(0, 1.35fr) minmax(360px, 0.65fr);
-        grid-template-areas:
-            'offline offline'
-            'cues side';
-        gap: 20px;
-        align-items: start;
+        flex-direction: row-reverse;
+        align-items: flex-start;
     }
 
-    .offline {
-        grid-area: offline;
+    .pads {
+        flex: 1;
+        min-width: 0;
     }
 
     .side {
-        grid-area: side;
+        width: 340px;
+        flex-shrink: 0;
     }
 
-    .mixer {
-        margin-top: 0;
+    .side-taboo {
+        display: flex;
+        align-items: center;
+        gap: var(--sp-2);
+        padding: var(--sp-2) var(--sp-3);
+        border-radius: var(--r-md);
+        background: var(--c-stage-danger-bg);
+        border: 1rpx solid var(--c-stage-danger-border);
     }
 
-    .cues {
-        grid-area: cues;
-        margin-top: 0;
+    .side-taboo__k {
+        flex-shrink: 0;
+        font-size: var(--fs-20);
+        font-weight: var(--fw-semibold);
+        color: var(--c-stage-danger);
+    }
+
+    .side-taboo__v {
+        flex: 1;
+        font-size: var(--fs-22);
+        color: var(--c-stage-ink);
     }
 
     .next-card {
-        display: block;
-        margin-top: 20px;
+        display: flex;
+        flex-direction: column;
+        gap: var(--sp-2);
+        padding: var(--sp-3);
+        border-radius: var(--r-lg);
+        background: var(--c-stage-surface);
+        border: 1rpx solid var(--c-stage-warning-border);
     }
 
-    .props-card {
-        display: block;
-        margin-top: 20px;
+    .next-card__head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
     }
 
-    .cues__grid {
-        grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    .next-card__k {
+        font-size: var(--fs-20);
+        color: var(--c-stage-warning);
+        font-weight: var(--fw-semibold);
     }
 
-    .pad {
-        min-height: 200px;
+    .next-card__no {
+        font-size: var(--fs-20);
+        color: var(--c-stage-gold-soft);
     }
 
-    .alert {
+    .next-card__title {
+        font-size: var(--fs-md);
+        font-weight: var(--fw-semibold);
+        color: var(--c-stage-ink);
+    }
+
+    .next-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--sp-1);
+    }
+
+    .nchip {
+        padding: 4rpx 10rpx;
+        border-radius: var(--r-xs);
+        font-size: var(--fs-20);
+        color: var(--c-stage-ink);
+        background: var(--c-stage-surface-2);
+    }
+
+    .nchip--standby {
+        color: var(--c-stage-warning);
+        background: var(--c-stage-warning-bg);
+    }
+
+    .nchip--light {
+        color: var(--c-stage-gold-soft);
+        background: var(--c-stage-gold-bg);
+    }
+
+    .nchip--mic {
+        color: var(--c-stage-info);
+        background: var(--c-stage-info-bg);
+    }
+
+    .nchip--prop {
+        color: var(--c-stage-danger);
+        background: var(--c-stage-danger-bg);
+    }
+
+    .next-quiet {
+        font-size: var(--fs-22);
+        color: var(--c-stage-ink-3);
+    }
+
+    .prop-trigger {
+        margin-top: var(--sp-1);
+        height: 76rpx;
+        border-radius: var(--r-pill);
+        background: var(--c-stage-gold-bg);
+        border: 1rpx solid var(--c-stage-gold-border);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .prop-trigger__t {
+        font-size: var(--fs-xs);
+        font-weight: var(--fw-semibold);
+        color: var(--c-stage-gold-soft);
+    }
+
+    .alert-bar {
         display: none;
     }
-}
 
-@keyframes pad-breathe {
-    0%,
-    100% {
-        box-shadow:
-            0 0 0 1rpx rgba(214, 178, 110, 0.32),
-            0 0 24rpx rgba(214, 178, 110, 0.18);
-    }
-    50% {
-        box-shadow:
-            0 0 0 2rpx rgba(214, 178, 110, 0.6),
-            0 0 56rpx rgba(214, 178, 110, 0.4);
-    }
-}
-
-@keyframes alert-blink {
-    0%,
-    100% {
-        opacity: 1;
-    }
-    50% {
-        opacity: 0.3;
-    }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .pad.is-live,
-    .alert__pulse {
-        animation: none;
+    .foot-space {
+        height: var(--sp-6);
     }
 }
 </style>

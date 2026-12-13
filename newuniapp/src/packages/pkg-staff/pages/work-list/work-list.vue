@@ -112,9 +112,10 @@
                         </view>
                         <text v-if="rejectText(item)" class="reject">{{ rejectText(item) }}</text>
                         <!-- 卡片操作：编辑重新提交审核；删除全状态可用（showModal 二次确认）。
-                             灰度关闭时整行隐藏 -->
-                        <view v-if="canWrite" class="ops">
+                             灰度关闭时写操作隐藏，但已展示作品仍可转发 -->
+                        <view v-if="canWrite || canShareWork(item)" class="ops">
                             <view
+                                v-if="canWrite"
                                 hover-class="is-pressed"
                                 class="ops__btn"
                                 :aria-label="`编辑作品：${item.title || ''}`"
@@ -123,6 +124,7 @@
                                 <text class="ops__text">编辑</text>
                             </view>
                             <view
+                                v-if="canWrite"
                                 hover-class="is-pressed"
                                 class="ops__btn"
                                 :aria-label="`删除作品：${item.title || ''}`"
@@ -130,6 +132,18 @@
                             >
                                 <text class="ops__text ops__text--danger">删除</text>
                             </view>
+                            <button
+                                v-if="canShareWork(item)"
+                                class="ops__btn ops__btn--share"
+                                open-type="share"
+                                :data-work-id="item.id"
+                                :data-work-title="item.title || ''"
+                                :data-work-cover="item.cover || ''"
+                                @tap.stop
+                            >
+                                <tn-icon name="share" :size="22" />
+                                <text class="ops__text ops__text--brand">转发</text>
+                            </button>
                         </view>
                     </base-card>
                 </view>
@@ -150,7 +164,7 @@
  * 写入口受 feature_switch.staff_center_write 灰度控制（关闭时隐藏入口与操作行）。
  */
 import { computed, onUnmounted, ref, watch } from 'vue'
-import { onLoad, onShow } from '@dcloudio/uni-app'
+import { onLoad, onShareAppMessage, onShow } from '@dcloudio/uni-app'
 import { StaffWorkAuditStatus, STAFF_WORK_AUDIT_STATUS_NAME_MAP } from '@shared/contracts'
 import { getStaffWorkList, staffWorkDelete } from '@/api/staff-center'
 import StaffGuard from '../../components/staff-guard/staff-guard.vue'
@@ -162,6 +176,8 @@ import { navigate } from '@/utils/link'
 import { toast } from '@/composables/useToast'
 import { haptic } from '@/utils/haptics'
 import { schemeColor } from '@/utils/scheme-color'
+import { buildShare } from '@/utils/share'
+import { STAFF_DETAIL_PATH } from '@/utils/share-lock'
 
 const TABS = [
     { key: '', label: '全部' },
@@ -182,6 +198,7 @@ const {
     guardReason,
     guardError,
     guardAllowed,
+    guardStaffId,
     verify,
     onGuardRetry,
     onGuardAction
@@ -231,6 +248,11 @@ function auditTone(v: number) {
 /** 拒绝原因：优先 audit_remark，兜底 reject_reason（两端字段名历史上不一致） */
 function rejectText(item: any) {
     return String(item?.audit_remark || item?.reject_reason || '')
+}
+
+/** 已审核通过且在前台展示的作品，才允许转发给客户 */
+function canShareWork(item: any): boolean {
+    return Number(item?.audit_status) === 1 && Number(item?.is_show) === 1
 }
 
 function goCreate() {
@@ -332,6 +354,29 @@ async function init(forceGuard = false) {
 }
 
 onLoad(() => void init())
+
+onShareAppMessage((res: any) => {
+    const ds = res?.target?.dataset || {}
+    const workId = Number(ds.workId || 0)
+    if (res?.from === 'button' && workId > 0) {
+        return buildShare({
+            title: String(ds.workTitle || '').trim() || '精选婚礼作品',
+            suffix: ' · 精选作品',
+            path: '/packages/pkg-catalog/pages/work-detail/work-detail',
+            query: { id: workId },
+            imageUrls: [String(ds.workCover || '')],
+            pageKey: 'work_detail'
+        })
+    }
+    if (guardStaffId.value <= 0) {
+        return buildShare({ path: '/pages/index/index' })
+    }
+    return buildShare({
+        path: STAFF_DETAIL_PATH,
+        query: { id: guardStaffId.value, share: '1' },
+        pageKey: 'staff_detail'
+    })
+})
 
 onShow(() => {
     if (hasLoaded && guardAllowed.value) {
@@ -543,6 +588,24 @@ async function onRefresh(done: () => void) {
 
         &--danger {
             color: var(--c-danger);
+        }
+
+        &--brand {
+            color: var(--c-brand-text);
+        }
+    }
+
+    /* 原生转发按钮：抹平微信默认边框与底色，与文字按钮同高同形 */
+    &__btn--share {
+        gap: var(--sp-1);
+        margin: 0;
+        border: none;
+        background: transparent;
+        color: var(--c-brand-text);
+        line-height: var(--lh-none);
+
+        &::after {
+            border: none;
         }
     }
 }

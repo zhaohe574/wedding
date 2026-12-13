@@ -56,8 +56,15 @@ const ALLOWED_STATIC_PATHS = new Set([
     '/pages/webview/webview'
 ])
 
-/** 锁定态下放行的路径前缀（售后 / 改期整条链路） */
-const ALLOWED_PATH_PREFIXES = ['/packages/pkg-service/pages/aftersale/', '/packages/pkg-service/pages/change/']
+/** 预约页主路径（分享进入时同样要激活单人锁） */
+const BOOKING_PATH = '/packages/pkg-catalog/pages/booking/booking'
+
+/** 锁定态下放行的路径前缀（售后 / 改期整条链路，备婚空间整包与人员无关） */
+const ALLOWED_PATH_PREFIXES = [
+    '/packages/pkg-service/pages/aftersale/',
+    '/packages/pkg-service/pages/change/',
+    '/packages/pkg-wedding/'
+]
 
 /** 去空白、截断 query/hash、保证以单个 / 开头；空串原样返回 */
 function normalizePath(raw?: string): string {
@@ -237,6 +244,14 @@ export function syncShareLockFromLaunch(options?: {
         return
     }
 
+    if (path === BOOKING_PATH) {
+        const id = extractStaffIdFromQuery(query)
+        if (id > 0 && (hasShareFlag(query) || isShareOrScanScene(scene))) {
+            activateShareLock(id)
+        }
+        return
+    }
+
     if (path) {
         const qs = Object.keys(query)
             .filter((k) => query[k] !== undefined && query[k] !== null && String(query[k]) !== '')
@@ -289,7 +304,7 @@ export function isUrlAllowedInShareLock(rawUrl?: string): boolean {
         )
     }
 
-    if (path === '/packages/pkg-catalog/pages/booking/booking') {
+    if (path === BOOKING_PATH) {
         return extractStaffIdFromQuery(query) === _lockedStaffId.value
     }
 

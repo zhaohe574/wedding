@@ -166,8 +166,9 @@
                                 </view>
                             </view>
 
-                            <view v-if="canWrite" class="ops">
+                            <view v-if="canWrite || canSharePkg(item)" class="ops">
                                 <view
+                                    v-if="canWrite"
                                     hover-class="is-pressed"
                                     class="ops__btn"
                                     aria-role="button"
@@ -177,6 +178,7 @@
                                     <text class="ops__text">编辑</text>
                                 </view>
                                 <view
+                                    v-if="canWrite"
                                     hover-class="is-pressed"
                                     class="ops__btn"
                                     aria-role="button"
@@ -185,6 +187,18 @@
                                 >
                                     <text class="ops__text ops__text--danger">删除</text>
                                 </view>
+                                <button
+                                    v-if="canSharePkg(item)"
+                                    class="ops__btn ops__btn--share"
+                                    open-type="share"
+                                    :data-package-id="item.id"
+                                    :data-package-name="item.name || ''"
+                                    :data-package-image="item.image || ''"
+                                    @tap.stop
+                                >
+                                    <tn-icon name="share" :size="22" />
+                                    <text class="ops__text ops__text--brand">转发预约</text>
+                                </button>
                             </view>
                         </base-card>
                     </view>
@@ -206,7 +220,7 @@
 <script setup lang="ts">
 /** 服务人员：我的套餐（支持增删改与快捷上下架）。 */
 import { computed, onUnmounted, ref, watch } from 'vue'
-import { onLoad, onShow } from '@dcloudio/uni-app'
+import { onLoad, onShareAppMessage, onShow } from '@dcloudio/uni-app'
 import {
     getStaffPackageList,
     staffPackageRemove,
@@ -222,10 +236,20 @@ import { navigate } from '@/utils/link'
 import { toast } from '@/composables/useToast'
 import { haptic } from '@/utils/haptics'
 import { schemeColor } from '@/utils/scheme-color'
+import { buildShare } from '@/utils/share'
+import { STAFF_DETAIL_PATH } from '@/utils/share-lock'
 
 const { canWrite } = useStaffWriteGate()
-const { guardPhase, guardReason, guardError, guardAllowed, verify, onGuardRetry, onGuardAction } =
-    useStaffGuard(() => init(true))
+const {
+    guardPhase,
+    guardReason,
+    guardError,
+    guardAllowed,
+    guardStaffId,
+    verify,
+    onGuardRetry,
+    onGuardAction
+} = useStaffGuard(() => init(true))
 
 /** 筛选与计数都在已加载列表上做：一次取回（最多 100 条）后本地过滤，三个 tab 的数量才一致 */
 const active = ref<string | number>('')
@@ -302,6 +326,11 @@ function addonCount(item: StaffPackageListItem): number {
 
 function regionPriceCount(item: StaffPackageListItem): number {
     return Array.isArray(item?.region_prices) ? item.region_prices.length : 0
+}
+
+/** 已上架且拿到本人 ID，预约页才带得动 staff_id，才允许转发预约 */
+function canSharePkg(item: any): boolean {
+    return Number(item?.is_show) === 1 && guardStaffId.value > 0
 }
 
 function goCreate() {
@@ -408,6 +437,34 @@ async function init(forceGuard = false) {
 }
 
 onLoad(() => void init())
+
+onShareAppMessage((res: any) => {
+    const ds = res?.target?.dataset || {}
+    const pkgId = Number(ds.packageId || 0)
+    const packageName = String(ds.packageName || '').trim()
+    const packageImage = String(ds.packageImage || '')
+    if (res?.from === 'button' && pkgId > 0 && guardStaffId.value > 0) {
+        return buildShare({
+            title: packageName ? `${packageName} · 在线预约` : '婚礼服务在线预约',
+            suffix: ' · 在线预约',
+            path: '/packages/pkg-catalog/pages/booking/booking',
+            query: {
+                staff_id: guardStaffId.value,
+                package_id: pkgId,
+                share: '1'
+            },
+            imageUrls: [packageImage]
+        })
+    }
+    if (guardStaffId.value <= 0) {
+        return buildShare({ path: '/pages/index/index' })
+    }
+    return buildShare({
+        path: STAFF_DETAIL_PATH,
+        query: { id: guardStaffId.value, share: '1' },
+        pageKey: 'staff_detail'
+    })
+})
 
 onShow(() => {
     if (hasLoaded && guardAllowed.value) {
@@ -614,6 +671,24 @@ async function onRefresh(done: () => void) {
 
         &--danger {
             color: var(--c-danger);
+        }
+
+        &--brand {
+            color: var(--c-brand-text);
+        }
+    }
+
+    /* 原生转发按钮：抹平微信默认边框与底色，与文字按钮同高同形 */
+    &__btn--share {
+        gap: var(--sp-1);
+        margin: 0;
+        border: none;
+        background: transparent;
+        color: var(--c-brand-text);
+        line-height: var(--lh-none);
+
+        &::after {
+            border: none;
         }
     }
 }

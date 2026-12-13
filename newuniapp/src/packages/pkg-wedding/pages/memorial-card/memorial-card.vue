@@ -1,30 +1,38 @@
 <template>
     <page-shell
         title="婚礼声音纪念卡"
+        bg="transparent"
         :show-back="true"
         nav-variant="transparent"
-        nav-title-color="#f6efe2"
         nav-tone="light"
+        :nav-capsule-avoid="true"
     >
+        <template #nav-right>
+            <button
+                v-if="card"
+                class="nav-share press-spring"
+                open-type="share"
+                aria-label="转发声音纪念卡"
+            >
+                <tn-icon name="share" :size="28" />
+            </button>
+        </template>
         <view class="stage" :style="{ paddingTop: navPx + 'px' }">
-            <!-- 加载 -->
             <view v-if="loading" class="state">
-                <view class="state__sk state__sk--hero" />
-                <view class="state__sk state__sk--block" />
-                <view class="state__sk state__sk--block" />
+                <view class="sk sk--hero" />
+                <view class="sk sk--card" />
             </view>
 
-            <!-- 异常 -->
             <view v-else-if="errorText && !card" class="state state--center">
                 <text class="state__title">纪念卡暂时打不开</text>
                 <text class="state__desc">{{ errorText }}</text>
-                <view class="state__btn" hover-class="is-pressed" @tap="load">
-                    <text class="state__btn-text">重新加载</text>
+                <view class="state__btn press-spring" @tap="load">
+                    <text class="state__btn-t">重新加载</text>
                 </view>
             </view>
 
             <template v-else-if="card">
-                <!-- 电影感照片轮播 -->
+                <!-- 电影感照片轮播（点图全屏预览保存） -->
                 <view class="hero">
                     <swiper
                         v-if="photoUrls.length"
@@ -36,7 +44,12 @@
                         @change="onSwiperChange"
                     >
                         <swiper-item v-for="(photo, idx) in photoUrls" :key="`${photo}-${idx}`">
-                            <image class="hero__img" :src="photo" mode="aspectFill" />
+                            <image
+                                class="hero__img"
+                                :src="photo"
+                                mode="aspectFill"
+                                @tap="previewHeroPhoto(idx)"
+                            />
                         </swiper-item>
                     </swiper>
                     <view v-else class="hero__fallback" />
@@ -44,24 +57,24 @@
 
                     <view class="hero__content">
                         <text class="hero__eyebrow">WEDDING SOUND MEMORIAL</text>
-                        <text class="hero__names">{{ card.couple_names || '婚礼声音纪念卡' }}</text>
+                        <text class="hero__names t-balance">{{ card.couple_names || '婚礼声音纪念卡' }}</text>
                         <view class="hero__meta">
-                            <text v-if="card.service_date" class="hero__meta-text t-num">{{
+                            <text v-if="card.service_date" class="hero__meta-t t-num">{{
                                 card.service_date
                             }}</text>
-                            <text v-if="card.venue_name" class="hero__meta-text ellipsis">{{
+                            <text v-if="card.venue_name" class="hero__meta-t ellipsis">{{
                                 card.venue_name
                             }}</text>
                         </view>
                     </view>
 
                     <view v-if="card.status !== 'published'" class="hero__draft">
-                        <text class="hero__draft-text">预览 · 待点亮</text>
+                        <text class="hero__draft-t">内部预览 · 待点亮</text>
                     </view>
 
                     <view v-if="photoUrls.length > 1" class="hero__dots">
                         <view
-                            v-for="(photo, idx) in photoUrls"
+                            v-for="(_, idx) in photoUrls"
                             :key="`dot-${idx}`"
                             class="hero__dot"
                             :class="{ 'is-on': idx === photoIndex }"
@@ -69,11 +82,21 @@
                     </view>
                 </view>
 
-                <!-- 声音章节回听 -->
+                <!-- 声音章节回听 + 一键整场连播 -->
                 <view class="chapters">
                     <view class="chapters__head">
-                        <text class="chapters__title">婚礼声音回听</text>
-                        <text class="chapters__meta">{{ chapterCount }} 幕 · {{ trackCount }} 首</text>
+                        <view>
+                            <text class="chapters__title">原声章节回听</text>
+                            <text class="chapters__meta t-num">{{ chapterCount }} 幕 · {{ trackCount }} 首</text>
+                        </view>
+                        <view
+                            v-if="playableQueue.length"
+                            class="playall press-spring"
+                            @tap="startPlayAll"
+                        >
+                            <tn-icon name="play-fill" :size="20" />
+                            <text class="playall__t">连播整场</text>
+                        </view>
                     </view>
 
                     <view
@@ -82,7 +105,7 @@
                         class="chapter"
                     >
                         <view class="chapter__head">
-                            <text class="chapter__no">ACT 0{{ chapterIndex + 1 }}</text>
+                            <text class="chapter__no t-num">ACT 0{{ chapterIndex + 1 }}</text>
                             <text class="chapter__title">{{ chapter.act_title || '仪式章节' }}</text>
                         </view>
 
@@ -90,32 +113,29 @@
                             v-for="(track, trackIndex) in chapter.tracks"
                             :key="`${chapterIndex}-${trackIndex}`"
                             class="track"
+                            :class="{ 'is-active': isTrackPlaying(chapterIndex, trackIndex) }"
                         >
                             <view
                                 class="track__row"
-                                hover-class="is-pressed"
                                 @tap="playTrack(track, chapterIndex, trackIndex)"
                             >
                                 <view
                                     class="track__play"
                                     :class="{ 'is-on': isTrackPlaying(chapterIndex, trackIndex) }"
                                 >
-                                    <view
-                                        v-if="isTrackPlaying(chapterIndex, trackIndex)"
-                                        class="track__pause"
-                                    >
-                                        <view class="track__pause-bar" />
-                                        <view class="track__pause-bar" />
+                                    <view v-if="isTrackPlaying(chapterIndex, trackIndex)" class="pause-bars">
+                                        <view class="pause-bar" />
+                                        <view class="pause-bar" />
                                     </view>
-                                    <tn-icon v-else name="play-fill" :size="18" />
+                                    <view v-else class="play-tri">
+                                        <tn-icon name="play-fill" :size="20" />
+                                    </view>
                                 </view>
                                 <view class="track__meta">
                                     <text class="track__title ellipsis">{{
                                         track.track_title || '未命名配乐'
                                     }}</text>
-                                    <text class="track__sub"
-                                        >{{ track.scenes.length }} 个场景 Cue</text
-                                    >
+                                    <text class="track__sub t-num">{{ track.scenes.length }} 场景 Cue</text>
                                 </view>
                             </view>
 
@@ -123,45 +143,35 @@
                                 <view
                                     v-for="scene in track.scenes"
                                     :key="scene.scene_no"
-                                    class="chip"
+                                    class="chip press-spring"
                                     :class="{
-                                        'is-on': isScenePlaying(
-                                            chapterIndex,
-                                            trackIndex,
-                                            scene.scene_no
-                                        )
+                                        'is-on': isScenePlaying(chapterIndex, trackIndex, scene.scene_no)
                                     }"
-                                    hover-class="is-pressed"
                                     @tap.stop="playScene(track, scene, chapterIndex, trackIndex)"
                                 >
-                                    <text class="chip__time t-num">{{ fmtTime(scene.cue_sec) }}</text>
-                                    <text class="chip__label">{{
-                                        scene.cue_button_label || scene.title
-                                    }}</text>
+                                    <text class="chip__sec t-num">{{ fmtTime(scene.cue_sec) }}</text>
+                                    <text class="chip__label">{{ scene.cue_button_label || scene.title }}</text>
                                 </view>
                             </view>
                         </view>
                     </view>
 
                     <view v-if="!card.chapters.length" class="empty">
-                        <text class="empty__title">声音章节还在整理</text>
-                        <text class="empty__desc">铁三角完成配乐编排后，这里可以永久回听</text>
+                        <text class="empty__title">原声章节整理中</text>
                     </view>
                 </view>
 
                 <!-- 铁三角联名名片 -->
                 <view v-if="card.crew_cards.length" class="crew">
                     <view class="crew__head">
-                        <text class="crew__title">本场铁三角联名名片</text>
-                        <text class="crew__meta">点开查档期</text>
+                        <text class="crew__title">本场铁三角团队</text>
+                        <text class="crew__sub">轻触查档期</text>
                     </view>
-
                     <view class="crew__list">
                         <view
                             v-for="member in card.crew_cards"
                             :key="member.staff_id"
-                            class="member"
-                            hover-class="is-pressed"
+                            class="member press-spring"
                             @tap="openProfile(member)"
                         >
                             <image
@@ -170,21 +180,17 @@
                                 :src="imgUrl(member.avatar)"
                                 mode="aspectFill"
                             />
-                            <view v-else class="member__avatar member__avatar--text">
-                                <text class="member__initial">{{ member.name.slice(0, 1) }}</text>
+                            <view v-else class="member__avatar member__avatar--init">
+                                <text class="member__init">{{ member.name.slice(0, 1) }}</text>
                             </view>
-
                             <view class="member__main">
                                 <text class="member__name">{{ member.name }}</text>
                                 <text class="member__role ellipsis">{{
                                     member.category_name || member.role_label
                                 }}</text>
                             </view>
-
-                            <view class="member__tag">
-                                <text class="member__tag-text">{{ member.role_label }}</text>
-                            </view>
-                            <tn-icon name="right" :size="22" class="member__arrow" />
+                            <text class="member__tag">{{ member.role_label }}</text>
+                            <tn-icon name="right" :size="20" />
                         </view>
                     </view>
                 </view>
@@ -193,870 +199,715 @@
             </template>
         </view>
 
-        <!-- 吸底毛玻璃播放条 -->
+        <!-- 吸底可拖动 Seek Mini-Player + 连播开关 -->
         <template #bottom>
-            <view v-if="card && card.chapters.length" class="dock">
-                <view class="dock__inner">
-                    <view class="dock__play" :class="{ 'is-on': player.playing }" @tap="togglePlay">
-                        <view v-if="player.playing" class="dock__pause">
-                            <view class="dock__pause-bar" />
-                            <view class="dock__pause-bar" />
-                        </view>
-                        <tn-icon v-else name="play-fill" :size="22" />
+            <wedding-mini-player
+                v-if="card && card.chapters.length"
+                :playing="player.playing"
+                :title="player.currentTrackTitle"
+                placeholder="轻触章节重温原声"
+                :scene-no="player.currentSceneNo"
+                :current-time="player.currentTime"
+                :duration="player.duration"
+                :has-right="true"
+                @toggle="togglePlay"
+                @seek="onSeek"
+            >
+                <template #right>
+                    <view
+                        class="loop-btn press-spring"
+                        :class="{ 'is-on': autoAdvance }"
+                        @tap="toggleAutoAdvance"
+                    >
+                        <text class="loop-btn__t">{{ autoAdvance ? '连播开' : '单曲' }}</text>
                     </view>
-
-                    <view class="dock__meta">
-                        <view class="dock__title-row">
-                            <text class="dock__title ellipsis">{{
-                                player.currentTrackTitle || '轻触章节开始回听'
-                            }}</text>
-                            <text v-if="player.currentSceneNo" class="dock__scene t-num"
-                                >NO.{{ padNo(player.currentSceneNo) }}</text
-                            >
-                        </view>
-                        <view class="dock__bar">
-                            <view class="dock__bar-fill" :style="{ width: progressPct + '%' }" />
-                        </view>
-                        <text class="dock__time t-num"
-                            >{{ fmtTime(player.currentTime) }} / {{ fmtTime(player.duration) }}</text
-                        >
-                    </view>
-
-                    <text class="dock__seal">纪念</text>
-                </view>
-            </view>
+                </template>
+            </wedding-mini-player>
         </template>
     </page-shell>
     <app-toast />
 </template>
 
 <script setup lang="ts">
-/**
- * 婚礼声音纪念卡（Batch 10）。
- *
- * 免登录链路：分享 token；服务人员内部预览：order_id 登录态（可看未点亮草稿）。
- * 回听复用全局单例音控引擎，离开页面即暂停，不会与其它页面抢音轨。
- */
 import { computed, ref } from 'vue'
 import { onLoad, onShareAppMessage, onShareTimeline, onUnload } from '@dcloudio/uni-app'
+import { getWeddingMemorialCard } from '@/api/wedding-live'
 import type {
     WeddingLiveMemorialCard,
     WeddingLiveMemorialCardChapterTrack,
     WeddingLiveMemorialCardCrew
 } from '@/api/wedding-live'
-import { getWeddingMemorialCard } from '@/api/wedding-live'
-import { useWeddingAudioEngine } from '@/packages/pkg-wedding/composables/useWeddingAudioEngine'
-import { getNavBarHeight } from '@/platform/device'
-import { enableShareMenu } from '@/utils/share'
 import { toast } from '@/composables/useToast'
+import { getNavBarHeight } from '@/platform/device'
+import { haptic } from '@/utils/haptics'
+import { buildWeddingSharePayload } from '@/utils/wedding-share'
+import { useWeddingAudioEngine } from '../../composables/useWeddingAudioEngine'
+import WeddingMiniPlayer from '../../components/wedding-mini-player.vue'
+
+interface PlayableTrackRef {
+    chapterIndex: number
+    trackIndex: number
+    track: WeddingLiveMemorialCardChapterTrack
+}
 
 const navPx = getNavBarHeight()
 const engine = useWeddingAudioEngine()
 const player = engine.state
 
-const token = ref('')
+const shareToken = ref('')
 const orderId = ref(0)
-const card = ref<WeddingLiveMemorialCard | null>(null)
 const loading = ref(true)
 const errorText = ref('')
+const card = ref<WeddingLiveMemorialCard | null>(null)
 const photoIndex = ref(0)
 const playingKey = ref('')
+const autoAdvance = ref(true)
 
-const photoUrls = computed(() => (card.value?.photos || []).map((url) => imgUrl(url)))
-const chapterCount = computed(() => card.value?.chapters?.length || 0)
-const trackCount = computed(
-    () => (card.value?.chapters || []).reduce((sum, chapter) => sum + chapter.tracks.length, 0)
+const photoUrls = computed(() =>
+    (card.value?.photos || []).map((u) => imgUrl(u)).filter(Boolean)
 )
-const progressPct = computed(() => {
-    const duration = Number(player.duration || 0)
-    if (duration <= 0) return 0
-    return Math.min(100, Math.max(0, (Number(player.currentTime || 0) / duration) * 100))
+const chapterCount = computed(() => card.value?.chapters?.length || 0)
+const playableQueue = computed<PlayableTrackRef[]>(() => {
+    const q: PlayableTrackRef[] = []
+    ;(card.value?.chapters || []).forEach((ch, ci) => {
+        ;(ch.tracks || []).forEach((tr, ti) => {
+            if (tr.audio_url) q.push({ chapterIndex: ci, trackIndex: ti, track: tr })
+        })
+    })
+    return q
 })
+const trackCount = computed(() =>
+    (card.value?.chapters || []).reduce((sum, ch) => sum + (ch.tracks?.length || 0), 0)
+)
 
-function padNo(value: number): string {
-    return String(Math.max(0, Number(value) || 0)).padStart(2, '0')
+function fmtTime(sec: number) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0))
+    const m = Math.floor(s / 60)
+    const r = s % 60
+    return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`
 }
 
-function fmtTime(sec: number): string {
-    const total = Math.max(0, Math.floor(Number(sec) || 0))
-    return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(
-        2,
-        '0'
-    )}`
-}
-
-function imgUrl(url?: string): string {
+function imgUrl(url?: string) {
     if (!url) return ''
     if (/^https?:/.test(url)) return url
     const domain = (uni.getStorageSync('domain') as string) || ''
     return domain ? `${domain}${url}` : url
 }
 
-function buildKey(chapterIndex: number, trackIndex: number, sceneNo = 0): string {
-    return `${chapterIndex}-${trackIndex}-${sceneNo}`
+function buildKey(ci: number, ti: number) {
+    return `${ci}-${ti}`
 }
 
-function isTrackPlaying(chapterIndex: number, trackIndex: number): boolean {
-    return player.playing && playingKey.value === buildKey(chapterIndex, trackIndex)
+function isTrackPlaying(ci: number, ti: number) {
+    return player.playing && playingKey.value === buildKey(ci, ti)
 }
 
-function isScenePlaying(chapterIndex: number, trackIndex: number, sceneNo: number): boolean {
-    return player.playing && playingKey.value === buildKey(chapterIndex, trackIndex, sceneNo)
+function isScenePlaying(ci: number, ti: number, sceneNo: number) {
+    return isTrackPlaying(ci, ti) && player.currentSceneNo === sceneNo
 }
 
-/* ---------------- 回听 ---------------- */
-
-function playTrack(
-    track: WeddingLiveMemorialCardChapterTrack,
-    chapterIndex: number,
-    trackIndex: number
-): void {
+function playTrack(track: WeddingLiveMemorialCardChapterTrack, ci: number, ti: number) {
     if (!track.audio_url) {
-        toast.info('该章节暂未配置音乐')
+        toast.info('该章节未配置音频')
         return
     }
-    const firstScene = track.scenes[0]
-    playingKey.value = buildKey(chapterIndex, trackIndex)
+    const first = track.scenes?.[0]
+    playingKey.value = buildKey(ci, ti)
     engine.playCue({
         url: track.audio_url,
-        title: track.track_title,
-        sceneNo: firstScene?.scene_no || 0,
-        cueSec: Number(firstScene?.cue_sec || 0)
+        title: track.track_title || first?.title || '婚礼配乐',
+        sceneNo: Number(first?.scene_no || 0),
+        cueSec: Number(first?.cue_sec || 0)
     })
 }
 
 function playScene(
     track: WeddingLiveMemorialCardChapterTrack,
     scene: WeddingLiveMemorialCardChapterTrack['scenes'][number],
-    chapterIndex: number,
-    trackIndex: number
-): void {
+    ci: number,
+    ti: number
+) {
     if (!track.audio_url) {
-        toast.info('该章节暂未配置音乐')
+        toast.info('该场景未配置音频')
         return
     }
-    playingKey.value = buildKey(chapterIndex, trackIndex, scene.scene_no)
+    haptic('light', 'memorial-cue')
+    playingKey.value = buildKey(ci, ti)
     engine.playCue({
         url: track.audio_url,
-        title: track.track_title,
-        sceneNo: scene.scene_no,
+        title: track.track_title || scene.title || '婚礼配乐',
+        sceneNo: Number(scene.scene_no || 0),
         cueSec: Number(scene.cue_sec || 0)
     })
 }
 
-function firstPlayable(): {
-    track: WeddingLiveMemorialCardChapterTrack
-    chapterIndex: number
-    trackIndex: number
-} | null {
-    const chapters = card.value?.chapters || []
-    for (let chapterIndex = 0; chapterIndex < chapters.length; chapterIndex += 1) {
-        const tracks = chapters[chapterIndex].tracks || []
-        for (let trackIndex = 0; trackIndex < tracks.length; trackIndex += 1) {
-            if (tracks[trackIndex].audio_url) {
-                return { track: tracks[trackIndex], chapterIndex, trackIndex }
-            }
-        }
-    }
-    return null
+function startPlayAll() {
+    const first = playableQueue.value[0]
+    if (!first) return
+    autoAdvance.value = true
+    haptic('light', 'memorial-playall')
+    playTrack(first.track, first.chapterIndex, first.trackIndex)
 }
 
-function togglePlay(): void {
-    if (!playingKey.value) {
-        const target = firstPlayable()
-        if (target) playTrack(target.track, target.chapterIndex, target.trackIndex)
-        else toast.info('本场暂无可回听的声音章节')
+function handleTrackEnded() {
+    if (!autoAdvance.value) return
+    const q = playableQueue.value
+    if (!q.length) return
+    const idx = q.findIndex((item) => buildKey(item.chapterIndex, item.trackIndex) === playingKey.value)
+    const next = idx >= 0 && idx + 1 < q.length ? q[idx + 1] : null
+    if (next) {
+        playTrack(next.track, next.chapterIndex, next.trackIndex)
+    }
+}
+
+function togglePlay() {
+    if (!player.currentUrl) {
+        startPlayAll()
         return
     }
     engine.togglePlay()
 }
 
-function onSwiperChange(e: any): void {
+function onSeek(sec: number) {
+    engine.seek(sec)
+}
+
+function toggleAutoAdvance() {
+    autoAdvance.value = !autoAdvance.value
+    toast.info(autoAdvance.value ? '已开启整场原声连播' : '已切换为单曲播放')
+}
+
+function onSwiperChange(e: any) {
     photoIndex.value = Number(e?.detail?.current || 0)
 }
 
-function openProfile(member: WeddingLiveMemorialCardCrew): void {
-    if (!member.profile_path) return
-    uni.navigateTo({ url: member.profile_path })
+function previewHeroPhoto(idx: number) {
+    if (!photoUrls.value.length) return
+    uni.previewImage({ urls: photoUrls.value, current: photoUrls.value[idx] })
 }
 
-/* ---------------- 数据加载 ---------------- */
+function openProfile(member: WeddingLiveMemorialCardCrew) {
+    const url = member.profile_path || `/packages/pkg-catalog/pages/staff-detail/staff-detail?id=${member.staff_id}`
+    uni.navigateTo({ url })
+}
 
-async function load(): Promise<void> {
-    if (!token.value && orderId.value <= 0) {
+async function load() {
+    if (!shareToken.value && orderId.value <= 0) {
         loading.value = false
-        errorText.value = '缺少访问凭证，请从分享链接或订单进入'
+        errorText.value = '缺少纪念卡参数'
         return
     }
     loading.value = true
     errorText.value = ''
     try {
-        card.value = await getWeddingMemorialCard({
-            ...(token.value ? { token: token.value } : {}),
+        const data = await getWeddingMemorialCard({
+            ...(shareToken.value ? { token: shareToken.value } : {}),
             ...(orderId.value > 0 ? { order_id: orderId.value } : {})
         })
+        card.value = data
+        if (!shareToken.value && data?.couple_share_token) {
+            shareToken.value = String(data.couple_share_token).trim()
+        }
     } catch (err: any) {
         card.value = null
-        errorText.value = String(err?.message || '加载失败，请稍后重试')
+        errorText.value = String(err?.message || '纪念卡加载失败')
     } finally {
         loading.value = false
     }
 }
 
-/* ---------------- 分享 ---------------- */
-
-const SHARE_PAGE = '/packages/pkg-wedding/pages/memorial-card/memorial-card'
-
-function shareQuery(): string {
-    if (token.value) return `token=${encodeURIComponent(token.value)}`
-    if (orderId.value > 0) return `order_id=${orderId.value}`
-    return ''
+function shareQuery() {
+    if (shareToken.value) return `token=${encodeURIComponent(shareToken.value)}`
+    return orderId.value > 0 ? `order_id=${orderId.value}` : ''
 }
 
-function shareTitle(): string {
-    return `${card.value?.couple_names || '我们'} 的婚礼声音纪念卡`
+function shareTitle() {
+    const names = card.value?.couple_names
+    return names ? `${names} · 婚礼声音纪念卡` : '婚礼声音纪念卡'
 }
 
-onShareAppMessage(() => {
-    const query = shareQuery()
-    return {
-        title: shareTitle(),
-        path: query ? `${SHARE_PAGE}?${query}` : SHARE_PAGE
-    }
-})
+onShareAppMessage(() =>
+    buildWeddingSharePayload('memorial_card', {
+        token: shareToken.value,
+        orderId: orderId.value,
+        groomName: card.value?.groom_name,
+        brideName: card.value?.bride_name,
+        coupleNames: card.value?.couple_names,
+        imageUrls: photoUrls.value
+    })
+)
 
-onShareTimeline(() => {
-    const query = shareQuery()
-    return {
-        title: shareTitle(),
-        ...(query ? { query } : {})
-    }
-})
-
-/* ---------------- 生命周期 ---------------- */
+onShareTimeline(() => ({
+    title: shareTitle(),
+    query: shareQuery(),
+    imageUrl: photoUrls.value[0] || undefined
+}))
 
 onLoad((options: any) => {
-    token.value = String(options?.token || '').trim()
+    shareToken.value = String(options?.token || '').trim()
     orderId.value = Number(options?.order_id || 0)
-    enableShareMenu()
+    engine.setOnEnded(handleTrackEnded)
     void load()
 })
 
 onUnload(() => {
+    engine.setOnEnded(null)
     engine.pause()
 })
 </script>
 
 <style lang="scss" scoped>
+.nav-share {
+    width: 68rpx;
+    height: 68rpx;
+    margin: 0;
+    padding: 0;
+    line-height: 1;
+    border-radius: var(--r-pill);
+    background: var(--c-stage-dock-bg);
+    border: 1rpx solid var(--c-stage-gold-border);
+    color: var(--c-stage-ink);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+}
+
+.nav-share::after {
+    border: none;
+}
+
 .stage {
-    --wm-bg: #0c0b0d;
-    --wm-gold: #d6b26e;
-    --wm-gold-line: rgba(214, 178, 110, 0.28);
-    --wm-gold-fill: rgba(214, 178, 110, 0.12);
-    --wm-ivory: #f6efe2;
-    --wm-ivory-2: rgba(246, 239, 226, 0.64);
-    --wm-ivory-3: rgba(246, 239, 226, 0.38);
-    --wm-line: rgba(246, 239, 226, 0.1);
-
     min-height: 100vh;
-    box-sizing: border-box;
-    padding-left: 32rpx;
-    padding-right: 32rpx;
-    padding-bottom: 220rpx;
-    background:
-        radial-gradient(120% 36% at 50% 0%, rgba(214, 178, 110, 0.12) 0%, rgba(12, 11, 13, 0) 62%),
-        linear-gradient(180deg, #131114 0%, var(--wm-bg) 30%, var(--wm-bg) 100%);
-    color: var(--wm-ivory);
+    background: linear-gradient(180deg, var(--c-stage-bg-top) 0%, var(--c-stage-bg) 36%, var(--c-stage-bg) 100%);
+    color: var(--c-stage-ink);
 }
 
-/* ========== 加载 / 异常 ========== */
 .state {
-    padding-top: 20rpx;
-
-    &--center {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        padding-top: 200rpx;
-    }
-
-    &__sk {
-        border-radius: 26rpx;
-        background: rgba(246, 239, 226, 0.06);
-
-        &--hero {
-            height: 560rpx;
-        }
-
-        &--block {
-            height: 220rpx;
-            margin-top: 24rpx;
-        }
-    }
-
-    &__title {
-        font-family: var(--font-serif);
-        font-size: var(--fs-lg);
-        color: var(--wm-ivory);
-    }
-
-    &__desc {
-        margin-top: var(--sp-2);
-        padding: 0 var(--sp-5);
-        font-size: var(--fs-xs);
-        line-height: var(--lh-body);
-        color: var(--wm-ivory-2);
-        text-align: center;
-    }
-
-    &__btn {
-        margin-top: var(--sp-4);
-        padding: 18rpx 52rpx;
-        border-radius: var(--r-pill);
-        border: 1rpx solid var(--wm-gold-line);
-        background: var(--wm-gold-fill);
-    }
-
-    &__btn-text {
-        font-size: var(--fs-xs);
-        color: var(--wm-gold);
-    }
+    padding: var(--sp-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-3);
 }
 
-/* ========== 电影感照片轮播 ========== */
+.state--center {
+    padding-top: var(--sp-7);
+    align-items: center;
+    text-align: center;
+}
+
+.state__title {
+    font-size: var(--fs-xl);
+    font-weight: var(--fw-semibold);
+    color: var(--c-stage-ink);
+}
+
+.state__desc {
+    font-size: var(--fs-md);
+    color: var(--c-stage-ink-2);
+}
+
+.state__btn {
+    padding: var(--sp-2) var(--sp-5);
+    border-radius: var(--r-pill);
+    background: var(--c-stage-gold-grad);
+}
+
+.state__btn-t {
+    font-size: var(--fs-md);
+    font-weight: var(--fw-semibold);
+    color: var(--c-stage-on-gold);
+}
+
+.sk {
+    border-radius: var(--r-xl);
+    background: var(--c-stage-surface);
+}
+
+.sk--hero {
+    height: 460rpx;
+}
+
+.sk--card {
+    height: 280rpx;
+}
+
 .hero {
     position: relative;
-    margin-top: 12rpx;
-    height: 560rpx;
-    border-radius: 30rpx;
+    margin: var(--sp-2) var(--page-gutter) 0;
+    height: 520rpx;
+    border-radius: var(--r-xl);
     overflow: hidden;
-    border: 1rpx solid var(--wm-gold-line);
-    background: var(--wm-bg);
-    box-shadow: 0 30rpx 90rpx rgba(0, 0, 0, 0.55);
-
-    &__swiper {
-        width: 100%;
-        height: 100%;
-    }
-
-    &__img {
-        width: 100%;
-        height: 100%;
-    }
-
-    &__fallback {
-        width: 100%;
-        height: 100%;
-        background:
-            radial-gradient(80% 70% at 50% 30%, rgba(214, 178, 110, 0.32) 0%, rgba(12, 11, 13, 0) 70%),
-            linear-gradient(160deg, #221c16 0%, #0c0b0d 100%);
-    }
-
-    &__shade {
-        position: absolute;
-        top: 0;
-        left: 0;
-        right: 0;
-        bottom: 0;
-        background: linear-gradient(
-            180deg,
-            rgba(8, 8, 10, 0.18) 0%,
-            rgba(8, 8, 10, 0) 38%,
-            rgba(8, 8, 10, 0.82) 100%
-        );
-        pointer-events: none;
-    }
-
-    &__content {
-        position: absolute;
-        left: 30rpx;
-        right: 30rpx;
-        bottom: 34rpx;
-    }
-
-    &__eyebrow {
-        display: block;
-        font-family: var(--font-serif);
-        font-size: var(--fs-17);
-        letter-spacing: 0.32em;
-        color: rgba(214, 178, 110, 0.86);
-    }
-
-    &__names {
-        display: block;
-        margin-top: 12rpx;
-        font-family: var(--font-serif);
-        font-size: var(--fs-46);
-        font-weight: var(--fw-medium);
-        line-height: var(--lh-tight);
-        color: var(--wm-ivory);
-        text-shadow: 0 4rpx 24rpx rgba(0, 0, 0, 0.6);
-    }
-
-    &__meta {
-        display: flex;
-        align-items: center;
-        gap: 14rpx;
-        margin-top: 10rpx;
-        min-width: 0;
-    }
-
-    &__meta-text {
-        flex: none;
-        font-size: var(--fs-20);
-        color: rgba(246, 239, 226, 0.72);
-
-        &.ellipsis {
-            flex: 1;
-            min-width: 0;
-        }
-    }
-
-    &__draft {
-        position: absolute;
-        top: 24rpx;
-        left: 24rpx;
-        padding: 6rpx 16rpx;
-        border-radius: var(--r-pill);
-        border: 1rpx solid rgba(245, 158, 11, 0.5);
-        background: rgba(20, 14, 4, 0.72);
-    }
-
-    &__draft-text {
-        font-size: var(--fs-17);
-        letter-spacing: 0.08em;
-        color: #f3c26b;
-    }
-
-    &__dots {
-        position: absolute;
-        right: 26rpx;
-        bottom: 28rpx;
-        display: flex;
-        align-items: center;
-        gap: 8rpx;
-    }
-
-    &__dot {
-        width: 10rpx;
-        height: 10rpx;
-        border-radius: var(--r-pill);
-        background: rgba(246, 239, 226, 0.28);
-        transition: width 0.25s ease;
-
-        &.is-on {
-            width: 32rpx;
-            background: var(--wm-gold);
-        }
-    }
+    border: 1rpx solid var(--c-stage-line-strong);
+    box-shadow: var(--shadow-stage-gold);
 }
 
-/* ========== 声音章节 ========== */
-.chapters {
-    margin-top: var(--sp-4);
+.hero__swiper,
+.hero__img,
+.hero__fallback {
+    width: 100%;
+    height: 100%;
+}
 
-    &__head {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: 16rpx;
-    }
+.hero__fallback {
+    background: linear-gradient(135deg, var(--c-stage-surface-2) 0%, var(--c-stage-bg) 100%);
+}
 
-    &__title {
-        font-family: var(--font-serif);
-        font-size: var(--fs-34);
-        font-weight: var(--fw-medium);
-        color: var(--wm-ivory);
-    }
+.hero__shade {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, var(--c-stage-scrim-top) 0%, var(--c-stage-scrim-mid) 62%, var(--c-stage-scrim-bot) 100%);
+    pointer-events: none;
+}
 
-    &__meta {
-        flex: none;
-        font-size: var(--fs-18);
-        color: var(--wm-ivory-3);
-    }
+.hero__content {
+    position: absolute;
+    left: var(--sp-4);
+    right: var(--sp-4);
+    bottom: var(--sp-5);
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-1);
+    pointer-events: none;
+}
+
+.hero__eyebrow {
+    font-family: var(--font-serif);
+    font-size: var(--fs-20);
+    letter-spacing: 0.14em;
+    color: var(--c-stage-gold);
+}
+
+.hero__names {
+    font-size: var(--fs-46);
+    font-weight: var(--fw-semibold);
+    color: var(--c-stage-ink);
+    line-height: var(--lh-tight);
+}
+
+.hero__meta {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-2);
+}
+
+.hero__meta-t {
+    font-size: var(--fs-xs);
+    color: var(--c-stage-ink-2);
+}
+
+.hero__draft {
+    position: absolute;
+    top: var(--sp-3);
+    right: var(--sp-3);
+    padding: 6rpx var(--sp-2);
+    border-radius: var(--r-pill);
+    background: var(--c-stage-dock-bg);
+    border: 1rpx solid var(--c-stage-gold-border);
+}
+
+.hero__draft-t {
+    font-size: var(--fs-20);
+    color: var(--c-stage-gold-soft);
+}
+
+.hero__dots {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: var(--sp-2);
+    display: flex;
+    justify-content: center;
+    gap: 10rpx;
+}
+
+.hero__dot {
+    width: 12rpx;
+    height: 6rpx;
+    border-radius: var(--r-pill);
+    background: var(--c-stage-ink-muted);
+}
+
+.hero__dot.is-on {
+    width: 32rpx;
+    background: var(--c-stage-gold);
+}
+
+.chapters,
+.crew {
+    padding: var(--sp-4) var(--page-gutter) 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-3);
+}
+
+.chapters__head,
+.crew__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.chapters__title,
+.crew__title {
+    display: block;
+    font-size: var(--fs-xl);
+    font-weight: var(--fw-semibold);
+    color: var(--c-stage-ink);
+}
+
+.chapters__meta,
+.crew__sub {
+    font-size: var(--fs-22);
+    color: var(--c-stage-ink-3);
+}
+
+.playall {
+    padding: 12rpx var(--sp-3);
+    border-radius: var(--r-pill);
+    background: var(--c-stage-gold-grad);
+    color: var(--c-stage-on-gold);
+    display: inline-flex;
+    align-items: center;
+    gap: 6rpx;
+}
+
+.playall__t {
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-semibold);
 }
 
 .chapter {
-    margin-top: 20rpx;
-    padding: 22rpx;
-    border-radius: 24rpx;
-    border: 1rpx solid var(--wm-line);
-    background: rgba(20, 19, 23, 0.92);
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+}
 
-    &__head {
-        display: flex;
-        align-items: baseline;
-        gap: 14rpx;
-    }
+.chapter__head {
+    display: flex;
+    align-items: baseline;
+    gap: var(--sp-2);
+}
 
-    &__no {
-        font-family: var(--font-serif);
-        font-size: var(--fs-18);
-        letter-spacing: 0.14em;
-        color: var(--wm-gold);
-    }
+.chapter__no {
+    font-family: var(--font-serif);
+    font-size: var(--fs-20);
+    color: var(--c-stage-gold);
+    letter-spacing: 0.08em;
+}
 
-    &__title {
-        font-family: var(--font-serif);
-        font-size: var(--fs-30);
-        color: var(--wm-ivory);
-    }
+.chapter__title {
+    font-size: var(--fs-lg);
+    font-weight: var(--fw-semibold);
+    color: var(--c-stage-ink);
 }
 
 .track {
-    margin-top: 16rpx;
-    padding-top: 16rpx;
-    border-top: 1rpx solid rgba(246, 239, 226, 0.06);
+    padding: var(--sp-3);
+    border-radius: var(--r-lg);
+    background: var(--c-stage-surface);
+    border: 1rpx solid var(--c-stage-line);
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+}
 
-    &:first-of-type {
-        border-top: 0;
-        padding-top: 8rpx;
-    }
+.track.is-active {
+    border-color: var(--c-stage-gold-border);
+    box-shadow: var(--shadow-stage-gold);
+}
 
-    &__row {
-        display: flex;
-        align-items: center;
-        gap: 14rpx;
-    }
+.track__row {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-2);
+}
 
-    &__play {
-        flex: none;
-        width: 64rpx;
-        height: 64rpx;
-        border-radius: var(--r-pill);
-        border: 1rpx solid var(--wm-gold-line);
-        background: var(--wm-gold-fill);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        color: var(--wm-gold);
+.track__play {
+    width: 68rpx;
+    height: 68rpx;
+    border-radius: var(--r-pill);
+    background: var(--c-stage-surface-2);
+    border: 1rpx solid var(--c-stage-gold-border);
+    color: var(--c-stage-gold-soft);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
 
-        &.is-on {
-            border-color: transparent;
-            background: linear-gradient(135deg, #ecd49c 0%, #c9a35c 100%);
-            color: #1a1510;
-            box-shadow: 0 0 22rpx rgba(214, 178, 110, 0.35);
-        }
-    }
+.track__play.is-on {
+    background: var(--c-stage-gold-grad);
+    border-color: transparent;
+    color: var(--c-stage-on-gold);
+}
 
-    &__pause {
-        display: flex;
-        align-items: center;
-        gap: 6rpx;
-    }
+.play-tri {
+    transform: translateX(2rpx);
+}
 
-    &__pause-bar {
-        width: 7rpx;
-        height: 24rpx;
-        border-radius: var(--r-pill);
-        background: #1a1510;
-    }
+.pause-bars {
+    display: flex;
+    gap: 6rpx;
+}
 
-    &__meta {
-        flex: 1;
-        min-width: 0;
-    }
+.pause-bar {
+    width: 6rpx;
+    height: 20rpx;
+    border-radius: var(--r-2);
+    background: var(--c-stage-on-gold);
+}
 
-    &__title {
-        display: block;
-        font-size: var(--fs-25);
-        font-weight: var(--fw-medium);
-        color: var(--wm-ivory);
-    }
+.track__meta {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2rpx;
+}
 
-    &__sub {
-        display: block;
-        margin-top: 4rpx;
-        font-size: var(--fs-18);
-        color: var(--wm-ivory-3);
-    }
+.track__title {
+    font-size: var(--fs-md);
+    font-weight: var(--fw-semibold);
+    color: var(--c-stage-ink);
+}
+
+.track__sub {
+    font-size: var(--fs-20);
+    color: var(--c-stage-ink-3);
 }
 
 .chips {
     display: flex;
     flex-wrap: wrap;
-    gap: 10rpx;
-    margin-top: 14rpx;
-    padding-left: 78rpx;
+    gap: var(--sp-1);
 }
 
 .chip {
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    gap: 10rpx;
-    padding: 10rpx 16rpx;
+    gap: 8rpx;
+    padding: 8rpx var(--sp-2);
     border-radius: var(--r-pill);
-    border: 1rpx solid var(--wm-line);
-    background: rgba(255, 255, 255, 0.03);
-
-    &__time {
-        font-family: var(--font-serif);
-        font-size: var(--fs-19);
-        color: var(--wm-gold);
-    }
-
-    &__label {
-        font-size: var(--fs-19);
-        color: var(--wm-ivory-2);
-    }
-
-    &.is-on {
-        border-color: var(--wm-gold-line);
-        background: var(--wm-gold-fill);
-
-        .chip__label {
-            color: var(--wm-ivory);
-        }
-    }
+    background: var(--c-stage-surface-2);
+    border: 1rpx solid var(--c-stage-line);
 }
 
-/* ========== 铁三角名片 ========== */
-.crew {
-    margin-top: var(--sp-4);
+.chip.is-on {
+    background: var(--c-stage-gold-bg);
+    border-color: var(--c-stage-gold-border);
+}
 
-    &__head {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: 16rpx;
-    }
+.chip__sec {
+    font-size: var(--fs-20);
+    color: var(--c-stage-gold-soft);
+}
 
-    &__title {
-        font-family: var(--font-serif);
-        font-size: var(--fs-34);
-        font-weight: var(--fw-medium);
-        color: var(--wm-ivory);
-    }
+.chip__label {
+    font-size: var(--fs-22);
+    color: var(--c-stage-ink);
+}
 
-    &__meta {
-        flex: none;
-        font-size: var(--fs-18);
-        color: var(--wm-gold);
-    }
-
-    &__list {
-        margin-top: 18rpx;
-        border-radius: 24rpx;
-        border: 1rpx solid var(--wm-line);
-        background: rgba(20, 19, 23, 0.92);
-        overflow: hidden;
-    }
+.crew__list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
 }
 
 .member {
+    padding: var(--sp-3);
+    border-radius: var(--r-lg);
+    background: var(--c-stage-surface);
+    border: 1rpx solid var(--c-stage-line);
+    color: var(--c-stage-ink-3);
     display: flex;
     align-items: center;
-    gap: 16rpx;
-    padding: 20rpx 22rpx;
-    border-bottom: 1rpx solid rgba(246, 239, 226, 0.06);
-
-    &:last-child {
-        border-bottom: 0;
-    }
-
-    &__avatar {
-        flex: none;
-        width: 88rpx;
-        height: 88rpx;
-        border-radius: var(--r-pill);
-        border: 1rpx solid var(--wm-gold-line);
-        background: rgba(12, 11, 13, 0.6);
-
-        &--text {
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            background: var(--wm-gold-fill);
-        }
-    }
-
-    &__initial {
-        font-family: var(--font-serif);
-        font-size: var(--fs-34);
-        color: var(--wm-gold);
-    }
-
-    &__main {
-        flex: 1;
-        min-width: 0;
-    }
-
-    &__name {
-        display: block;
-        font-family: var(--font-serif);
-        font-size: var(--fs-30);
-        font-weight: var(--fw-medium);
-        color: var(--wm-ivory);
-    }
-
-    &__role {
-        display: block;
-        margin-top: 4rpx;
-        font-size: var(--fs-19);
-        color: var(--wm-ivory-3);
-    }
-
-    &__tag {
-        flex: none;
-        padding: 4rpx 14rpx;
-        border-radius: var(--r-pill);
-        border: 1rpx solid var(--wm-gold-line);
-        background: var(--wm-gold-fill);
-    }
-
-    &__tag-text {
-        font-size: var(--fs-18);
-        color: var(--wm-gold);
-    }
-
-    &__arrow {
-        flex: none;
-        color: var(--wm-ivory-3);
-    }
+    gap: var(--sp-3);
 }
 
-/* ========== 吸底播放条 ========== */
-.dock {
-    /* #bottom 插槽渲染在 .stage 之外，深色变量需在本作用域重新声明 */
-    --wm-gold: #d6b26e;
-    --wm-gold-line: rgba(214, 178, 110, 0.28);
-    --wm-gold-fill: rgba(214, 178, 110, 0.12);
-    --wm-ivory: #f6efe2;
-    --wm-ivory-3: rgba(246, 239, 226, 0.38);
-
-    position: fixed;
-    left: 20rpx;
-    right: 20rpx;
-    bottom: calc(16rpx + env(safe-area-inset-bottom));
-    z-index: 80;
-
-    &__inner {
-        display: flex;
-        align-items: center;
-        gap: 16rpx;
-        padding: 16rpx 20rpx;
-        border-radius: 26rpx;
-        border: 1rpx solid var(--wm-gold-line);
-        background: rgba(20, 19, 23, 0.72);
-        backdrop-filter: blur(24px);
-        box-shadow: 0 18rpx 54rpx rgba(0, 0, 0, 0.55);
-    }
-
-    &__play {
-        flex: none;
-        width: 72rpx;
-        height: 72rpx;
-        border-radius: var(--r-pill);
-        border: 1rpx solid var(--wm-gold-line);
-        background: var(--wm-gold-fill);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        color: var(--wm-gold);
-
-        &.is-on {
-            border-color: transparent;
-            background: linear-gradient(135deg, #ecd49c 0%, #c9a35c 100%);
-            color: #1a1510;
-        }
-    }
-
-    &__pause {
-        display: flex;
-        align-items: center;
-        gap: 7rpx;
-    }
-
-    &__pause-bar {
-        width: 7rpx;
-        height: 26rpx;
-        border-radius: var(--r-pill);
-        background: #1a1510;
-    }
-
-    &__meta {
-        flex: 1;
-        min-width: 0;
-    }
-
-    &__title-row {
-        display: flex;
-        align-items: center;
-        gap: 10rpx;
-        min-width: 0;
-    }
-
-    &__title {
-        flex: 1;
-        min-width: 0;
-        font-size: var(--fs-22);
-        font-weight: var(--fw-medium);
-        color: var(--wm-ivory);
-    }
-
-    &__scene {
-        flex: none;
-        font-family: var(--font-serif);
-        font-size: var(--fs-17);
-        color: var(--wm-gold);
-    }
-
-    &__bar {
-        height: 5rpx;
-        margin-top: 10rpx;
-        border-radius: var(--r-pill);
-        background: rgba(246, 239, 226, 0.14);
-        overflow: hidden;
-    }
-
-    &__bar-fill {
-        height: 100%;
-        border-radius: var(--r-pill);
-        background: var(--wm-gold);
-        transition: width 0.2s linear;
-    }
-
-    &__time {
-        display: block;
-        margin-top: 8rpx;
-        font-size: var(--fs-16);
-        color: var(--wm-ivory-3);
-    }
-
-    &__seal {
-        flex: none;
-        font-family: var(--font-serif);
-        font-size: var(--fs-18);
-        letter-spacing: 0.1em;
-        color: rgba(214, 178, 110, 0.55);
-    }
+.member__avatar {
+    width: 80rpx;
+    height: 80rpx;
+    border-radius: var(--r-pill);
+    overflow: hidden;
+    flex-shrink: 0;
 }
 
-/* ========== 空态 / 留白 ========== */
+.member__avatar--init {
+    background: var(--c-stage-gold-bg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.member__init {
+    font-size: var(--fs-lg);
+    font-weight: var(--fw-semibold);
+    color: var(--c-stage-gold-soft);
+}
+
+.member__main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4rpx;
+}
+
+.member__name {
+    font-size: var(--fs-lg);
+    font-weight: var(--fw-semibold);
+    color: var(--c-stage-ink);
+}
+
+.member__role {
+    font-size: var(--fs-22);
+    color: var(--c-stage-ink-3);
+}
+
+.member__tag {
+    padding: 6rpx var(--sp-2);
+    border-radius: var(--r-pill);
+    font-size: var(--fs-20);
+    color: var(--c-stage-gold-soft);
+    background: var(--c-stage-gold-bg);
+    border: 1rpx solid var(--c-stage-gold-border);
+}
+
 .empty {
-    margin-top: 20rpx;
-    padding: 56rpx 28rpx;
-    border-radius: 24rpx;
-    border: 1rpx dashed var(--wm-line);
+    padding: var(--sp-5) 0;
     text-align: center;
+}
 
-    &__title {
-        display: block;
-        font-family: var(--font-serif);
-        font-size: var(--fs-29);
-        color: var(--wm-ivory-2);
-    }
-
-    &__desc {
-        display: block;
-        margin-top: 10rpx;
-        font-size: var(--fs-20);
-        line-height: var(--lh-body);
-        color: var(--wm-ivory-3);
-    }
+.empty__title {
+    font-size: var(--fs-md);
+    color: var(--c-stage-ink-3);
 }
 
 .foot-space {
-    height: calc(80rpx + var(--safe-bottom));
+    height: calc(176rpx + var(--safe-bottom));
+}
+
+.loop-btn {
+    padding: 12rpx var(--sp-2);
+    border-radius: var(--r-pill);
+    background: var(--c-stage-surface-2);
+    border: 1rpx solid var(--c-stage-line);
+}
+
+.loop-btn.is-on {
+    background: var(--c-stage-gold-bg);
+    border-color: var(--c-stage-gold-border);
+}
+
+.loop-btn__t {
+    font-size: var(--fs-20);
+    font-weight: var(--fw-semibold);
+    color: var(--c-stage-ink-2);
+}
+
+.loop-btn.is-on .loop-btn__t {
+    color: var(--c-stage-gold-soft);
 }
 </style>

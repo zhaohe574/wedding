@@ -132,6 +132,29 @@
                         >
                             <text class="hero-btn__text">听觉彩排</text>
                         </view>
+                        <view
+                            v-if="
+                                detail.profile.source_type === 'order' &&
+                                detail.profile.order_id > 0
+                            "
+                            hover-class="is-pressed"
+                            class="hero-btn hero-btn--gold"
+                            @tap="openShareSheet"
+                        >
+                            <tn-icon name="share" :size="20" />
+                            <text class="hero-btn__text">转发给新人</text>
+                        </view>
+                        <view
+                            v-if="
+                                detail.profile.source_type === 'order' &&
+                                detail.profile.order_id > 0
+                            "
+                            hover-class="is-pressed"
+                            class="hero-btn"
+                            @tap="goCoupleHub"
+                        >
+                            <text class="hero-btn__text">备婚空间</text>
+                        </view>
                     </view>
                 </view>
 
@@ -222,16 +245,30 @@
                                     }}
                                 </text>
                             </view>
-                            <base-button
-                                v-if="detail.profile.can_send_questionnaire"
-                                :text="sendingQ ? '发送中…' : '发送/催填问卷'"
-                                variant="gold"
-                                size="sm"
-                                :block="false"
-                                :loading="sendingQ"
-                                :disabled="sendingQ"
-                                @click="handleSendQuestionnaire"
-                            />
+                            <view class="q-head__ops">
+                                <button
+                                    v-if="questionnaireSharePayload"
+                                    class="q-share-btn press-spring"
+                                    open-type="share"
+                                    :data-share-path="questionnaireSharePayload.path"
+                                    :data-share-title="questionnaireSharePayload.title"
+                                    :data-share-image="questionnaireSharePayload.imageUrl || ''"
+                                    @tap="prepareOrderShare(questionnaireSharePayload)"
+                                >
+                                    <tn-icon name="share" :size="20" />
+                                    <text class="q-share-btn__t">转发问卷</text>
+                                </button>
+                                <base-button
+                                    v-if="detail.profile.can_send_questionnaire"
+                                    :text="sendingQ ? '发送中…' : '发送/催填问卷'"
+                                    variant="gold"
+                                    size="sm"
+                                    :block="false"
+                                    :loading="sendingQ"
+                                    :disabled="sendingQ"
+                                    @click="handleSendQuestionnaire"
+                                />
+                            </view>
                         </view>
 
                         <view
@@ -562,6 +599,12 @@
             :saving="savingFollowup"
             @submit="handleFollowupSubmit"
         />
+        <staff-order-share-sheet
+            v-model="shareSheetVisible"
+            :target="shareTarget"
+            @prepare-share="prepareOrderShare"
+            @questionnaire-sent="() => fetchDetail()"
+        />
         <app-toast />
     </page-shell>
 </template>
@@ -571,7 +614,7 @@
  * 服务人员：新人全周期档案详情页（档案问卷 / Checklist / 服务手记 / 跟进提醒）。
  */
 import { computed, onUnmounted, ref } from 'vue'
-import { onLoad, onShow } from '@dcloudio/uni-app'
+import { onLoad, onShareAppMessage, onShow } from '@dcloudio/uni-app'
 import {
     actStaffFollowup,
     deleteStaffChecklistItem,
@@ -593,11 +636,17 @@ import type { Tone } from '@shared/contracts'
 import StaffGuard from '../../components/staff-guard/staff-guard.vue'
 import ServiceNoteSheet from '../../components/service-note-sheet/service-note-sheet.vue'
 import FollowupSheet from '../../components/followup-sheet/followup-sheet.vue'
+import StaffOrderShareSheet from '../../components/staff-order-share-sheet/staff-order-share-sheet.vue'
+import { useStaffOrderShare } from '../../composables/useStaffOrderShare'
 import { useStaffGuard } from '@/composables/useStaffGuard'
 import { toast } from '@/composables/useToast'
 import { navigate } from '@/utils/link'
 import { resolveErrorView } from '@/utils/resolveErrorView'
 import { haptic } from '@/utils/haptics'
+import {
+    buildOrderPaymentSharePayload,
+    buildQuestionnaireSharePayload
+} from '@/utils/wedding-share'
 
 const {
     guardPhase,
@@ -652,6 +701,41 @@ const tabs = computed(() => {
 const pinnedNote = computed(
     () => detail.value?.notes.find((n) => Number(n.is_pinned) === 1) || null
 )
+
+const {
+    shareSheetVisible,
+    shareTarget,
+    openOrderShareSheet,
+    prepareOrderShare,
+    resolveOrderShareMessage
+} = useStaffOrderShare()
+
+/** 已发放且未取消/未过期的问卷才有现成任务可转发（send_status 1=已发 / 2=通知失败但任务可见） */
+const questionnaireSharePayload = computed(() => {
+    const q = detail.value?.profile?.questionnaire
+    if (!q) return null
+    if (!(Number(q.task_id || 0) > 0)) return null
+    const sendStatus = Number(q.send_status)
+    const status = Number(q.status)
+    if (!(sendStatus === 1 || sendStatus === 2)) return null
+    if (status === 2 || status === 4) return null
+    return buildQuestionnaireSharePayload(Number(q.task_id || 0), {
+        customerName: detail.value?.profile?.customer_name
+    })
+})
+
+function openShareSheet(): void {
+    const p = detail.value?.profile
+    if (!p?.order_id) return
+    openOrderShareSheet({
+        orderId: p.order_id,
+        customerName: p.customer_name,
+        isCommercial: false,
+        isUnpaid: Number(p.order_status) === 1,
+        questionnaire: p.questionnaire || null,
+        canSendQuestionnaire: Boolean(p.can_send_questionnaire)
+    })
+}
 
 const lockedFollowupTarget = computed(() => {
     const p = detail.value?.profile
@@ -768,6 +852,14 @@ function goAudioRehearsal(): void {
     if (!oid) return
     uni.navigateTo({
         url: '/packages/pkg-wedding/pages/audio-rehearsal/audio-rehearsal?order_id=' + oid
+    })
+}
+
+function goCoupleHub(): void {
+    const oid = Number(detail.value?.profile?.order_id || 0)
+    if (!oid) return
+    uni.navigateTo({
+        url: '/packages/pkg-wedding/pages/couple-hub/couple-hub?order_id=' + oid
     })
 }
 
@@ -1020,6 +1112,14 @@ async function init(forceGuard = false): Promise<void> {
     hasLoadedOnce.value = true
 }
 
+onShareAppMessage((res) =>
+    resolveOrderShareMessage(res, () =>
+        buildOrderPaymentSharePayload(Number(detail.value?.profile?.order_id || 0), {
+            customerName: detail.value?.profile?.customer_name
+        })
+    )
+)
+
 onLoad((options?: Record<string, any>) => {
     firstShow = true
     const src = String(options?.source || '').trim()
@@ -1182,6 +1282,7 @@ function onRefresh(done: () => void) {
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    gap: var(--sp-1);
     min-height: 88rpx;
     padding: 8rpx var(--sp-3);
     border-radius: var(--r-pill);
@@ -1194,6 +1295,17 @@ function onRefresh(done: () => void) {
         font-size: var(--fs-xs);
         color: var(--c-brand-soft);
         font-weight: var(--fw-medium);
+    }
+
+    &--gold {
+        background: var(--c-brand);
+        border-color: var(--c-brand);
+        color: var(--c-on-brand);
+
+        .hero-btn__text {
+            color: var(--c-on-brand);
+            font-weight: var(--fw-semibold);
+        }
     }
 }
 
@@ -1352,6 +1464,38 @@ function onRefresh(done: () => void) {
         font-size: var(--fs-md);
         font-weight: var(--fw-semibold);
         color: var(--c-ink);
+    }
+}
+
+.q-head__ops {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-2);
+    flex-shrink: 0;
+}
+
+/* 原生 button 默认带边框 / 内边距 / 行高，转发问卷按钮需全部抹平 */
+.q-share-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6rpx;
+    margin: 0;
+    height: 60rpx;
+    padding: 0 var(--sp-2);
+    border: none;
+    border-radius: var(--r-pill);
+    background: var(--c-surface-2);
+    line-height: 1.2;
+    color: var(--c-brand-text);
+
+    &::after {
+        border: none;
+    }
+
+    &__t {
+        font-size: var(--fs-20);
+        font-weight: var(--fw-medium);
+        color: inherit;
     }
 }
 

@@ -5,10 +5,13 @@ import type {
     WeddingCrewRole,
     WeddingDayPlanTplDto,
     WeddingDayTimelineNodeDto,
+    WeddingLiveStateDto,
+    WeddingLiveVersionsDto,
     WeddingMaterialPropDto,
     WeddingMemorialStatus,
     WeddingProgramSceneItem,
     WeddingSpeechSubmissionDto,
+    WeddingStageBriefDto,
     WeddingWorkspaceDto
 } from '@shared/contracts'
 
@@ -104,6 +107,8 @@ export interface WeddingLiveCockpit {
     materials: WeddingLiveMaterialsResult
     speeches: WeddingLiveSpeechesResult
     pad_console: WeddingLivePadConsole
+    live_versions?: WeddingLiveVersionsDto
+    stage_brief?: WeddingStageBriefDto
 }
 
 /** 现场环节游标推进结果 */
@@ -177,6 +182,7 @@ export interface WeddingLiveMemorialCard {
     photos: string[]
     chapters: WeddingLiveMemorialCardChapter[]
     crew_cards: WeddingLiveMemorialCardCrew[]
+    couple_share_token?: string
 }
 
 interface StaffAuthOptions {
@@ -194,6 +200,18 @@ const PUBLIC_AUTH = { auth: false, silent: true } as const
 /** @endpoint wedding_live.cockpit */
 export function getWeddingLiveCockpit(params: { order_id: number }) {
     return request.get<WeddingLiveCockpit>('/wedding_live/cockpit', params, STAFF_AUTH)
+}
+
+/** @endpoint wedding_live.liveState */
+export function getWeddingLiveState(params: {
+    order_id: number
+    since_timeline_at?: number
+    since_props_at?: number
+}) {
+    return request.get<WeddingLiveStateDto>('/wedding_live/liveState', params, {
+        ...STAFF_AUTH,
+        dedupe: false
+    })
 }
 
 /** @endpoint wedding_live.advanceScene */
@@ -227,6 +245,18 @@ export function shiftWeddingLiveTimeline(data: {
         ...STAFF_AUTH,
         dedupe: false
     })
+}
+
+/** @endpoint wedding_live.resetTimelineDelay */
+export function resetWeddingLiveTimelineDelay(data: { order_id: number; from_node_id?: number }) {
+    return request.post<{ affected_count: number; timeline: WeddingDayTimelineNodeDto[] }>(
+        '/wedding_live/resetTimelineDelay',
+        data,
+        {
+            ...STAFF_AUTH,
+            dedupe: false
+        }
+    )
 }
 
 /** @endpoint wedding_live.toggleTimelineDone */
@@ -287,6 +317,18 @@ export function saveWeddingAsTemplate(data: {
 /** @endpoint wedding_live.padSnapshot */
 export function getWeddingPadSnapshot(params: { pad_code: string }) {
     return request.get<WeddingLiveCockpit>('/wedding_live/padSnapshot', params, PUBLIC_AUTH)
+}
+
+/** @endpoint wedding_live.padLiveState */
+export function getWeddingPadLiveState(params: {
+    pad_code: string
+    since_timeline_at?: number
+    since_props_at?: number
+}) {
+    return request.get<WeddingLiveStateDto>('/wedding_live/padLiveState', params, {
+        ...PUBLIC_AUTH,
+        dedupe: false
+    })
 }
 
 /** @endpoint wedding_live.padAdvanceScene */

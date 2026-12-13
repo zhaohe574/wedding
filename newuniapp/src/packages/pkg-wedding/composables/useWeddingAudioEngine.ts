@@ -61,6 +61,7 @@ let isReady = false
 let pendingSeekSec: number | null = null
 let rampTimer: ReturnType<typeof setInterval> | null = null
 let rampResolve: (() => void) | null = null
+let endedListener: (() => void) | null = null
 
 function clampVolume(value: number): number {
     return Math.min(1, Math.max(0, value))
@@ -114,6 +115,13 @@ function bindContext(audio: any) {
     audio.onEnded(() => {
         state.playing = false
         state.currentTime = state.duration
+        if (endedListener) {
+            try {
+                endedListener()
+            } catch {
+                /* 回调异常不影响引擎状态 */
+            }
+        }
     })
 
     audio.onWaiting(() => {
@@ -207,10 +215,21 @@ function playCue(payload: WeddingCuePayload): void {
     const finalSrc = String(local || '').trim() || url
     const cueSec = Math.max(0, Number(payload.cueSec) || 0)
 
+    clearRamp(true)
     state.error = ''
     state.loading = true
     state.currentTrackTitle = String(payload.title || '')
     state.currentSceneNo = Number(payload.sceneNo || 0)
+
+    if (state.volume <= 0.02) {
+        state.volume = DEFAULT_VOLUME
+        state.isDucked = false
+        try {
+            audio.volume = DEFAULT_VOLUME
+        } catch {
+            /* 忽略 */
+        }
+    }
 
     if (state.currentUrl === finalSrc && isReady) {
         state.currentTime = cueSec
@@ -275,13 +294,34 @@ function stop(): void {
 
 function seek(sec: number): void {
     if (!ctx) return
-    const target = Math.max(0, Number(sec) || 0)
+    const maxSec = state.duration > 0 ? state.duration : Number.POSITIVE_INFINITY
+    const target = Math.min(maxSec, Math.max(0, Number(sec) || 0))
     try {
         ctx.seek(target)
     } catch {
         /* 忽略 */
     }
     state.currentTime = target
+}
+
+/** 快捷增减秒数（-5s / +5s） */
+function seekByDelta(deltaSec: number): void {
+    seek(state.currentTime + (Number(deltaSec) || 0))
+}
+
+/** 直接设置实时音量（推子拖动专用，自动中断渐变计时器） */
+function setVolume(vol: number): void {
+    clearRamp(true)
+    const next = clampVolume(Number(vol))
+    state.volume = next
+    state.isDucked = next < 0.6
+    const audio = ensureContext()
+    if (!audio) return
+    try {
+        audio.volume = next
+    } catch {
+        /* 忽略 */
+    }
 }
 
 /** 压垫乐（默认淡到 0.28，1.5s） */
@@ -294,6 +334,28 @@ function duckTo(target = 0.28, durationMs = 1500): void {
 function swellTo(target = 1.0, durationMs = 800): void {
     state.isDucked = false
     void rampVolume(target, durationMs)
+}
+
+/** 仅平滑淡出暂停，不切歌且保持音量复位（应急静音 / 主持临时加词 / 无音乐环节） */
+async function fadeOutOnly(durationMs = 1800): Promise<void> {
+    if (!ctx || !state.playing) {
+        pause()
+        return
+    }
+    await rampVolume(0, durationMs)
+    try {
+        ctx.pause()
+    } catch {
+        /* 忽略 */
+    }
+    state.playing = false
+    try {
+        ctx.volume = DEFAULT_VOLUME
+    } catch {
+        /* 忽略 */
+    }
+    state.volume = DEFAULT_VOLUME
+    state.isDucked = false
 }
 
 /** 平滑淡出至 0 后暂停，并把音量复位到默认值供下次播放 */
@@ -315,6 +377,11 @@ async function fadeOutAndPause(durationMs = 2800): Promise<void> {
     state.isDucked = false
 }
 
+/** 注册单曲自然播放结束回调（用于声音纪念卡整场原声连播） */
+function setOnEnded(cb: (() => void) | null): void {
+    endedListener = cb
+}
+
 const engine = {
     state: readonly(state) as unknown as Readonly<WeddingAudioEngineState>,
     playCue,
@@ -322,9 +389,13 @@ const engine = {
     pause,
     stop,
     seek,
+    seekByDelta,
+    setVolume,
     duckTo,
     swellTo,
-    fadeOutAndPause
+    fadeOutOnly,
+    fadeOutAndPause,
+    setOnEnded
 }
 
 export function useWeddingAudioEngine() {

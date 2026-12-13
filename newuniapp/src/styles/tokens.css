@@ -151,6 +151,51 @@ page {
 
     /* 自定义导航避让微信右上角胶囊 */
     --nav-capsule-reserve: 200rpx;
+
+    /* ---- 暗场暖曜石舞台令牌族（铁三角作战舱 / 离线音控台 / 听觉彩排 / 声音纪念卡）----
+       无论系统浅色还是暗色，暗场舞台恒定保持低眩光暖曜石层级（非纯黑、柔白字、柔化金与语义色），
+       让所有 pkg-wedding 暗场页 100% 消费语义变量、零裸 #hex。 */
+    --c-stage-bg: #12100e;
+    --c-stage-bg-rgb: 18, 16, 14;
+    --c-stage-bg-top: #181411;
+    --c-stage-surface: #1c1916;
+    --c-stage-surface-rgb: 28, 25, 22;
+    --c-stage-surface-2: #25211d;
+    --c-stage-surface-float: #2b2621;
+    --c-stage-surface-float-rgb: 43, 38, 33;
+    --c-stage-line: rgba(243, 237, 227, 0.10);
+    --c-stage-line-strong: rgba(219, 185, 119, 0.28);
+    --c-stage-ink: #f3ede3;
+    --c-stage-ink-2: rgba(243, 237, 227, 0.72);
+    --c-stage-ink-3: rgba(243, 237, 227, 0.50);
+    --c-stage-ink-muted: rgba(243, 237, 227, 0.34);
+    --c-stage-gold: #dbb977;
+    --c-stage-gold-soft: #ead19d;
+    --c-stage-gold-bg: rgba(219, 185, 119, 0.14);
+    --c-stage-gold-bg-strong: rgba(219, 185, 119, 0.22);
+    --c-stage-gold-border: rgba(219, 185, 119, 0.38);
+    --c-stage-gold-grad: linear-gradient(135deg, #ead19d 0%, #c8a056 100%);
+    --c-stage-on-gold: #181410;
+    --c-stage-danger: #f08b7d;
+    --c-stage-danger-bg: rgba(240, 139, 125, 0.14);
+    --c-stage-danger-border: rgba(240, 139, 125, 0.38);
+    --c-stage-success: #8fc294;
+    --c-stage-success-bg: rgba(143, 194, 148, 0.14);
+    --c-stage-success-border: rgba(143, 194, 148, 0.36);
+    --c-stage-warning: #e5b96c;
+    --c-stage-warning-bg: rgba(229, 185, 108, 0.15);
+    --c-stage-warning-border: rgba(229, 185, 108, 0.38);
+    --c-stage-info: #93b6db;
+    --c-stage-info-bg: rgba(147, 182, 219, 0.14);
+    --c-stage-info-border: rgba(147, 182, 219, 0.36);
+    --c-stage-mask: rgba(6, 5, 4, 0.72);
+    --c-stage-dock-bg: rgba(22, 19, 16, 0.92);
+    --c-stage-scrim-top: rgba(18, 16, 14, 0.42);
+    --c-stage-scrim-mid: rgba(18, 16, 14, 0.76);
+    --c-stage-scrim-bot: rgba(18, 16, 14, 0.95);
+    --shadow-stage-card: 0 0 0 1rpx var(--c-stage-line), 0 8rpx 24rpx rgba(0, 0, 0, 0.36);
+    --shadow-stage-gold: 0 0 0 1rpx var(--c-stage-gold-border), 0 10rpx 28rpx rgba(0, 0, 0, 0.42);
+    --shadow-stage-dock: 0 -8rpx 32rpx rgba(0, 0, 0, 0.50), 0 0 0 1rpx var(--c-stage-line-strong);
 }
 
 /* ============================================================
