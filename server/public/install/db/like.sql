@@ -911,6 +911,9 @@ CREATE TABLE `la_file` (
   `type` tinyint(2) unsigned NOT NULL DEFAULT '10' COMMENT '类型[10=图片, 20=视频]',
   `name` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '文件名称',
   `uri` varchar(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '文件路径',
+  `duration_sec` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '音视频时长(秒)',
+  `waveform_peaks_json` text COLLATE utf8mb4_general_ci COMMENT '归一化音频波形峰值JSON数组(0-100)',
+  `waveform_status` varchar(16) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '波形状态:empty/ready/fallback',
   `create_time` int(10) unsigned DEFAULT NULL COMMENT '创建时间',
   `update_time` int(10) DEFAULT NULL COMMENT '更新时间',
   `delete_time` int(10) DEFAULT NULL COMMENT '删除时间',
@@ -2055,6 +2058,8 @@ CREATE TABLE `la_service_package` (
   `image` varchar(255) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '套餐图片',
   `sort` int(11) NOT NULL DEFAULT '0' COMMENT '排序',
   `is_recommend` tinyint(1) unsigned NOT NULL DEFAULT '0' COMMENT '是否推荐:0-否,1-是',
+  `include_butler` tinyint(1) unsigned NOT NULL DEFAULT '0' COMMENT '套餐是否包含婚礼管家(0否1是)',
+  `include_director` tinyint(1) unsigned NOT NULL DEFAULT '0' COMMENT '套餐是否包含婚礼督导(0否1是)',
   `is_show` tinyint(1) unsigned NOT NULL DEFAULT '1' COMMENT '是否显示:0-否,1-是',
   `create_time` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '创建时间',
   `update_time` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '更新时间',
@@ -2176,6 +2181,8 @@ CREATE TABLE `la_staff` (
   `view_count` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '浏览数量',
   `sort` int(11) NOT NULL DEFAULT '0' COMMENT '排序(数值越大越靠前)',
   `is_recommend` tinyint(1) unsigned NOT NULL DEFAULT '0' COMMENT '是否推荐:0-否,1-是',
+  `is_top` tinyint(1) unsigned NOT NULL DEFAULT '0' COMMENT '是否置顶：0=否，1=是',
+  `top_sort` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '置顶排序权重（越大越靠前）',
   `status` tinyint(1) unsigned NOT NULL DEFAULT '1' COMMENT '状态:0-禁用,1-启用',
   `audit_status` tinyint(1) unsigned NOT NULL DEFAULT '1' COMMENT '审核状态:0-待审核,1-已通过,2-已拒绝',
   `create_time` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '创建时间',
@@ -2188,6 +2195,7 @@ CREATE TABLE `la_staff` (
   KEY `idx_category_id` (`category_id`) USING BTREE,
   KEY `idx_status` (`status`) USING BTREE,
   KEY `idx_is_recommend` (`is_recommend`) USING BTREE,
+  KEY `idx_staff_top_sort` (`is_top`,`top_sort`) USING BTREE,
   KEY `idx_rating` (`rating`) USING BTREE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='工作人员表';
 CREATE TABLE `la_staff_banner` (
@@ -2600,8 +2608,10 @@ CREATE TABLE `la_staff_tag_apply` (
 CREATE TABLE `la_staff_team` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT COMMENT '主键ID',
   `name` varchar(100) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '队伍名称',
+  `short_name` varchar(32) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '对外简称/厂牌名',
   `leader_staff_id` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '队长服务人员ID',
   `status` tinyint(3) unsigned NOT NULL DEFAULT '1' COMMENT '状态：0=禁用,1=启用',
+  `show_badge` tinyint(1) unsigned NOT NULL DEFAULT '1' COMMENT '前端展示团队标签:0=隐藏,1=显示',
   `sort` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '排序',
   `remark` varchar(255) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '备注',
   `create_time` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '创建时间',
@@ -4148,3 +4158,271 @@ WHERE `perms` = 'growth.dynamic/activityRegistrations' HAVING MIN(`pid`) IS NOT 
 INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`perms`,`create_time`,`update_time`)
 SELECT MIN(`pid`), 'A', '活动签到核销', 'growth.dynamic/activityCheckin', UNIX_TIMESTAMP(), UNIX_TIMESTAMP() FROM `la_system_menu`
 WHERE `perms` = 'growth.dynamic/activityRegistrations' HAVING MIN(`pid`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS existing WHERE existing.`perms` = 'growth.dynamic/activityCheckin');
+
+-- ============================================================================
+-- 数据库迁移版本台账（全新安装基线自带，供 schema:migrate 统一管理）
+-- ============================================================================
+CREATE TABLE `la_schema_migrations` (
+  `migration` varchar(191) COLLATE utf8mb4_general_ci NOT NULL COMMENT '迁移文件名',
+  `batch` int(10) unsigned NOT NULL DEFAULT '1' COMMENT '执行批次号',
+  `mode` varchar(32) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'migrated' COMMENT '记录来源:baseline=新装基线,migrated=增量迁移',
+  `checksum` char(64) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '迁移文件SHA256',
+  `executed_at` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '执行时间戳',
+  PRIMARY KEY (`migration`) USING BTREE,
+  KEY `idx_batch` (`batch`) USING BTREE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='数据库迁移版本台账';
+
+CREATE TABLE `la_system_menu_snapshot` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `batch_id` varchar(64) NOT NULL COMMENT '批次标识，如 20261108B2',
+  `menu_id` int unsigned NOT NULL,
+  `action` varchar(16) NOT NULL COMMENT 'insert/update/retire',
+  `payload` json NOT NULL COMMENT '变更前整行（update/retire）或变更后整行（insert）',
+  `create_time` int unsigned NOT NULL DEFAULT '0',
+  PRIMARY KEY (`id`),
+  KEY `idx_batch` (`batch_id`),
+  KEY `idx_menu` (`menu_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='菜单同步快照（回滚用）';
+
+CREATE TABLE `la_system_role_menu_snapshot` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `batch_id` varchar(64) NOT NULL,
+  `role_id` int unsigned NOT NULL,
+  `menu_id` int unsigned NOT NULL,
+  `action` varchar(16) NOT NULL COMMENT 'grant（本批新增的授权）',
+  `create_time` int unsigned NOT NULL DEFAULT '0',
+  PRIMARY KEY (`id`),
+  KEY `idx_batch` (`batch_id`),
+  KEY `idx_role` (`role_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='角色授权快照（回滚用）';
+
+CREATE TABLE `la_staff_badge` (
+  `id` int(11) unsigned NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `name` varchar(32) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '头衔标签名称',
+  `style_key` varchar(32) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'obsidian_gold' COMMENT '内置视觉风格编码',
+  `icon_key` varchar(32) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '内置图标编码',
+  `category_id` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '适用服务分类ID(0=全部分类通用)',
+  `is_filterable` tinyint(1) unsigned NOT NULL DEFAULT '0' COMMENT '小程序列表快捷筛选露出:0=否,1=是',
+  `sort` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '权重排序(越大越靠前)',
+  `status` tinyint(1) unsigned NOT NULL DEFAULT '1' COMMENT '状态:0=停用,1=启用',
+  `remark` varchar(120) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '内部说明',
+  `create_time` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '创建时间',
+  `update_time` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '更新时间',
+  `delete_time` int(10) unsigned DEFAULT NULL COMMENT '删除时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_status_sort` (`status`,`sort`),
+  KEY `idx_category_status` (`category_id`,`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='服务人员官方头衔标签表';
+
+CREATE TABLE `la_staff_badge_relation` (
+  `id` int(11) unsigned NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `staff_id` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '服务人员ID',
+  `badge_id` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '头衔标签ID',
+  `create_time` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '创建时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_staff_badge` (`staff_id`,`badge_id`),
+  KEY `idx_badge_id` (`badge_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='服务人员与官方头衔关联表';
+
+CREATE TABLE `la_staff_music_track` (
+  `id` int(11) unsigned NOT NULL AUTO_INCREMENT,
+  `owner_type` varchar(16) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'staff' COMMENT '归属类型:platform/staff',
+  `staff_id` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '所属服务人员ID(platform为0)',
+  `title` varchar(120) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '曲目名称',
+  `subtitle` varchar(160) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '副标题/艺术家/风格描述',
+  `audio_url` varchar(500) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '音频文件地址',
+  `audio_file_id` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '关联素材库音频ID(la_file.id)',
+  `waveform_peaks_json` text COLLATE utf8mb4_general_ci COMMENT '归一化音频波形峰值JSON数组(0-100)',
+  `waveform_status` varchar(16) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '波形状态:empty/ready/fallback',
+  `duration_sec` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '音频时长(秒)',
+  `mood_image_url` varchar(500) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '默认情绪氛围底图',
+  `default_cues_json` longtext COLLATE utf8mb4_general_ci COMMENT '预切Cue点JSON数组:[{sec,label,action_tip}]',
+  `scene_tags` varchar(255) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '适用场景标签(逗号分隔)',
+  `sort` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '排序权重',
+  `status` tinyint(1) unsigned NOT NULL DEFAULT '1' COMMENT '状态:0=停用,1=启用',
+  `create_time` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '创建时间',
+  `update_time` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '更新时间',
+  `delete_time` int(10) unsigned DEFAULT NULL COMMENT '删除时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_owner_staff_status` (`owner_type`,`staff_id`,`status`,`sort`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='婚礼配乐曲库表';
+
+CREATE TABLE `la_staff_ceremony_block_tpl` (
+  `id` int(11) unsigned NOT NULL AUTO_INCREMENT,
+  `owner_type` varchar(16) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'staff' COMMENT '归属类型:platform/staff',
+  `staff_id` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '所属服务人员ID',
+  `act_code` varchar(32) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'act1' COMMENT '所属幕次:act1/act2/act3/act4',
+  `block_title` varchar(120) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '环节积木标题',
+  `action_prompt` varchar(255) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '现场动作与走位提示',
+  `mc_design_tpl` text COLLATE utf8mb4_general_ci COMMENT '主持人设计文案母版(支持{groom_name}等变量)',
+  `mood_image_url` varchar(500) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '情绪氛围底图',
+  `default_track_id` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '默认绑定配乐ID',
+  `candidate_track_ids_json` text COLLATE utf8mb4_general_ci COMMENT '预置备选配乐ID列表JSON',
+  `director_cue_json` text COLLATE utf8mb4_general_ci COMMENT '督导指令JSON:{standby_tip,light_tip,mic_tip,prop_tags}',
+  `linked_material_keys_json` text COLLATE utf8mb4_general_ci COMMENT '联动婚品物资键JSON数组',
+  `sort` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '排序权重',
+  `status` tinyint(1) unsigned NOT NULL DEFAULT '1' COMMENT '状态:0=停用,1=启用',
+  `create_time` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '创建时间',
+  `update_time` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '更新时间',
+  `delete_time` int(10) unsigned DEFAULT NULL COMMENT '删除时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_owner_act` (`owner_type`,`staff_id`,`act_code`,`status`,`sort`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='仪式环节积木母版表';
+
+CREATE TABLE `la_staff_ceremony_flow_tpl` (
+  `id` int(11) unsigned NOT NULL AUTO_INCREMENT,
+  `owner_type` varchar(16) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'staff' COMMENT '归属类型:platform/staff',
+  `staff_id` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '所属服务人员ID',
+  `tpl_name` varchar(120) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '母版名称',
+  `style_tag` varchar(64) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '风格标签',
+  `acts_schema_json` longtext COLLATE utf8mb4_general_ci COMMENT '幕次结构与积木组合JSON(支持一曲贯通)',
+  `is_default` tinyint(1) unsigned NOT NULL DEFAULT '0' COMMENT '是否默认母版:0=否,1=是',
+  `sort` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '排序权重',
+  `status` tinyint(1) unsigned NOT NULL DEFAULT '1' COMMENT '状态:0=停用,1=启用',
+  `create_time` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '创建时间',
+  `update_time` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '更新时间',
+  `delete_time` int(10) unsigned DEFAULT NULL COMMENT '删除时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_owner_status` (`owner_type`,`staff_id`,`status`,`is_default`,`sort`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='整场仪式组合母版表';
+
+CREATE TABLE `la_staff_day_plan_tpl` (
+  `id` int(11) unsigned NOT NULL AUTO_INCREMENT,
+  `owner_type` varchar(16) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'staff' COMMENT '归属类型:platform/staff',
+  `staff_id` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '所属服务人员ID',
+  `tpl_type` varchar(32) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'timeline_module' COMMENT 'timeline_module/material_pack/speech_sample',
+  `module_key` varchar(64) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT 'pickup_home/first_look/tea_ceremony/rehearsal/banquet等',
+  `tpl_name` varchar(120) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '母版名称',
+  `content_json` longtext COLLATE utf8mb4_general_ci COMMENT '母版内容JSON',
+  `sort` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '排序权重',
+  `status` tinyint(1) unsigned NOT NULL DEFAULT '1' COMMENT '状态:0=停用,1=启用',
+  `create_time` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '创建时间',
+  `update_time` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '更新时间',
+  `delete_time` int(10) unsigned DEFAULT NULL COMMENT '删除时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_owner_type_module` (`owner_type`,`staff_id`,`tpl_type`,`module_key`,`status`,`sort`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='管家全天模块与婚品致辞母版表';
+
+CREATE TABLE `la_order_wedding_workspace` (
+  `id` int(11) unsigned NOT NULL AUTO_INCREMENT,
+  `order_id` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '关联订单ID',
+  `lead_staff_id` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '铁三角主责服务人员ID',
+  `extra_collaborators_json` text COLLATE utf8mb4_general_ci COMMENT '额外增派铁三角成员JSON',
+  `groom_name` varchar(64) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '新郎姓名',
+  `groom_pinyin` varchar(128) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '新郎姓名注音',
+  `bride_name` varchar(64) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '新娘姓名',
+  `bride_pinyin` varchar(128) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '新娘姓名注音',
+  `groom_parents` varchar(120) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '新郎父母称谓',
+  `bride_parents` varchar(120) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '新娘父母称谓',
+  `rehearsal_cover_url` varchar(500) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '听觉彩排封面图URL',
+  `vip_titles_json` text COLLATE utf8mb4_general_ci COMMENT '证婚人/领导头衔与注音JSON',
+  `taboo_alerts_json` text COLLATE utf8mb4_general_ci COMMENT '避讳红线置顶警示JSON',
+  `couple_share_token` varchar(64) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '新人协同分享令牌',
+  `pad_console_code` varchar(16) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '现场Pad控台激活码',
+  `pad_console_expire_at` int(10) unsigned NOT NULL DEFAULT '0' COMMENT 'Pad控台激活码过期时间戳',
+  `ceremony_status` varchar(16) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'draft' COMMENT 'draft/published/confirmed',
+  `published_version` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '最近已发布给新人的仪式版本号(0=未发布)',
+  `confirmed_version` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '新人确认的流程版本号',
+  `live_version` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '婚礼现场指定执行版本号(0=未指定)',
+  `confirmed_at` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '确认时间戳',
+  `confirmed_by_name` varchar(64) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '确认人姓名',
+  `memorial_status` varchar(16) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'none' COMMENT 'none/draft/published',
+  `memorial_photos_json` text COLLATE utf8mb4_general_ci COMMENT '声音纪念卡照片JSON',
+  `memorial_published_at` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '纪念卡发布时间戳',
+  `create_time` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '创建时间',
+  `update_time` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '更新时间',
+  `delete_time` int(10) unsigned DEFAULT NULL COMMENT '删除时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_order_id` (`order_id`),
+  UNIQUE KEY `uniq_couple_share_token` (`couple_share_token`),
+  KEY `idx_lead_staff` (`lead_staff_id`,`ceremony_status`),
+  KEY `idx_pad_console_code` (`pad_console_code`,`pad_console_expire_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='订单婚礼协同主舱表';
+
+CREATE TABLE `la_order_ceremony_program` (
+  `id` int(11) unsigned NOT NULL AUTO_INCREMENT,
+  `workspace_id` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '协同主舱ID',
+  `version_no` int(11) unsigned NOT NULL DEFAULT '1' COMMENT '流程版本号',
+  `title` varchar(120) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '版本标题',
+  `summary_json` text COLLATE utf8mb4_general_ci COMMENT '版本摘要JSON',
+  `acts_json` longtext COLLATE utf8mb4_general_ci COMMENT '幕次与场景完整结构JSON',
+  `current_live_scene_no` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '现场当前执行场景序号',
+  `is_locked_snapshot` tinyint(1) unsigned NOT NULL DEFAULT '0' COMMENT '是否锁定快照:0=否,1=是',
+  `create_time` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '创建时间',
+  `update_time` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '更新时间',
+  `delete_time` int(10) unsigned DEFAULT NULL COMMENT '删除时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_workspace_version` (`workspace_id`,`version_no`),
+  KEY `idx_workspace_locked` (`workspace_id`,`is_locked_snapshot`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='仪式流程与听觉彩排版本表';
+
+CREATE TABLE `la_order_day_timeline` (
+  `id` int(11) unsigned NOT NULL AUTO_INCREMENT,
+  `workspace_id` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '协同主舱ID',
+  `module_key` varchar(64) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '流程模块键',
+  `day_offset` smallint(6) NOT NULL DEFAULT '0' COMMENT '相对婚期天数偏移:0=婚礼当天,-1=婚前一天,1=婚后次日',
+  `party_side` varchar(16) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'both' COMMENT '归属方:both=双方共同,groom=男方,bride=女方',
+  `base_time` varchar(8) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '08:00' COMMENT '基准时间',
+  `delay_offset_min` int(11) NOT NULL DEFAULT '0' COMMENT '顺延分钟数',
+  `effective_time` varchar(8) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '08:00' COMMENT '生效时间(含顺延)',
+  `title` varchar(120) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '节点标题',
+  `location_name` varchar(120) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '地点名称',
+  `address` varchar(255) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '详细地址',
+  `latitude` decimal(10,6) DEFAULT NULL COMMENT '纬度',
+  `longitude` decimal(10,6) DEFAULT NULL COMMENT '经度',
+  `visible_roles_json` text COLLATE utf8mb4_general_ci COMMENT '可见角色JSON数组',
+  `role_tips_json` text COLLATE utf8mb4_general_ci COMMENT '分角色提示JSON',
+  `contacts_json` text COLLATE utf8mb4_general_ci COMMENT '联系人JSON',
+  `is_done` tinyint(1) unsigned NOT NULL DEFAULT '0' COMMENT '是否已完成:0=否,1=是',
+  `done_time` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '完成时间戳',
+  `sort` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '排序权重',
+  `create_time` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '创建时间',
+  `update_time` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '更新时间',
+  `delete_time` int(10) unsigned DEFAULT NULL COMMENT '删除时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_workspace_sort` (`workspace_id`,`sort`,`effective_time`),
+  KEY `idx_workspace_schedule` (`workspace_id`,`day_offset`,`effective_time`,`sort`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='管家全天动态时间轴与亲友角色切片节点表';
+
+CREATE TABLE `la_order_material_prop` (
+  `id` int(11) unsigned NOT NULL AUTO_INCREMENT,
+  `workspace_id` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '协同主舱ID',
+  `category` varchar(32) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'ceremony' COMMENT '物资分类',
+  `item_name` varchar(120) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '物资/道具名称',
+  `quantity_text` varchar(32) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '1份' COMMENT '数量描述',
+  `source_party` varchar(16) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'couple' COMMENT 'couple/hotel/team',
+  `owner_side` varchar(16) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'both' COMMENT '筹备归属方:both=共同备,groom=男方备,bride=女方备',
+  `bring_stage` varchar(16) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'wedding_day' COMMENT '携带时机:pre_hotel=婚前送酒店,wedding_day=当天随身带',
+  `timeline_node_id` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '关联时间轴节点ID(0=未关联)',
+  `is_critical_prop` tinyint(1) unsigned NOT NULL DEFAULT '0' COMMENT '是否贵重道具:0=否,1=是',
+  `prepare_status` varchar(16) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'todo' COMMENT 'todo/ready',
+  `keeper_name` varchar(64) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '当前保管人姓名',
+  `keeper_mobile` varchar(32) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '当前保管人电话',
+  `handover_status` varchar(32) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'with_keeper' COMMENT 'with_keeper/director_received/returned',
+  `received_by_staff_id` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '点收督导人员ID',
+  `received_at` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '点收时间戳',
+  `returned_to_name` varchar(64) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '归还对象姓名',
+  `returned_at` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '归还时间戳',
+  `remark` varchar(255) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '备注',
+  `sort` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '排序权重',
+  `create_time` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '创建时间',
+  `update_time` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '更新时间',
+  `delete_time` int(10) unsigned DEFAULT NULL COMMENT '删除时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_workspace_critical` (`workspace_id`,`is_critical_prop`,`handover_status`,`sort`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='备婚物资核对与现场贵重道具点收归还表';
+
+CREATE TABLE `la_order_speech_submission` (
+  `id` int(11) unsigned NOT NULL AUTO_INCREMENT,
+  `workspace_id` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '协同主舱ID',
+  `speech_role` varchar(32) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'groom_vow' COMMENT '致辞角色',
+  `speaker_name` varchar(64) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '致辞人姓名',
+  `content_text` longtext COLLATE utf8mb4_general_ci COMMENT '致辞正文',
+  `image_urls_json` text COLLATE utf8mb4_general_ci COMMENT '附图JSON数组',
+  `updated_by_role` varchar(32) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'couple' COMMENT '最后更新人角色',
+  `create_time` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '创建时间',
+  `update_time` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '更新时间',
+  `delete_time` int(10) unsigned DEFAULT NULL COMMENT '删除时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_workspace_speech_role` (`workspace_id`,`speech_role`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='父母致辞与新人誓言提报箱表';

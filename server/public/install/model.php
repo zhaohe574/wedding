@@ -446,6 +446,8 @@ class installModel
             // 由数据库解析整份基线，避免按分号切割文本或跳过带注释的建表语句。
             $this->dbh->exec($content);
             $this->dbh->exec(str_replace(chr(96) . 'la_', chr(96) . $this->prefix, $this->initAccount($post)));
+            // 全新安装后把已合入 like.sql 的基线迁移登记进版本台账
+            $this->registerBaselineMigrations();
             foreach ($this->dbh->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN) as $table) {
                 $this->successTable[] = [$table, date('Y-m-d H:i:s')];
             }
@@ -607,6 +609,44 @@ class installModel
         return $result = is_writable($route) ? 'ok' : 'fail';
     }
 
+
+    /**
+     * Notes: 全新安装后登记基线迁移（in_baseline=true）入版本台账
+     */
+    public function registerBaselineMigrations()
+    {
+        $manifestPath = $this->getAppRoot() . '/database/migrations_manifest.php';
+        if (!is_file($manifestPath)) {
+            return;
+        }
+        $manifest = require $manifestPath;
+        if (!is_array($manifest)) {
+            return;
+        }
+
+        $ledgerTable = $this->prefix . 'schema_migrations';
+        $tables = $this->dbh->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN);
+        if (!in_array($ledgerTable, $tables, true)) {
+            return;
+        }
+
+        $migrationsDir = $this->getAppRoot() . '/database/migrations/';
+        $stmt = $this->dbh->prepare(
+            'INSERT IGNORE INTO `' . $ledgerTable . '` (`migration`, `batch`, `mode`, `checksum`, `executed_at`) VALUES (?, 1, ?, ?, ?)'
+        );
+        $now = time();
+        foreach ($manifest as $item) {
+            if (empty($item['in_baseline'])) {
+                continue;
+            }
+            $name = (string)($item['name'] ?? '');
+            if ($name === '') {
+                continue;
+            }
+            $checksum = is_file($migrationsDir . $name) ? hash_file('sha256', $migrationsDir . $name) : '';
+            $stmt->execute([$name, 'baseline', $checksum, $now]);
+        }
+    }
 
     /**
      * Notes: 初始化管理账号

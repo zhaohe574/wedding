@@ -9,6 +9,7 @@
     "contracts:report": "node scripts/contracts/export-status.mjs --report",
     "endpoints:audit": "node scripts/contracts/export-endpoints.mjs --audit",
     "menu:check": "php server/think admin_menu:check --strict",
-    "menu:sync": "php server/think admin_menu:sync"
+    "menu:sync": "php server/think admin_menu:sync",
+    "schema:check": "node scripts/audit/check-schema-parity.mjs"
   }
 }

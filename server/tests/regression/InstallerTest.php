@@ -36,6 +36,27 @@ try {
     $check(strlen($uniqueSalt) === 32 && $admin['password'] === $installer->createPassword($params['admin_password'], $uniqueSalt), '随机密码盐与管理员密码不匹配');
     $check($installer->checkConfig($database, $params)->result === 'fail', '安装器必须拒绝覆盖非空数据库');
     $check((int)$pdo->query('SELECT COUNT(*) FROM qa_payment')->fetchColumn() === 0, '安装不得创建历史支付种子');
+
+    // 全新安装后登记基线迁移记录
+    $baselineCount = (int)$pdo->query("SELECT COUNT(*) FROM qa_schema_migrations WHERE mode='baseline'")->fetchColumn();
+    $check($baselineCount > 0, '全新安装后应登记基线迁移记录');
+
+    // 真实业务表/列烟测：新装后业务核心查询 0 报错
+    $smokeQueries = [
+        'qa_file 音频波形与回收站列' => 'SELECT id,duration_sec,waveform_peaks_json,waveform_status,recycle_expire_time,deleted_by_admin_id FROM qa_file LIMIT 1',
+        'qa_service_package 管家/督导包含列' => 'SELECT id,include_butler,include_director FROM qa_service_package LIMIT 1',
+        'qa_order_wedding_workspace 版本指针列' => 'SELECT id,rehearsal_cover_url,published_version,live_version FROM qa_order_wedding_workspace LIMIT 1',
+        'qa_order_day_timeline 多日分方列' => 'SELECT id,day_offset,party_side FROM qa_order_day_timeline LIMIT 1',
+        'qa_order_material_prop 筹备方列' => 'SELECT id,owner_side,bring_stage,timeline_node_id FROM qa_order_material_prop LIMIT 1',
+        'qa_dev_crontab 运行健康列' => 'SELECT id,last_run_status,consecutive_fail_count,next_retry_time,backlog_count FROM qa_dev_crontab LIMIT 1',
+        'qa_staff_badge 表' => 'SELECT id FROM qa_staff_badge LIMIT 1',
+        'qa_staff_music_track 表' => 'SELECT id FROM qa_staff_music_track LIMIT 1',
+    ];
+    foreach ($smokeQueries as $label => $sql) {
+        $pdo->query($sql);
+        $check(true, '烟测通过：' . $label);
+    }
+
     $env = new YxEnv();
     $env->load(dirname(__DIR__, 2) . '/.example.env');
     foreach (['abc"def\\ghi$XYZ', '${PATH};#"\\', 'true', 'false', 'null', ''] as $value) {

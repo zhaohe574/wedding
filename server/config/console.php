@@ -40,5 +40,7 @@ return [
         'auto_staff_settlement' => 'app\common\command\AutoStaffSettlement',
         // 图片内容安全异步检测回调超时兜底
         'media_check_recover' => 'app\common\command\MediaCheckRecover',
+        // 基于迁移清单查看或顺序执行数据库迁移并维护版本台账
+        'schema:migrate' => 'app\common\command\SchemaMigrate',
     ],
 ];
