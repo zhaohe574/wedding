@@ -16,6 +16,7 @@ import {
     type BookingLockState,
     type BookingQuoteState
 } from './booking-helpers'
+import { createBookingPreviewRunner } from './booking-preview-guard'
 
 /**
  * 预约核价 + 提交预约申请闭环：校验 → checkAvailable → createOrder → 进入「待确认」，
@@ -64,6 +65,7 @@ export function useBookingOrder(options: {
     const validations = ref<Array<{ message: string; level?: string }>>([])
     const quoteHash = ref('')
     const quoteState = ref<BookingQuoteState>('idle')
+    const quoteError = ref('')
     const submitError = ref('')
     const orderPendingConfirm = ref(false)
     const submitting = ref(false)
@@ -107,15 +109,6 @@ export function useBookingOrder(options: {
         return d ? String(d) : '服务完成后开放支付'
     })
 
-    function invalidateQuote() {
-        quoteHash.value = ''
-        quote.value = {}
-        quoteItems.value = []
-        validations.value = []
-        quoteState.value = 'idle'
-        submitError.value = ''
-    }
-
     function applyPreview(res: any) {
         quote.value = res?.quote || res || {}
         quoteItems.value = Array.isArray(res?.items) ? res.items : []
@@ -129,27 +122,50 @@ export function useBookingOrder(options: {
         quoteState.value = quoteHash.value ? 'ready' : 'failed'
     }
 
-    async function runPreview() {
-        quoteState.value = 'loading'
-        submitError.value = ''
-        try {
-            try {
-                const v2: any = await previewBooking(buildParams())
-                applyPreview(v2)
-                return
-            } catch {
-                // v2 未上线：降级 v1
-            }
-            const legacy: any = await previewOrder(buildParams())
-            applyPreview(legacy)
-        } catch (e: any) {
+    /**
+     * 核价流程由竞态守卫托管：单调序号裁决过期响应（旧报价绝不覆盖新报价），
+     * 且只有「v2 端点明确未部署」才降级 /order/preview，业务错 / 网络 / 登录 / 5xx 原样上报。
+     */
+    const previewRunner = createBookingPreviewRunner<Record<string, any>, any>({
+        previewV2: (params) => previewBooking(params) as Promise<any>,
+        previewLegacy: (params) => previewOrder(params) as Promise<any>,
+        onLoading: () => {
+            quoteState.value = 'loading'
+            quoteError.value = ''
+            submitError.value = ''
+        },
+        onApplied: (res) => {
+            applyPreview(res)
+            if (!quoteHash.value) quoteError.value = '报价结果缺少校验指纹，请重新获取'
+        },
+        onFailed: (err) => {
             quoteState.value = 'failed'
             quote.value = {}
             quoteItems.value = []
             quoteHash.value = ''
             validations.value = []
-            report('api_error', { endpoint: 'order.preview', message: e?.message || '报价获取失败' })
+            quoteError.value =
+                String((err as any)?.message || '').trim() || '报价获取失败，请重新获取'
+            report('api_error', { endpoint: 'order.preview', message: quoteError.value })
+        },
+        onInvalidate: () => {
+            quoteHash.value = ''
+            quote.value = {}
+            quoteItems.value = []
+            validations.value = []
+            quoteState.value = 'idle'
+            quoteError.value = ''
+            submitError.value = ''
         }
+    })
+
+    function invalidateQuote() {
+        previewRunner.invalidate()
+    }
+
+    async function runPreview() {
+        const paramsSnapshot = buildParams()
+        return previewRunner.run(paramsSnapshot)
     }
 
     function showPendingConfirm(id: number) {
@@ -295,6 +311,7 @@ export function useBookingOrder(options: {
         validationWarns,
         quoteHash,
         quoteState,
+        quoteError,
         submitError,
         orderPendingConfirm,
         submitting,

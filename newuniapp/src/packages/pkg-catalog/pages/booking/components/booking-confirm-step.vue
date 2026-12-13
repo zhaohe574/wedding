@@ -197,9 +197,10 @@
                 <tn-icon name="warning" :size="26" class="cf-alert__ic" />
                 <view class="cf-alert__body">
                     <text class="cf-alert__title">报价没有算出来</text>
-                    <text class="cf-alert__text"
-                        >价格必须以服务端报价为准，请重新获取。你已选的套餐与附加项不会丢失。</text
-                    >
+                    <text class="cf-alert__text">{{
+                        quoteError ||
+                        '价格必须以服务端报价为准，请重新获取。你已选的套餐与附加项不会丢失。'
+                    }}</text>
                 </view>
             </view>
             <template v-else-if="quoteState === 'ready'">
@@ -394,6 +395,8 @@ const props = defineProps<{
     flashTarget: '' | BookingFocusTarget
     quote: any
     quoteState: BookingQuoteState
+    /** 最新一次有效核价失败的明确原因；为空时回退默认文案 */
+    quoteError?: string
     addonOnlyAmount: number
     rolePriceSum: number
     amountMismatch: boolean

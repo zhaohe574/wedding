@@ -242,6 +242,7 @@
                 :flash-target="flashTarget"
                 :quote="quote"
                 :quote-state="quoteState"
+                :quote-error="quoteError"
                 :addon-only-amount="addonOnlyAmount"
                 :role-price-sum="rolePriceSum"
                 :amount-mismatch="amountMismatch"
@@ -624,6 +625,7 @@ const {
     validationErrors,
     validationWarns,
     quoteState,
+    quoteError,
     submitError,
     orderPendingConfirm,
     submitting,
@@ -1198,7 +1200,13 @@ function openDatePicker() {
     if (!minSelectableDate.value) loadScheduleRule()
 }
 
-function onDatePickerConfirm(payload: { date: string; region: RegionContext }) {
+/**
+ * 上下文重载序号：日期 / 地区变更后要先静默重载可售套餐与附加项，再核价。
+ * 连续快切时，过期加载返回后不得再触发核价（否则会用裁剪前的旧 packageId / selectedAddons 算价）。
+ */
+let contextLoadSeq = 0
+
+async function onDatePickerConfirm(payload: { date: string; region: RegionContext }) {
     const nextRegion = payload.region
     const nextDate = payload.date
     const prevDate = date.value
@@ -1217,13 +1225,18 @@ function onDatePickerConfirm(payload: { date: string; region: RegionContext }) {
 
     invalidateQuote()
     resetAllRoles()
-    load({ silent: true })
 
-    if (!isConfirm.value) return
-    if (prevDate && prevDate !== nextDate && lockState.value === 'locked') {
+    if (isConfirm.value && prevDate && prevDate !== nextDate && lockState.value === 'locked') {
         releaseActiveLock(prevDate)
     }
-    runPreview()
+
+    contextLoadSeq += 1
+    const seq = contextLoadSeq
+    await load({ silent: true })
+    if (seq !== contextLoadSeq) return
+    if (!isConfirm.value || orderId.value || orderPendingConfirm.value) return
+
+    void runPreview()
     doLock()
 }
 
