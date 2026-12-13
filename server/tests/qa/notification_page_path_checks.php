@@ -362,7 +362,7 @@ foreach ($sqlLines as $lineNo => $line) {
     }
 }
 
-$assertSame($oaCount, 15, 'like.sql la_wechat_oa_notification_template INSERT 数量为 15');
+$assertSame($oaCount, 16, 'like.sql la_wechat_oa_notification_template INSERT 数量为 16（含 schedule_remind）');
 $assertSame($mnpCount, 4, 'like.sql la_wechat_mnp_notification_template INSERT 数量为 4');
 
 // 7. 校验 like.sql 中 la_order 含 start_service_time 列
@@ -393,11 +393,18 @@ $assertSame(
     'TARGET_STAFF_SETTLEMENT 指向 settlement-list'
 );
 
-$repayServiceSrc = (string) file_get_contents($serverRoot . '/app/common/service/StaffSettlementRepayService.php');
+$repayServiceRef = new ReflectionMethod(\app\common\service\StaffSettlementRepayService::class, 'getPayOrderInfo');
+$repayServiceLines = file($repayServiceRef->getFileName());
+$getPayOrderInfoSrc = implode('', array_slice(
+    $repayServiceLines,
+    $repayServiceRef->getStartLine() - 1,
+    $repayServiceRef->getEndLine() - $repayServiceRef->getStartLine() + 1
+));
 $assertTrue(
-    !str_contains($repayServiceSrc, '$repay->expire_time'),
+    !str_contains($getPayOrderInfoSrc, '$repay->expire_time'),
     'StaffSettlementRepayService::getPayOrderInfo 已移除未定义变量 $repay->expire_time'
 );
+$repayServiceSrc = (string) file_get_contents($serverRoot . '/app/common/service/StaffSettlementRepayService.php');
 $assertTrue(
     str_contains($repayServiceSrc, '/packages/pkg-staff/pages/settlement-list/settlement-list'),
     'StaffSettlementRepayService::pay 默认回跳指向 settlement-list'

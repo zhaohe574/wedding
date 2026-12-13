@@ -824,10 +824,14 @@ class WeddingLiveExecutionService
     }
 
     /**
-     * @notes 计算现场同源三区块版本时间戳
+     * @notes 计算现场同源三区块版本时间戳（props_updated_at 可复用预聚合结果避免重复查道具表）
      */
-    private static function computeLiveVersions(int $workspaceId, array $workspace, ?array $programDto = null): array
-    {
+    private static function computeLiveVersions(
+        int $workspaceId,
+        array $workspace,
+        ?array $programDto = null,
+        ?int $precomputedPropsUpdatedAt = null
+    ): array {
         if ($programDto === null) {
             $executionRow = WeddingWorkspaceService::resolveExecutionProgramRow($workspaceId, $workspace);
             $programDto = $executionRow !== null ? OrderCeremonyProgram::formatRow($executionRow) : null;
@@ -837,7 +841,9 @@ class WeddingLiveExecutionService
             : 0;
 
         $timelineUpdatedAt = (int)(OrderDayTimeline::where('workspace_id', $workspaceId)->max('update_time') ?: 0);
-        $propsUpdatedAt = (int)(OrderMaterialProp::where('workspace_id', $workspaceId)->max('update_time') ?: 0);
+        $propsUpdatedAt = $precomputedPropsUpdatedAt !== null
+            ? $precomputedPropsUpdatedAt
+            : (int)(OrderMaterialProp::where('workspace_id', $workspaceId)->max('update_time') ?: 0);
 
         return [
             'program_rev' => (int)($workspace['program_rev'] ?? 0),
@@ -848,6 +854,43 @@ class WeddingLiveExecutionService
             'props_updated_at' => $propsUpdatedAt,
             'server_time' => time(),
         ];
+    }
+
+    /**
+     * @notes 纯静态格式化道具聚合行（对 null / 空表 / 字符串数字 / 负值全部安全兜底）
+     */
+    public static function normalizePropsSummaryRow(?array $row): array
+    {
+        $row = $row ?? [];
+        return [
+            'props_updated_at' => max(0, (int)($row['max_update_time'] ?? 0)),
+            'critical_count' => max(0, (int)($row['critical_count'] ?? 0)),
+            'received_count' => max(0, (int)($row['received_count'] ?? 0)),
+            'returned_count' => max(0, (int)($row['returned_count'] ?? 0)),
+        ];
+    }
+
+    /**
+     * @notes 用 1 条条件聚合 SQL 合并原 max(update_time) + 3 次 count()（自动继承 SoftDelete 过滤）
+     */
+    private static function queryPropsSummary(int $workspaceId): array
+    {
+        $received = OrderMaterialProp::HANDOVER_DIRECTOR_RECEIVED;
+        $returned = OrderMaterialProp::HANDOVER_RETURNED;
+        foreach ([$received, $returned] as $status) {
+            if (preg_match('/^[a-z_]+$/', (string)$status) !== 1) {
+                throw new \RuntimeException('道具交接状态常量非法');
+            }
+        }
+
+        $row = OrderMaterialProp::where('workspace_id', $workspaceId)
+            ->fieldRaw('COALESCE(MAX(update_time), 0) AS max_update_time')
+            ->fieldRaw('COALESCE(SUM(CASE WHEN is_critical_prop = 1 THEN 1 ELSE 0 END), 0) AS critical_count')
+            ->fieldRaw("COALESCE(SUM(CASE WHEN is_critical_prop = 1 AND handover_status = '{$received}' THEN 1 ELSE 0 END), 0) AS received_count")
+            ->fieldRaw("COALESCE(SUM(CASE WHEN is_critical_prop = 1 AND handover_status = '{$returned}' THEN 1 ELSE 0 END), 0) AS returned_count")
+            ->find();
+
+        return self::normalizePropsSummaryRow($row ? $row->toArray() : null);
     }
 
     /**
@@ -864,7 +907,8 @@ class WeddingLiveExecutionService
         $workspaceId = (int)$workspace['id'];
         $programRow = WeddingWorkspaceService::resolveExecutionProgramRow($workspaceId, $workspace);
         $programDto = $programRow ? OrderCeremonyProgram::formatRow($programRow) : null;
-        $versions = self::computeLiveVersions($workspaceId, $workspace, $programDto);
+        $propsStats = self::queryPropsSummary($workspaceId);
+        $versions = self::computeLiveVersions($workspaceId, $workspace, $programDto, $propsStats['props_updated_at']);
 
         $undoneDelay = (int)(OrderDayTimeline::where('workspace_id', $workspaceId)
             ->where('is_done', 0)
@@ -872,17 +916,9 @@ class WeddingLiveExecutionService
             ->order('id', 'asc')
             ->value('delay_offset_min') ?: 0);
 
-        $criticalTotal = (int)OrderMaterialProp::where('workspace_id', $workspaceId)
-            ->where('is_critical_prop', 1)
-            ->count();
-        $receivedCount = (int)OrderMaterialProp::where('workspace_id', $workspaceId)
-            ->where('is_critical_prop', 1)
-            ->where('handover_status', OrderMaterialProp::HANDOVER_DIRECTOR_RECEIVED)
-            ->count();
-        $returnedCount = (int)OrderMaterialProp::where('workspace_id', $workspaceId)
-            ->where('is_critical_prop', 1)
-            ->where('handover_status', OrderMaterialProp::HANDOVER_RETURNED)
-            ->count();
+        $criticalTotal = $propsStats['critical_count'];
+        $receivedCount = $propsStats['received_count'];
+        $returnedCount = $propsStats['returned_count'];
 
         $diff = self::resolveSyncDiffDecision(
             [

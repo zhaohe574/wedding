@@ -478,4 +478,12 @@ return [
         'depends_on' => ['20261209_wedding_execution_suite.php', '20261214_wedding_program_version_pointers.php'],
         'summary' => '婚礼现场多设备单调递增同步修订号 program_rev/timeline_rev/props_rev',
     ],
+    [
+        'name' => '20261215_order_wedding_collaborator.php',
+        'type' => 'php',
+        'category' => 'schema',
+        'in_baseline' => true,
+        'depends_on' => ['20261209_wedding_execution_suite.php'],
+        'summary' => '订单婚礼增派协同人员索引表 order_wedding_collaborator（替代 JSON LIKE 扫描）',
+    ],
 ];

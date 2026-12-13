@@ -3784,6 +3784,48 @@ INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`perms`,`create_time`,`update_
 SELECT MIN(`id`), 'A', '重置后台密码', 'ops.staff/resetAdminPassword', UNIX_TIMESTAMP(), UNIX_TIMESTAMP() FROM `la_system_menu`
 WHERE `perms` = 'ops.staff/lists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS existing WHERE existing.`perms` = 'ops.staff/resetAdminPassword');
 INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`perms`,`create_time`,`update_time`)
+SELECT MIN(`id`), 'A', '批量设置官方头衔', 'ops.staff/batchAssignBadges', UNIX_TIMESTAMP(), UNIX_TIMESTAMP() FROM `la_system_menu`
+WHERE `perms` = 'ops.staff/lists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS existing WHERE existing.`perms` = 'ops.staff/batchAssignBadges');
+INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`perms`,`create_time`,`update_time`)
+SELECT MIN(`id`), 'A', '置顶人员', 'ops.staff/changeTop', UNIX_TIMESTAMP(), UNIX_TIMESTAMP() FROM `la_system_menu`
+WHERE `perms` = 'ops.staff/lists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS existing WHERE existing.`perms` = 'ops.staff/changeTop');
+INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`perms`,`create_time`,`update_time`)
+SELECT MIN(`id`), 'A', '推荐人员', 'ops.staff/changeRecommend', UNIX_TIMESTAMP(), UNIX_TIMESTAMP() FROM `la_system_menu`
+WHERE `perms` = 'ops.staff/lists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS existing WHERE existing.`perms` = 'ops.staff/changeRecommend');
+INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`perms`,`create_time`,`update_time`)
+SELECT MIN(`id`), 'A', '查看推荐排序配置', 'ops.staff/rankConfig', UNIX_TIMESTAMP(), UNIX_TIMESTAMP() FROM `la_system_menu`
+WHERE `perms` = 'ops.staff/lists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS existing WHERE existing.`perms` = 'ops.staff/rankConfig');
+INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`perms`,`create_time`,`update_time`)
+SELECT MIN(`id`), 'A', '保存推荐排序配置', 'ops.staff/saveRankConfig', UNIX_TIMESTAMP(), UNIX_TIMESTAMP() FROM `la_system_menu`
+WHERE `perms` = 'ops.staff/lists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS existing WHERE existing.`perms` = 'ops.staff/saveRankConfig');
+INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`perms`,`create_time`,`update_time`)
+SELECT MIN(`id`), 'A', '预览推荐排序榜单', 'ops.staff/rankPreview', UNIX_TIMESTAMP(), UNIX_TIMESTAMP() FROM `la_system_menu`
+WHERE `perms` = 'ops.staff/lists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS existing WHERE existing.`perms` = 'ops.staff/rankPreview');
+INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`icon`,`sort`,`perms`,`paths`,`component`,`selected`,`params`,`is_cache`,`is_show`,`is_disable`,`menu_key`,`create_time`,`update_time`)
+SELECT MIN(`pid`), 'C', '官方头衔标签', '', 62, 'ops.staffBadge/lists', 'staff-badge', 'staff/badge/index', '', '', 0, 0, 0, 'page.staff.badge', UNIX_TIMESTAMP(), UNIX_TIMESTAMP() FROM `la_system_menu`
+WHERE `perms` = 'ops.staff/lists' HAVING MIN(`pid`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS existing WHERE existing.`perms` = 'ops.staffBadge/lists');
+INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`perms`,`create_time`,`update_time`)
+SELECT MIN(`id`), 'A', '官方头衔详情', 'ops.staffBadge/detail', UNIX_TIMESTAMP(), UNIX_TIMESTAMP() FROM `la_system_menu`
+WHERE `perms` = 'ops.staffBadge/lists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS existing WHERE existing.`perms` = 'ops.staffBadge/detail');
+INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`perms`,`create_time`,`update_time`)
+SELECT MIN(`id`), 'A', '新增官方头衔', 'ops.staffBadge/add', UNIX_TIMESTAMP(), UNIX_TIMESTAMP() FROM `la_system_menu`
+WHERE `perms` = 'ops.staffBadge/lists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS existing WHERE existing.`perms` = 'ops.staffBadge/add');
+INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`perms`,`create_time`,`update_time`)
+SELECT MIN(`id`), 'A', '编辑官方头衔', 'ops.staffBadge/edit', UNIX_TIMESTAMP(), UNIX_TIMESTAMP() FROM `la_system_menu`
+WHERE `perms` = 'ops.staffBadge/lists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS existing WHERE existing.`perms` = 'ops.staffBadge/edit');
+INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`perms`,`create_time`,`update_time`)
+SELECT MIN(`id`), 'A', '删除官方头衔', 'ops.staffBadge/delete', UNIX_TIMESTAMP(), UNIX_TIMESTAMP() FROM `la_system_menu`
+WHERE `perms` = 'ops.staffBadge/lists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS existing WHERE existing.`perms` = 'ops.staffBadge/delete');
+INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`perms`,`create_time`,`update_time`)
+SELECT MIN(`id`), 'A', '启停官方头衔', 'ops.staffBadge/changeStatus', UNIX_TIMESTAMP(), UNIX_TIMESTAMP() FROM `la_system_menu`
+WHERE `perms` = 'ops.staffBadge/lists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS existing WHERE existing.`perms` = 'ops.staffBadge/changeStatus');
+INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`perms`,`create_time`,`update_time`)
+SELECT MIN(`id`), 'A', '全部官方头衔选项', 'ops.staffBadge/all', UNIX_TIMESTAMP(), UNIX_TIMESTAMP() FROM `la_system_menu`
+WHERE `perms` = 'ops.staffBadge/lists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS existing WHERE existing.`perms` = 'ops.staffBadge/all');
+INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`perms`,`create_time`,`update_time`)
+SELECT MIN(`id`), 'A', '官方头衔预设样式选项', 'ops.staffBadge/styleOptions', UNIX_TIMESTAMP(), UNIX_TIMESTAMP() FROM `la_system_menu`
+WHERE `perms` = 'ops.staffBadge/lists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS existing WHERE existing.`perms` = 'ops.staffBadge/styleOptions');
+INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`perms`,`create_time`,`update_time`)
 SELECT MIN(`id`), 'A', '批量设置档期', 'ops.schedule/batchSet', UNIX_TIMESTAMP(), UNIX_TIMESTAMP() FROM `la_system_menu`
 WHERE `perms` = 'ops.schedule/lists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS existing WHERE existing.`perms` = 'ops.schedule/batchSet');
 INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`perms`,`create_time`,`update_time`)
@@ -4429,3 +4471,18 @@ CREATE TABLE `la_order_speech_submission` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uniq_workspace_speech_role` (`workspace_id`,`speech_role`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='父母致辞与新人誓言提报箱表';
+
+DROP TABLE IF EXISTS `la_order_wedding_collaborator`;
+CREATE TABLE `la_order_wedding_collaborator` (
+  `id` int(11) unsigned NOT NULL AUTO_INCREMENT,
+  `workspace_id` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '婚礼协同主舱ID',
+  `order_id` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '订单ID',
+  `staff_id` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '增派协同人员ID',
+  `role` varchar(20) NOT NULL DEFAULT 'mc' COMMENT '协同角色 mc|butler|director',
+  `create_time` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '创建时间',
+  `update_time` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_ws_staff_role` (`workspace_id`, `staff_id`, `role`),
+  KEY `idx_staff_order` (`staff_id`, `order_id`),
+  KEY `idx_order_id` (`order_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='订单婚礼增派协同人员索引表';
