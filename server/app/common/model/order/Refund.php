@@ -326,8 +326,20 @@ class Refund extends BaseModel
      */
     public static function auditRefund(int $refundId, int $adminId, bool $approved, string $remark = ''): array
     {
+        // 事务前先轻量定位退款单，存在才进入事务（避免锁不存在的行）
+        $lookup = self::where('id', $refundId)->field('id, order_id')->find();
+        if (!$lookup) {
+            return [false, '退款记录不存在'];
+        }
+
         Db::startTrans();
         try {
+            // 统一锁序：先锁订单再锁退款，防死锁
+            $order = Order::where('id', (int)$lookup->order_id)->lock(true)->find();
+            if (!$order) {
+                Db::rollback();
+                return [false, '订单不存在'];
+            }
             $refund = self::where('id', $refundId)->lock(true)->find();
             if (!$refund) {
                 Db::rollback();
@@ -337,12 +349,6 @@ class Refund extends BaseModel
             if ((int)$refund->refund_status !== self::STATUS_PENDING) {
                 Db::rollback();
                 return [false, '当前状态不可审核'];
-            }
-
-            $order = Order::where('id', (int)$refund->order_id)->lock(true)->find();
-            if (!$order) {
-                Db::rollback();
-                return [false, '订单不存在'];
             }
 
             $beforeOrderStatus = (int)$order->order_status;
@@ -377,10 +383,35 @@ class Refund extends BaseModel
                 return [true, '已拒绝'];
             }
 
-            [$success, $message] = OrderRefundService::executeApprovedRefund($refund);
-            $refund = self::find($refundId);
-            $order = Order::find((int)$refund->order_id);
+            OrderLog::addLog(
+                (int)$refund->order_id,
+                OrderLog::OPERATOR_ADMIN,
+                $adminId,
+                'refund_audit',
+                $beforeOrderStatus,
+                (int)$order->order_status,
+                '审核通过' . ($remark !== '' ? '：' . $remark : '')
+            );
 
+            // 先提交事务释放行锁，微信退款请求严禁在持有行锁的事务内发起
+            Db::commit();
+        } catch (\Throwable $e) {
+            Db::rollback();
+            return [false, '审核失败：' . $e->getMessage()];
+        }
+
+        // 事务外执行退款（三段式短事务，微信 HTTP 不占数据库锁）
+        $success = false;
+        $message = '';
+        try {
+            [$success, $message] = OrderRefundService::executeApprovedRefund($refund);
+        } catch (\Throwable $e) {
+            $success = false;
+            $message = $e->getMessage();
+        }
+
+        if (!$success && $message !== '') {
+            $order = Order::find((int)$refund->order_id);
             OrderLog::addLog(
                 (int)$refund->order_id,
                 OrderLog::OPERATOR_ADMIN,
@@ -388,30 +419,23 @@ class Refund extends BaseModel
                 'refund_audit',
                 $beforeOrderStatus,
                 (int)($order->order_status ?? $beforeOrderStatus),
-                ($success ? '审核通过' : '审核通过后执行失败')
-                . ($remark !== '' ? '：' . $remark : '')
-                . (!$success && $message !== '' ? '，原因：' . $message : '')
+                '审核通过后执行失败' . ($remark !== '' ? '：' . $remark : '') . '，原因：' . $message
             );
-
-            // 先提交事务再发通知，避免回滚后出现「通知已发、退款单不存在」
-            Db::commit();
-
-            $refundStatus = (int)$refund->refund_status;
-            self::safeNotify(function () use ($refundId, $refundStatus): void {
-                OrderNotificationService::notifyUserOnRefundApproved($refundId);
-                if ($refundStatus === self::STATUS_PROCESSING) {
-                    OrderNotificationService::notifyUserOnRefundProcessing($refundId);
-                } elseif ($refundStatus === self::STATUS_COMPLETED) {
-                    OrderNotificationService::notifyUserAndStaffOnRefundCompleted($refundId);
-                } elseif ($refundStatus === self::STATUS_FAILED) {
-                    OrderNotificationService::notifyUserOnRefundFailed($refundId);
-                }
-            });
-            return [$success, $success ? '审核通过' : $message];
-        } catch (\Throwable $e) {
-            Db::rollback();
-            return [false, '审核失败：' . $e->getMessage()];
         }
+
+        $refund = self::find($refundId);
+        $refundStatus = $refund ? (int)$refund->refund_status : self::STATUS_APPROVED;
+        self::safeNotify(function () use ($refundId, $refundStatus): void {
+            OrderNotificationService::notifyUserOnRefundApproved($refundId);
+            if ($refundStatus === self::STATUS_PROCESSING) {
+                OrderNotificationService::notifyUserOnRefundProcessing($refundId);
+            } elseif ($refundStatus === self::STATUS_COMPLETED) {
+                OrderNotificationService::notifyUserAndStaffOnRefundCompleted($refundId);
+            } elseif ($refundStatus === self::STATUS_FAILED) {
+                OrderNotificationService::notifyUserOnRefundFailed($refundId);
+            }
+        });
+        return [$success, $success ? '审核通过' : $message];
     }
 
     /**

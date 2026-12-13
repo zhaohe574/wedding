@@ -35,9 +35,7 @@ class QueryRefund extends Command
             $approved = Refund::where('refund_status', Refund::STATUS_APPROVED)->limit(100)->select();
             foreach ($approved as $refund) {
                 try {
-                    $execResult = \think\facade\Db::transaction(static function () use ($refund) {
-                        return OrderRefundService::executeApprovedRefund($refund);
-                    });
+                    $execResult = OrderRefundService::executeApprovedRefund($refund);
                     $success = (bool)($execResult[0] ?? false);
                     $message = (string)($execResult[1] ?? '');
                     $notifyCompleted = (bool)($execResult[2] ?? false);

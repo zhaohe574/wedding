@@ -246,10 +246,44 @@ class RefundLogic extends BaseLogic
             if ($isFullRefund) {
                 OrderRefundService::moveOrderToRefunding($order);
             }
-            [$success, $message] = OrderRefundService::executeApprovedRefund($refund);
-            $refund = Refund::find((int)$refund->id);
-            $order = Order::find((int)$params['order_id']);
 
+            OrderLog::addLog(
+                (int)$params['order_id'],
+                OrderLog::OPERATOR_ADMIN,
+                (int)$params['admin_id'],
+                'refund_apply',
+                $beforeStatus,
+                $isFullRefund ? Order::STATUS_REFUNDING : $beforeStatus,
+                '管理员发起' . ($isFullRefund ? '全额退款' : '部分退款') . '：' . ($params['reason'] ?? '管理员操作')
+            );
+
+            // 先提交事务释放行锁，微信退款请求严禁在持有行锁的事务内发起
+            Db::commit();
+        } catch (\Throwable $e) {
+            Db::rollback();
+            self::setError($e->getMessage());
+            return false;
+        }
+
+        // 事务外执行退款（三段式短事务，微信 HTTP 不占数据库锁）
+        $success = false;
+        $message = '';
+        try {
+            [$success, $message] = array_pad(
+                OrderRefundService::executeApprovedRefund($refund),
+                4,
+                false
+            );
+        } catch (\Throwable $e) {
+            $success = false;
+            $message = $e->getMessage();
+        }
+
+        // 重读最新退款与订单状态
+        $refund = Refund::find((int)$refund->id);
+        $order = Order::find((int)$params['order_id']);
+
+        if (!$success && $message !== '') {
             OrderLog::addLog(
                 (int)$params['order_id'],
                 OrderLog::OPERATOR_ADMIN,
@@ -258,38 +292,32 @@ class RefundLogic extends BaseLogic
                 $beforeStatus,
                 (int)($order->order_status ?? ($isFullRefund ? Order::STATUS_REFUNDING : $beforeStatus)),
                 '管理员发起' . ($isFullRefund ? '全额退款' : '部分退款') . '：' . ($params['reason'] ?? '管理员操作')
-                . (!$success && $message !== '' ? '，执行结果：' . $message : '')
+                . '，执行结果：' . $message
             );
+        }
 
-            $notifyRefundId = (int)$refund->id;
-            $notifyCompleted = (int)$refund->refund_status === Refund::STATUS_COMPLETED;
-            $notifyFailed = (int)$refund->refund_status === Refund::STATUS_FAILED;
+        $notifyRefundId = $refund ? (int)$refund->id : 0;
+        $notifyCompleted = $refund && (int)$refund->refund_status === Refund::STATUS_COMPLETED;
+        $notifyFailed = $refund && (int)$refund->refund_status === Refund::STATUS_FAILED;
 
-            Db::commit();
-
-            if ($notifyRefundId > 0) {
-                OrderNotificationService::notifyUserAndStaffOnRefundApplied($notifyRefundId);
-                if ($notifyCompleted) {
-                    OrderNotificationService::notifyUserAndStaffOnRefundCompleted($notifyRefundId);
-                } elseif ($notifyFailed) {
-                    OrderNotificationService::notifyUserOnRefundFailed($notifyRefundId);
-                } else {
-                    OrderNotificationService::notifyUserOnRefundApproved($notifyRefundId);
-                    OrderNotificationService::notifyUserOnRefundProcessing($notifyRefundId);
-                }
+        if ($notifyRefundId > 0) {
+            OrderNotificationService::notifyUserAndStaffOnRefundApplied($notifyRefundId);
+            if ($notifyCompleted) {
+                OrderNotificationService::notifyUserAndStaffOnRefundCompleted($notifyRefundId);
+            } elseif ($notifyFailed) {
+                OrderNotificationService::notifyUserOnRefundFailed($notifyRefundId);
+            } else {
+                OrderNotificationService::notifyUserOnRefundApproved($notifyRefundId);
+                OrderNotificationService::notifyUserOnRefundProcessing($notifyRefundId);
             }
+        }
 
-            if (!$success) {
-                self::setError($message);
-                return false;
-            }
-
-            return true;
-        } catch (\Throwable $e) {
-            Db::rollback();
-            self::setError($e->getMessage());
+        if (!$success) {
+            self::setError($message);
             return false;
         }
+
+        return true;
     }
 
     /**
