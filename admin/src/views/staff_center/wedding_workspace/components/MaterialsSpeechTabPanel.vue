@@ -32,7 +32,7 @@
                         plain
                         size="small"
                         :loading="importing"
-                        :disabled="!selectedPackId"
+                        :disabled="!selectedPackId || loading || writeDisabled || loadedOrderId !== orderId"
                         @click="handleImportPack"
                     >
                         一键导入
@@ -42,6 +42,7 @@
                         type="primary"
                         size="small"
                         :loading="savingMaterials"
+                        :disabled="loading || writeDisabled || loadedOrderId !== orderId"
                         @click="handleSaveMaterials"
                     >
                         保存物资清单
@@ -233,10 +234,6 @@
 </template>
 
 <script setup lang="ts">
-import {
-    WEDDING_PROP_HANDOVER_LABEL,
-    WEDDING_SPEECH_ROLE_LABEL
-} from '@shared/contracts'
 import type {
     WeddingDayPlanTplDto,
     WeddingDayTimelineNodeDto,
@@ -248,23 +245,27 @@ import type {
     WeddingSpeechRole
 } from '@shared/contracts'
 import {
+    WEDDING_PROP_HANDOVER_LABEL,
+    WEDDING_SPEECH_ROLE_LABEL
+} from '@shared/contracts'
+import {
+    formatMaterialCategory,
+    formatWeddingDayShort,
     WEDDING_BRING_STAGE_LABEL,
     WEDDING_MATERIAL_CATEGORY_PRESETS,
-    WEDDING_OWNER_SIDE_LABEL,
-    formatMaterialCategory,
-    formatWeddingDayShort
+    WEDDING_OWNER_SIDE_LABEL
 } from '@shared/utils/wedding-day'
 import { ElMessage } from 'element-plus'
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import useClipboard from 'vue-clipboard3'
 
+import type { WeddingMaterialSummary, WeddingSpeechSubmissionSlot } from '@/api/wedding-workspace'
 import {
     weddingWorkspaceApplyDayPlanTemplates,
     weddingWorkspaceMaterialLists,
     weddingWorkspaceSaveMaterials,
     weddingWorkspaceSpeechLists
 } from '@/api/wedding-workspace'
-import type { WeddingMaterialSummary, WeddingSpeechSubmissionSlot } from '@/api/wedding-workspace'
 
 interface MaterialEditor {
     id: number
@@ -298,6 +299,7 @@ const props = defineProps<{
     dayPlanTemplates: WeddingDayPlanTplDto[]
     timelineNodes?: WeddingDayTimelineNodeDto[]
     serviceDate?: string
+    writeDisabled?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -331,6 +333,10 @@ const materials = ref<MaterialEditor[]>([])
 const summary = ref<WeddingMaterialSummary | null>(null)
 const selectedPackId = ref<number | undefined>(undefined)
 const speeches = ref<SpeechSlot[]>(buildSpeechSlots([]))
+
+const loadedOrderId = ref(0)
+const dirty = ref(false)
+const suppressDirty = ref(false)
 
 let requestSeq = 0
 
@@ -386,9 +392,12 @@ const loadAll = async () => {
         materials.value = []
         summary.value = null
         speeches.value = buildSpeechSlots([])
+        loadedOrderId.value = 0
+        dirty.value = false
         return
     }
     const seq = ++requestSeq
+    loadedOrderId.value = 0
     loading.value = true
     try {
         const [materialResult, speechResult] = await Promise.all([
@@ -396,14 +405,22 @@ const loadAll = async () => {
             weddingWorkspaceSpeechLists({ order_id: orderId })
         ])
         if (seq !== requestSeq) return
+        suppressDirty.value = true
         materials.value = toMaterialEditors(materialResult.lists || [])
         summary.value = materialResult.summary || null
         speeches.value = buildSpeechSlots(speechResult.submissions || [])
+        loadedOrderId.value = orderId
+        void nextTick(() => {
+            dirty.value = false
+            suppressDirty.value = false
+        })
     } catch {
         if (seq === requestSeq) {
+            loadedOrderId.value = 0
             materials.value = []
             summary.value = null
             speeches.value = buildSpeechSlots([])
+            dirty.value = false
         }
     } finally {
         if (seq === requestSeq) {
@@ -458,16 +475,44 @@ const addMaterial = () => {
     })
 }
 
+const canWriteMaterials = () =>
+    !loading.value &&
+    !props.writeDisabled &&
+    loadedOrderId.value > 0 &&
+    loadedOrderId.value === Number(props.orderId)
+
+const warnNotReady = () => {
+    ElMessage.warning('物资清单未就绪或正在切换订单，请稍后重试')
+}
+
+const commitMaterials = (
+    list: WeddingMaterialPropDto[],
+    nextSummary: WeddingMaterialSummary | null
+) => {
+    suppressDirty.value = true
+    materials.value = toMaterialEditors(list)
+    summary.value = nextSummary
+    dirty.value = false
+    void nextTick(() => {
+        suppressDirty.value = false
+    })
+}
+
 const handleImportPack = async () => {
-    if (!props.orderId || !selectedPackId.value) return
+    if (!canWriteMaterials()) {
+        warnNotReady()
+        return
+    }
+    if (!selectedPackId.value) return
+    const targetOrderId = Number(props.orderId)
     importing.value = true
     try {
         const result = await weddingWorkspaceApplyDayPlanTemplates({
-            order_id: props.orderId,
+            order_id: targetOrderId,
             tpl_ids: [selectedPackId.value]
         })
-        materials.value = toMaterialEditors(result.materials?.lists || [])
-        summary.value = result.materials?.summary || null
+        if (loadedOrderId.value !== targetOrderId) return
+        commitMaterials(result.materials?.lists || [], result.materials?.summary || null)
         selectedPackId.value = undefined
         ElMessage.success('物资包已导入')
     } catch {
@@ -478,15 +523,19 @@ const handleImportPack = async () => {
 }
 
 const handleSaveMaterials = async () => {
-    if (!props.orderId) return
+    if (!canWriteMaterials()) {
+        warnNotReady()
+        return
+    }
     if (materials.value.some((item) => !item.item_name.trim())) {
         ElMessage.warning('请先填写物资名称')
         return
     }
+    const targetOrderId = Number(props.orderId)
     savingMaterials.value = true
     try {
         const result = await weddingWorkspaceSaveMaterials({
-            order_id: props.orderId,
+            order_id: targetOrderId,
             items: materials.value.map((item, index) => ({
                 id: item.id,
                 category: item.category,
@@ -504,8 +553,8 @@ const handleSaveMaterials = async () => {
                 sort: (index + 1) * 10
             }))
         })
-        materials.value = toMaterialEditors(result.lists || [])
-        summary.value = result.summary || null
+        if (loadedOrderId.value !== targetOrderId) return
+        commitMaterials(result.lists || [], result.summary || null)
         ElMessage.success('物资清单已保存')
     } catch {
         // 请求层已提示错误
@@ -551,6 +600,16 @@ const emitSnapshots = () => {
 
 watch([materials, speeches], () => emitSnapshots(), { deep: true })
 
+watch(
+    materials,
+    () => {
+        if (!suppressDirty.value && loadedOrderId.value > 0) {
+            dirty.value = true
+        }
+    },
+    { deep: true }
+)
+
 const readingDuration = (text: string) => {
     const len = String(text || '').replace(/\s+/g, '').length
     if (len < 15) return ''
@@ -585,6 +644,10 @@ const copySpeech = async (slot: SpeechSlot) => {
         ElMessage.warning('复制失败，请手动选择')
     }
 }
+
+defineExpose({
+    isDirty: () => dirty.value
+})
 </script>
 
 <style scoped lang="scss">

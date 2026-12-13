@@ -7,6 +7,7 @@
                 filterable
                 remote
                 clearable
+                :disabled="false"
                 :remote-method="onOrderSearch"
                 :loading="orderSearching"
                 placeholder="搜索订单号 / 新人 / 场地"
@@ -44,6 +45,7 @@
                     size="small"
                     filterable
                     clearable
+                    :disabled="writeDisabled"
                     placeholder="选整场母版"
                     @update:model-value="(v) => emit('update:selectedFlowId', v)"
                 >
@@ -59,7 +61,7 @@
                     plain
                     size="small"
                     :loading="applying"
-                    :disabled="!selectedFlowId"
+                    :disabled="!selectedFlowId || writeDisabled"
                     @click="emit('apply-flow')"
                 >
                     60 秒套用
@@ -70,6 +72,7 @@
                 size="small"
                 :type="dirty ? 'warning' : 'default'"
                 :loading="savingProgram"
+                :disabled="writeDisabled"
                 @click="emit('save-program')"
             >
                 保存草稿
@@ -79,13 +82,14 @@
                 type="primary"
                 size="small"
                 :loading="publishing"
+                :disabled="writeDisabled"
                 @click="emit('publish')"
             >
                 发布给新人
             </el-button>
 
-            <el-dropdown trigger="click" @command="onMoreCommand">
-                <el-button size="small" plain>
+            <el-dropdown trigger="click" :disabled="writeDisabled" @command="onMoreCommand">
+                <el-button size="small" plain :disabled="writeDisabled">
                     交付与工具 ▾
                 </el-button>
                 <template #dropdown>
@@ -103,6 +107,7 @@
 
 <script setup lang="ts">
 import type { WeddingCeremonyFlowTplDto } from '@shared/contracts'
+
 import type { WeddingWorkspaceOrderRow } from '@/api/wedding-workspace'
 
 defineProps<{
@@ -123,6 +128,7 @@ defineProps<{
     applying: boolean
     savingProgram: boolean
     publishing: boolean
+    writeDisabled?: boolean
 }>()
 
 const emit = defineEmits<{

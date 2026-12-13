@@ -1,7 +1,7 @@
 <template>
     <div class="workspace">
         <WorkspaceHeaderBar
-            :selected-order-id="selectedOrderId"
+            :selected-order-id="pickerOrderId"
             :order-options="orderOptions"
             :order-searching="orderSearching"
             :order-option-label="orderOptionLabel"
@@ -11,14 +11,15 @@
             :version-no="detail?.program?.version_no || 0"
             :ceremony-status-text="ceremonyStatusText"
             :ceremony-tag-type="ceremonyTagType"
-            :dirty="programDirty"
+            :dirty="hasUnsavedChanges"
             :meta-collapsed="metaCollapsed"
             :selected-flow-id="selectedFlowId"
             :flows="flows"
             :applying="applying"
             :saving-program="savingProgram"
             :publishing="publishing"
-            @update:selected-order-id="(v) => { selectedOrderId = v; handleOrderChange(v) }"
+            :write-disabled="!canWriteCurrentOrder"
+            @update:selected-order-id="handleOrderChange"
             @update:selected-flow-id="(v) => (selectedFlowId = v)"
             @toggle-meta="metaCollapsed = !metaCollapsed"
             @apply-flow="handleApplyFlow"
@@ -47,7 +48,7 @@
                             link
                             type="primary"
                             :loading="syncing"
-                            :disabled="!selectedOrderId"
+                            :disabled="!canWriteCurrentOrder"
                             @click="handleSyncQuestionnaire"
                         >
                             从问卷重新吸取
@@ -200,6 +201,7 @@
                     type="primary"
                     class="panel__save"
                     :loading="savingMeta"
+                    :disabled="!canWriteCurrentOrder"
                     @click="handleSaveMeta"
                 >
                     保存主舱信息
@@ -321,7 +323,7 @@
 
                                 <div class="block__scenes">
                                     <SceneAccordionCard
-                                        v-for="(scene, sceneIndex) in block.scenes.filter((s) =>
+                                        v-for="scene in block.scenes.filter((s) =>
                                             onlyCommentedScenes ? Boolean(s.couple_comment) : true
                                         )"
                                         :key="scene.scene_no"
@@ -345,18 +347,22 @@
                     </el-tab-pane>
                     <el-tab-pane label="全天时间轴" name="timeline">
                         <TimelineTabPanel
-                            :order-id="Number(selectedOrderId) || 0"
+                            ref="timelinePanelRef"
+                            :order-id="loadedOrderId || 0"
                             :day-plan-templates="dayPlanTemplates"
                             :service-date="detail?.order?.service_date || ''"
+                            :write-disabled="!canWriteCurrentOrder"
                             @change-nodes="(list) => (previewTimelineNodes = list)"
                         />
                     </el-tab-pane>
                     <el-tab-pane label="物资与致辞" name="materials">
                         <MaterialsSpeechTabPanel
-                            :order-id="Number(selectedOrderId) || 0"
+                            ref="materialsPanelRef"
+                            :order-id="loadedOrderId || 0"
                             :day-plan-templates="dayPlanTemplates"
                             :timeline-nodes="previewTimelineNodes"
                             :service-date="detail?.order?.service_date || ''"
+                            :write-disabled="!canWriteCurrentOrder"
                             @change-materials="(list) => (previewMaterials = list)"
                             @change-speeches="(list) => (previewSpeeches = list)"
                         />
@@ -529,13 +535,6 @@
 </template>
 
 <script setup lang="ts">
-import {
-    WEDDING_ACT_LABEL,
-    WEDDING_CEREMONY_STATUS_LABEL,
-    WEDDING_CREW_ROLE_LABEL,
-    WEDDING_MEMORIAL_STATUS_LABEL,
-    WEDDING_TEMPLATE_VARIABLES
-} from '@shared/contracts'
 import type {
     WeddingActCode,
     WeddingCeremonyBlockTplDto,
@@ -556,12 +555,26 @@ import type {
     WeddingTabooAlertItem,
     WeddingVipTitleItem
 } from '@shared/contracts'
+import {
+    WEDDING_ACT_LABEL,
+    WEDDING_CEREMONY_STATUS_LABEL,
+    WEDDING_CREW_ROLE_LABEL,
+    WEDDING_MEMORIAL_STATUS_LABEL,
+    WEDDING_TEMPLATE_VARIABLES
+} from '@shared/contracts'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
 import useClipboard from 'vue-clipboard3'
+import { useRoute } from 'vue-router'
 
 import { weddingBlockLists, weddingDayPlanLists, weddingFlowLists, weddingTrackLists } from '@/api/wedding-arsenal'
+import type {
+    WeddingTeamCandidate,
+    WeddingWorkspaceCrewMember,
+    WeddingWorkspaceDetailResult,
+    WeddingWorkspaceOrderRow,
+    WeddingWorkspaceProgramPayload
+} from '@/api/wedding-workspace'
 import {
     weddingWorkspaceApplyFlowTemplate,
     weddingWorkspaceDetail,
@@ -575,13 +588,6 @@ import {
     weddingWorkspaceSaveProgram,
     weddingWorkspaceSyncQuestionnaire
 } from '@/api/wedding-workspace'
-import type {
-    WeddingTeamCandidate,
-    WeddingWorkspaceCrewMember,
-    WeddingWorkspaceDetailResult,
-    WeddingWorkspaceOrderRow,
-    WeddingWorkspaceProgramPayload
-} from '@/api/wedding-workspace'
 
 import CeremonyPrintSheet from './components/CeremonyPrintSheet.vue'
 import MaterialsSpeechTabPanel from './components/MaterialsSpeechTabPanel.vue'
@@ -589,6 +595,7 @@ import SceneAccordionCard from './components/SceneAccordionCard.vue'
 import SmartDevicePreview from './components/SmartDevicePreview.vue'
 import TimelineTabPanel from './components/TimelineTabPanel.vue'
 import WorkspaceHeaderBar from './components/WorkspaceHeaderBar.vue'
+import { createWorkspaceOrderGuard } from './utils/order-switch-guard'
 
 interface AudioBlockEditor extends WeddingProgramAudioBlock {
     candidate_track_ids: number[]
@@ -612,13 +619,6 @@ interface MetaForm {
 
 const ACT_CODES: WeddingActCode[] = ['act1', 'act2', 'act3', 'act4']
 
-const SCENE_CONFIRM_LABEL: Record<string, string> = {
-    pending: '待确认',
-    locked: '已确认',
-    swapped: '已换歌',
-    comment: '已批注'
-}
-
 const route = useRoute()
 const { toClipboard } = useClipboard()
 
@@ -631,8 +631,17 @@ const applying = ref(false)
 const publishing = ref(false)
 
 const orderOptions = ref<WeddingWorkspaceOrderRow[]>([])
-const selectedOrderId = ref<number | undefined>(undefined)
+const orderGuard = createWorkspaceOrderGuard()
+const pickerOrderId = ref<number | undefined>(undefined)
+const loadedOrderId = ref<number | undefined>(undefined)
 const detail = ref<WeddingWorkspaceDetailResult | null>(null)
+
+const syncGuardRefs = () => {
+    const state = orderGuard.getState()
+    pickerOrderId.value = state.pickerOrderId
+    loadedOrderId.value = state.loadedOrderId
+    loading.value = state.loading
+}
 
 const flows = ref<WeddingCeremonyFlowTplDto[]>([])
 const blocks = ref<WeddingCeremonyBlockTplDto[]>([])
@@ -646,13 +655,33 @@ const acts = ref<ActEditor[]>(buildActs(null))
 const metaCollapsed = ref(false)
 const programDirty = ref(false)
 const suppressDirty = ref(false)
+const metaDirty = ref(false)
+const suppressMetaDirty = ref(false)
 const onlyCommentedScenes = ref(false)
 const expandedScenes = reactive<Record<number, boolean>>({})
+const timelinePanelRef = ref<{ isDirty?: () => boolean } | null>(null)
+const materialsPanelRef = ref<{ isDirty?: () => boolean } | null>(null)
 const previewTimelineNodes = ref<WeddingDayTimelineNodeDto[]>([])
 const previewMaterials = ref<WeddingMaterialPropDto[]>([])
 const previewSpeeches = ref<Array<{ speech_role: string; role_label: string; speaker_name?: string; submitted?: boolean }>>([])
 const previewCriticalProps = computed(() =>
     previewMaterials.value.filter((m) => Number(m.is_critical_prop) === 1)
+)
+
+const canWriteCurrentOrder = computed(() => {
+    // 显式读取响应式 ref，确保加载态 / 选单态 / 已加载态切换时立即重算
+    if (loading.value) return false
+    if (!loadedOrderId.value) return false
+    if (pickerOrderId.value !== loadedOrderId.value) return false
+    return orderGuard.canWrite(detail.value?.order?.id).ok
+})
+
+const hasUnsavedChanges = computed(
+    () =>
+        programDirty.value ||
+        metaDirty.value ||
+        Boolean(timelinePanelRef.value?.isDirty?.()) ||
+        Boolean(materialsPanelRef.value?.isDirty?.())
 )
 const commentedSceneCount = computed(() =>
     acts.value.reduce(
@@ -699,6 +728,10 @@ const handleSaveShortcut = (event: KeyboardEvent) => {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
         if (!detail.value || activeTab.value !== 'program') return
         event.preventDefault()
+        if (loading.value) {
+            ElMessage.warning('订单数据正在加载中，请稍后再操作')
+            return
+        }
         void handleSaveProgram()
     }
 }
@@ -747,6 +780,24 @@ const metaForm = reactive<MetaForm>({
 const tabooAlerts = ref<WeddingTabooAlertItem[]>([])
 const vipTitles = ref<WeddingVipTitleItem[]>([])
 const extraCollaborators = ref<WeddingCollaboratorItem[]>([])
+
+watch(
+    [metaForm, tabooAlerts, vipTitles, extraCollaborators],
+    () => {
+        if (!suppressMetaDirty.value && detail.value) {
+            metaDirty.value = true
+        }
+    },
+    { deep: true }
+)
+
+const resetMetaDirty = () => {
+    suppressMetaDirty.value = true
+    metaDirty.value = false
+    void nextTick(() => {
+        suppressMetaDirty.value = false
+    })
+}
 
 const templateVariables = [...WEDDING_TEMPLATE_VARIABLES]
 
@@ -859,6 +910,7 @@ const resetProgramDirty = () => {
 
 const applyDetail = (result: WeddingWorkspaceDetailResult) => {
     suppressDirty.value = true
+    suppressMetaDirty.value = true
     detail.value = result
     const workspace = result.workspace
     metaForm.groom_name = workspace.groom_name || ''
@@ -877,6 +929,7 @@ const applyDetail = (result: WeddingWorkspaceDetailResult) => {
     acts.value = buildActs(result.program?.acts || null)
     ensureOrderOption(result)
     resetProgramDirty()
+    resetMetaDirty()
 }
 
 const ensureOrderOption = (result: WeddingWorkspaceDetailResult) => {
@@ -948,13 +1001,71 @@ const handleOrderSearch = (keyword: string) => {
     void loadOrderOptions(keyword)
 }
 
-const handleOrderChange = (value: number | undefined) => {
-    if (!value) return
-    void loadWorkspace(value)
+const resetEditorToEmpty = () => {
+    orderGuard.clear()
+    syncGuardRefs()
+    suppressDirty.value = true
+    suppressMetaDirty.value = true
+    detail.value = null
+    metaForm.groom_name = ''
+    metaForm.groom_pinyin = ''
+    metaForm.bride_name = ''
+    metaForm.bride_pinyin = ''
+    metaForm.groom_parents = ''
+    metaForm.bride_parents = ''
+    metaForm.rehearsal_cover_url = ''
+    tabooAlerts.value = []
+    vipTitles.value = []
+    extraCollaborators.value = []
+    programTitle.value = ''
+    acts.value = buildActs(null)
+    selectedFlowId.value = undefined
+    previewTimelineNodes.value = []
+    previewMaterials.value = []
+    previewSpeeches.value = []
+    publishVisible.value = false
+    padDialogVisible.value = false
+    templateDialogVisible.value = false
+    memorialDialogVisible.value = false
+    printVisible.value = false
+    programDirty.value = false
+    metaDirty.value = false
+    void nextTick(() => {
+        suppressDirty.value = false
+        suppressMetaDirty.value = false
+    })
+}
+
+const handleOrderChange = async (nextValue: number | undefined) => {
+    const nextId = nextValue ? Number(nextValue) : undefined
+    if (nextId === loadedOrderId.value && !loading.value) return
+    if (nextId !== undefined && nextId === pickerOrderId.value && loading.value) return
+    if (hasUnsavedChanges.value) {
+        pickerOrderId.value = loadedOrderId.value
+        try {
+            await ElMessageBox.confirm(
+                '当前订单存在未保存修改，切换订单将丢弃未保存内容，是否继续？',
+                '未保存提醒',
+                {
+                    type: 'warning',
+                    confirmButtonText: '放弃修改并切换',
+                    cancelButtonText: '留在当前订单'
+                }
+            )
+        } catch {
+            return
+        }
+    }
+    if (!nextId) {
+        resetEditorToEmpty()
+        return
+    }
+    await loadWorkspace(nextId)
 }
 
 const loadWorkspace = async (orderId: number) => {
-    loading.value = true
+    const { seq } = orderGuard.beginLoad(orderId)
+    syncGuardRefs()
     try {
         const [detailResult, flowResult, blockResult, trackResult, dayPlanResult] = await Promise.all([
             weddingWorkspaceDetail({ order_id: orderId }),
@@ -963,23 +1074,36 @@ const loadWorkspace = async (orderId: number) => {
             weddingTrackLists({ all: 1 }),
             weddingDayPlanLists({ all: 1 })
         ])
-        selectedOrderId.value = orderId
+        if (Number(detailResult?.order?.id) !== orderId) {
+            throw new Error('返回的订单详情与目标订单不一致')
+        }
+        const committed = orderGuard.commitLoad(seq, orderId)
+        if (!committed) return
+        syncGuardRefs()
         flows.value = flowResult.lists || []
         blocks.value = blockResult.lists || []
         tracks.value = trackResult.lists || []
         dayPlanTemplates.value = dayPlanResult.lists || []
         applyDetail(detailResult)
     } catch {
-        // 请求层已提示错误
-    } finally {
-        loading.value = false
+        const { stale, restoredOrderId } = orderGuard.failLoad(seq)
+        if (stale) return
+        syncGuardRefs()
+        if (!restoredOrderId) {
+            resetEditorToEmpty()
+            return
+        }
+        ElMessage.warning('目标订单加载失败，已保留原订单数据')
     }
 }
 
-const refreshWorkspace = async () => {
-    if (!selectedOrderId.value) return
-    const result = await weddingWorkspaceDetail({ order_id: selectedOrderId.value })
-    applyDetail(result)
+const resolveWritableOrderId = (): number | null => {
+    const check = orderGuard.canWrite(detail.value?.order?.id)
+    if (!check.ok) {
+        ElMessage.warning(check.reason)
+        return null
+    }
+    return check.orderId
 }
 
 // ---------------- 左栏：主舱信息 ----------------
@@ -1025,21 +1149,25 @@ const updateCollaboratorRole = (staffId: number, role: string) => {
 }
 
 const handleSyncQuestionnaire = async () => {
-    if (!selectedOrderId.value) return
+    const targetOrderId = resolveWritableOrderId()
+    if (!targetOrderId) return
     syncing.value = true
     try {
         const result = await weddingWorkspaceSyncQuestionnaire({
-            order_id: selectedOrderId.value
+            order_id: targetOrderId
         })
+        if (loadedOrderId.value !== targetOrderId) return
         updateWorkspace(result.workspace)
         if (detail.value) {
             detail.value.questionnaire = result.questionnaire
         }
+        suppressMetaDirty.value = true
         metaForm.groom_name = result.workspace.groom_name || ''
         metaForm.bride_name = result.workspace.bride_name || ''
         metaForm.groom_parents = result.workspace.groom_parents || ''
         metaForm.bride_parents = result.workspace.bride_parents || ''
         tabooAlerts.value = (result.workspace.taboo_alerts || []).map((item) => ({ ...item }))
+        resetMetaDirty()
         ElMessage.success(
             result.updated_fields.length
                 ? `已吸取 ${result.updated_fields.length} 项信息`
@@ -1053,17 +1181,20 @@ const handleSyncQuestionnaire = async () => {
 }
 
 const handleSaveMeta = async () => {
-    if (!selectedOrderId.value) return
+    const targetOrderId = resolveWritableOrderId()
+    if (!targetOrderId) return
     savingMeta.value = true
     try {
         const result = await weddingWorkspaceSaveMeta({
-            order_id: selectedOrderId.value,
+            order_id: targetOrderId,
             ...metaForm,
             vip_titles: vipTitles.value,
             taboo_alerts: tabooAlerts.value,
             extra_collaborators: extraCollaborators.value
         })
+        if (loadedOrderId.value !== targetOrderId) return
         updateWorkspace(result.workspace)
+        resetMetaDirty()
         ElMessage.success('主舱信息已保存')
     } catch {
         // 请求层已提示错误
@@ -1075,8 +1206,6 @@ const handleSaveMeta = async () => {
 // ---------------- 中栏：仪式编排 ----------------
 
 const actLabel = (code: string) => (WEDDING_ACT_LABEL as Record<string, string>)[code] || code
-
-const sceneConfirmLabel = (status: string) => SCENE_CONFIRM_LABEL[status] || status
 
 const blocksForAct = (actCode: string) => blocks.value.filter((block) => block.act_code === actCode)
 
@@ -1242,10 +1371,6 @@ const moveScene = (block: AudioBlockEditor, index: number, delta: number) => {
     block.scenes = next
 }
 
-const appendVariable = (scene: WeddingProgramSceneItem, variable: string) => {
-    scene.mc_design = `${scene.mc_design}${variable}`
-}
-
 const serializeActs = () =>
     acts.value.map((act) => ({
         act_code: act.act_code,
@@ -1269,14 +1394,15 @@ const serializeActs = () =>
         }))
     }))
 
-const buildProgramPayload = (): WeddingWorkspaceProgramPayload => ({
-    order_id: Number(selectedOrderId.value) || 0,
+const buildProgramPayload = (orderId: number): WeddingWorkspaceProgramPayload => ({
+    order_id: orderId,
     title: programTitle.value || '仪式流程',
     acts: serializeActs()
 })
 
-const requestSaveProgram = async () => {
-    const result = await weddingWorkspaceSaveProgram(buildProgramPayload())
+const requestSaveProgram = async (orderId: number) => {
+    const result = await weddingWorkspaceSaveProgram(buildProgramPayload(orderId))
+    if (loadedOrderId.value !== orderId) return null
     if (detail.value) {
         detail.value.program_versions = result.program_versions || detail.value.program_versions
     }
@@ -1286,10 +1412,12 @@ const requestSaveProgram = async () => {
 }
 
 const handleSaveProgram = async () => {
-    if (!selectedOrderId.value) return
+    const targetOrderId = resolveWritableOrderId()
+    if (!targetOrderId) return
     savingProgram.value = true
     try {
-        await requestSaveProgram()
+        const result = await requestSaveProgram(targetOrderId)
+        if (!result) return
         ElMessage.success('仪式流程已保存')
     } catch {
         // 请求层已提示错误
@@ -1301,7 +1429,8 @@ const handleSaveProgram = async () => {
 // ---------------- 顶部操作 ----------------
 
 const handleApplyFlow = async () => {
-    if (!selectedOrderId.value || !selectedFlowId.value) return
+    const targetOrderId = resolveWritableOrderId()
+    if (!targetOrderId || !selectedFlowId.value) return
     try {
         await ElMessageBox.confirm('套用母版将覆盖当前编排草稿，确认继续？', '60 秒套用母版', {
             type: 'warning'
@@ -1312,9 +1441,10 @@ const handleApplyFlow = async () => {
     applying.value = true
     try {
         const result = await weddingWorkspaceApplyFlowTemplate({
-            order_id: selectedOrderId.value,
+            order_id: targetOrderId,
             flow_tpl_id: selectedFlowId.value
         })
+        if (loadedOrderId.value !== targetOrderId) return
         if (detail.value) {
             detail.value.program_versions = result.program_versions || detail.value.program_versions
         }
@@ -1329,13 +1459,16 @@ const handleApplyFlow = async () => {
 }
 
 const handlePublish = async () => {
-    if (!selectedOrderId.value) return
+    const targetOrderId = resolveWritableOrderId()
+    if (!targetOrderId) return
     publishing.value = true
     try {
-        await requestSaveProgram()
+        const saved = await requestSaveProgram(targetOrderId)
+        if (!saved) return
         const result = await weddingWorkspacePublishProgram({
-            order_id: selectedOrderId.value
+            order_id: targetOrderId
         })
+        if (loadedOrderId.value !== targetOrderId) return
         updateWorkspace(result.workspace)
         if (detail.value) {
             detail.value.program = result.program
@@ -1373,13 +1506,15 @@ const openPadDialog = () => {
 }
 
 const handleGeneratePadCode = async () => {
-    if (!selectedOrderId.value) return
+    const targetOrderId = resolveWritableOrderId()
+    if (!targetOrderId) return
     padGenerating.value = true
     try {
         const result = await weddingWorkspaceGeneratePadCode({
-            order_id: selectedOrderId.value,
+            order_id: targetOrderId,
             ttl_hours: padTtl.value
         })
+        if (loadedOrderId.value !== targetOrderId) return
         padCode.value = result.pad_console_code
         padExpireAt.value = result.pad_console_expire_at
         padWebPath.value = result.web_path || `/pc/wedding-soundpad?code=${result.pad_console_code}`
@@ -1408,17 +1543,20 @@ const openTemplateDialog = () => {
 }
 
 const handleSaveAsTemplate = async () => {
-    if (!selectedOrderId.value || !templateName.value.trim()) return
+    const targetOrderId = resolveWritableOrderId()
+    if (!targetOrderId || !templateName.value.trim()) return
     templateSaving.value = true
     try {
         await weddingWorkspaceSaveAsTemplate({
-            order_id: selectedOrderId.value,
+            order_id: targetOrderId,
             tpl_name: templateName.value.trim(),
             style_tag: templateStyleTag.value.trim()
         })
+        if (loadedOrderId.value !== targetOrderId) return
         templateDialogVisible.value = false
         ElMessage.success('已反存为个人母版')
         const flowResult = await weddingFlowLists({ all: 1 })
+        if (loadedOrderId.value !== targetOrderId) return
         flows.value = flowResult.lists || []
     } catch {
         // 请求层已提示错误
@@ -1434,13 +1572,15 @@ const openMemorialDialog = () => {
 }
 
 const handleSaveMemorialPhotos = async () => {
-    if (!selectedOrderId.value) return
+    const targetOrderId = resolveWritableOrderId()
+    if (!targetOrderId) return
     memorialSaving.value = true
     try {
         const result = await weddingWorkspaceSaveMemorialPhotos({
-            order_id: selectedOrderId.value,
+            order_id: targetOrderId,
             photos: memorialPhotos.value
         })
+        if (loadedOrderId.value !== targetOrderId) return
         updateWorkspace(result.workspace)
         ElMessage.success('纪念卡美照已保存')
     } catch {
@@ -1451,19 +1591,22 @@ const handleSaveMemorialPhotos = async () => {
 }
 
 const handlePublishMemorial = async () => {
-    if (!selectedOrderId.value) return
+    const targetOrderId = resolveWritableOrderId()
+    if (!targetOrderId) return
     memorialPublishing.value = true
     try {
         if (memorialPhotos.value.length) {
             const saved = await weddingWorkspaceSaveMemorialPhotos({
-                order_id: selectedOrderId.value,
+                order_id: targetOrderId,
                 photos: memorialPhotos.value
             })
+            if (loadedOrderId.value !== targetOrderId) return
             updateWorkspace(saved.workspace)
         }
         const result = await weddingWorkspacePublishMemorial({
-            order_id: selectedOrderId.value
+            order_id: targetOrderId
         })
+        if (loadedOrderId.value !== targetOrderId) return
         updateWorkspace(result.workspace)
         memorialSharePath.value = result.share_path
         ElMessage.success('声音纪念卡已点亮发给新人')

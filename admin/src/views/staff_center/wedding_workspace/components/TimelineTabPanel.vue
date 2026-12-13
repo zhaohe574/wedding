@@ -23,13 +23,19 @@
                     plain
                     size="small"
                     :loading="applying"
-                    :disabled="!selectedTplIds.length"
+                    :disabled="!selectedTplIds.length || loading || writeDisabled || loadedOrderId !== orderId"
                     @click="handleApplyTemplates"
                 >
                     套用时间模块
                 </el-button>
                 <el-button size="small" @click="addNode">新增节点</el-button>
-                <el-button type="primary" size="small" :loading="saving" @click="handleSave">
+                <el-button
+                    type="primary"
+                    size="small"
+                    :loading="saving"
+                    :disabled="loading || writeDisabled || loadedOrderId !== orderId"
+                    @click="handleSave"
+                >
                     保存时间轴
                 </el-button>
             </div>
@@ -51,6 +57,7 @@
                     :key="delta"
                     size="small"
                     :loading="shifting"
+                    :disabled="loading || writeDisabled || loadedOrderId !== orderId"
                     @click="handleShift(delta)"
                 >
                     {{ delta > 0 ? `+${delta}分` : `${delta}分` }}
@@ -61,6 +68,7 @@
                     type="warning"
                     plain
                     :loading="shifting"
+                    :disabled="loading || writeDisabled || loadedOrderId !== orderId"
                     @click="handleResetDelay"
                 >
                     归零顺延
@@ -254,10 +262,6 @@
 </template>
 
 <script setup lang="ts">
-import {
-    WEDDING_CREW_ROLE_LABEL,
-    WEDDING_KIN_ROLE_LABEL
-} from '@shared/contracts'
 import type {
     WeddingDayPlanTplDto,
     WeddingDayTimelineNodeDto,
@@ -265,14 +269,18 @@ import type {
     WeddingTimelineRole
 } from '@shared/contracts'
 import {
-    WEDDING_DAY_PRESETS,
-    WEDDING_PARTY_SIDE_LABEL,
+    WEDDING_CREW_ROLE_LABEL,
+    WEDDING_KIN_ROLE_LABEL
+} from '@shared/contracts'
+import {
     formatWeddingDayLabel,
     formatWeddingDayShort,
-    matchesPartySide
+    matchesPartySide,
+    WEDDING_DAY_PRESETS,
+    WEDDING_PARTY_SIDE_LABEL
 } from '@shared/utils/wedding-day'
 import { ElMessage } from 'element-plus'
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 
 import {
     weddingWorkspaceApplyDayPlanTemplates,
@@ -307,6 +315,7 @@ const props = defineProps<{
     orderId: number
     dayPlanTemplates: WeddingDayPlanTplDto[]
     serviceDate?: string
+    writeDisabled?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -337,6 +346,10 @@ const togglingId = ref(0)
 const nodes = ref<TimelineNodeEditor[]>([])
 const selectedTplIds = ref<number[]>([])
 const shiftFromNodeId = ref(0)
+
+const loadedOrderId = ref(0)
+const dirty = ref(false)
+const suppressDirty = ref(false)
 
 let requestSeq = 0
 
@@ -384,19 +397,31 @@ const loadTimeline = async () => {
     const orderId = Number(props.orderId) || 0
     if (!orderId) {
         nodes.value = []
+        shiftFromNodeId.value = 0
+        loadedOrderId.value = 0
+        dirty.value = false
         return
     }
     const seq = ++requestSeq
+    loadedOrderId.value = 0
     loading.value = true
     try {
         const result = await weddingWorkspaceTimelineLists({ order_id: orderId })
         if (seq === requestSeq) {
+            suppressDirty.value = true
             applyNodes(result.timeline || [])
+            loadedOrderId.value = orderId
+            void nextTick(() => {
+                dirty.value = false
+                suppressDirty.value = false
+            })
         }
     } catch {
         if (seq === requestSeq) {
+            loadedOrderId.value = 0
             nodes.value = []
             shiftFromNodeId.value = 0
+            dirty.value = false
         }
     } finally {
         if (seq === requestSeq) {
@@ -539,15 +564,40 @@ const syncRoleTips = (node: TimelineNodeEditor) => {
     })
 }
 
+const canWriteTimeline = () =>
+    !loading.value &&
+    !props.writeDisabled &&
+    loadedOrderId.value > 0 &&
+    loadedOrderId.value === Number(props.orderId)
+
+const warnNotReady = () => {
+    ElMessage.warning('时间轴未就绪或正在切换订单，请稍后重试')
+}
+
+const commitNodes = (list: WeddingDayTimelineNodeDto[]) => {
+    suppressDirty.value = true
+    applyNodes(list)
+    dirty.value = false
+    void nextTick(() => {
+        suppressDirty.value = false
+    })
+}
+
 const handleApplyTemplates = async () => {
-    if (!props.orderId || !selectedTplIds.value.length) return
+    if (!canWriteTimeline()) {
+        warnNotReady()
+        return
+    }
+    if (!selectedTplIds.value.length) return
+    const targetOrderId = Number(props.orderId)
     applying.value = true
     try {
         const result = await weddingWorkspaceApplyDayPlanTemplates({
-            order_id: props.orderId,
+            order_id: targetOrderId,
             tpl_ids: [...selectedTplIds.value]
         })
-        applyNodes(result.timeline || [])
+        if (loadedOrderId.value !== targetOrderId) return
+        commitNodes(result.timeline || [])
         selectedTplIds.value = []
         ElMessage.success('时间模块已套用')
     } catch {
@@ -558,18 +608,23 @@ const handleApplyTemplates = async () => {
 }
 
 const handleSave = async () => {
-    if (!props.orderId) return
+    if (!canWriteTimeline()) {
+        warnNotReady()
+        return
+    }
     if (nodes.value.some((node) => !node.title.trim())) {
         ElMessage.warning('请先填写节点标题')
         return
     }
+    const targetOrderId = Number(props.orderId)
     saving.value = true
     try {
         const result = await weddingWorkspaceSaveTimeline({
-            order_id: props.orderId,
+            order_id: targetOrderId,
             nodes: buildPayload()
         })
-        applyNodes(result.timeline || [])
+        if (loadedOrderId.value !== targetOrderId) return
+        commitNodes(result.timeline || [])
         ElMessage.success('时间轴已保存')
     } catch {
         // 请求层已提示错误
@@ -579,15 +634,21 @@ const handleSave = async () => {
 }
 
 const handleShift = async (delta: number) => {
-    if (!props.orderId || !nodes.value.length) return
+    if (!canWriteTimeline()) {
+        warnNotReady()
+        return
+    }
+    if (!nodes.value.length) return
+    const targetOrderId = Number(props.orderId)
     shifting.value = true
     try {
         const result = await weddingWorkspaceShiftTimeline({
-            order_id: props.orderId,
+            order_id: targetOrderId,
             from_node_id: shiftFromNodeId.value,
             delta_minutes: delta
         })
-        applyNodes(result.timeline || [])
+        if (loadedOrderId.value !== targetOrderId) return
+        commitNodes(result.timeline || [])
         ElMessage.success(`已顺延 ${result.affected_count} 个节点`)
     } catch {
         // 请求层已提示错误
@@ -642,6 +703,16 @@ const emitPreviewNodes = () => {
 
 watch(nodes, () => emitPreviewNodes(), { deep: true })
 
+watch(
+    nodes,
+    () => {
+        if (!suppressDirty.value && loadedOrderId.value > 0) {
+            dirty.value = true
+        }
+    },
+    { deep: true }
+)
+
 const handleLatPaste = (node: TimelineNodeEditor, raw: string) => {
     const parts = raw
         .split(/[,，\s]+/)
@@ -654,14 +725,20 @@ const handleLatPaste = (node: TimelineNodeEditor, raw: string) => {
 }
 
 const handleResetDelay = async () => {
-    if (!props.orderId || !nodes.value.length) return
+    if (!canWriteTimeline()) {
+        warnNotReady()
+        return
+    }
+    if (!nodes.value.length) return
+    const targetOrderId = Number(props.orderId)
     shifting.value = true
     try {
         const result = await weddingWorkspaceResetTimelineDelay({
-            order_id: props.orderId,
+            order_id: targetOrderId,
             from_node_id: shiftFromNodeId.value
         })
-        applyNodes(result.timeline || [])
+        if (loadedOrderId.value !== targetOrderId) return
+        commitNodes(result.timeline || [])
         ElMessage.success(`已归零 ${result.affected_count} 个节点顺延`)
     } catch {
         // 请求层已提示错误
@@ -671,21 +748,31 @@ const handleResetDelay = async () => {
 }
 
 const handleToggleDone = async (node: TimelineNodeEditor, done: boolean) => {
-    if (!props.orderId || !node.id) return
+    if (!canWriteTimeline()) {
+        warnNotReady()
+        return
+    }
+    if (!node.id) return
+    const targetOrderId = Number(props.orderId)
     togglingId.value = node.id
     try {
         const result = await weddingWorkspaceToggleTimelineDone({
-            order_id: props.orderId,
+            order_id: targetOrderId,
             node_id: node.id,
             is_done: done ? 1 : 0
         })
-        applyNodes(result.timeline || [])
+        if (loadedOrderId.value !== targetOrderId) return
+        commitNodes(result.timeline || [])
     } catch {
         // 请求层已提示错误
     } finally {
         togglingId.value = 0
     }
 }
+
+defineExpose({
+    isDirty: () => dirty.value
+})
 </script>
 
 <style scoped lang="scss">
