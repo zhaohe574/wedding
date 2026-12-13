@@ -1,10 +1,8 @@
 ---
 name: deploy-prod
 description: >-
-  Publish or update the wedding-management production server (server, admin, and pc only;
-  never touch or build miniapp) with zero data loss, maintenance window, backups, ordered
-  DB/menu migrations, and loopback + public verification. Use whenever the user asks to
-  deploy, release, update, or hotfix the production server (正式机/线上发布/再发布一版).
+  仅当用户明确授权发布、更新或热修复婚庆项目正式机的 server、admin 或 pc 时使用。
+  严禁改动或构建小程序。须保障数据零丢失，按发布模式落实维护窗口、备份、有序迁移、回环和公网验收。
 ---
 
 # 正式机发布与更新指南（仅服务端 / 后台 / PC）
@@ -33,7 +31,7 @@ description: >-
 - 运行环境：PHP 8.0（`/www/server/php/80/bin/php`）、PHP-FPM（`/etc/init.d/php-fpm-80 reload`）、MySQL 5.7（库名 `gelinshe`，表前缀 `la_`）、Redis、Nginx（宝塔）
 - 维护开关：`/www/maintenance/gelinshe.flag`（创建后外部请求返回 503、宝塔 cron 自动跳过、仅本机 `127.0.0.1` 放行只读验收）
 - 备份根目录：`/www/backup/`
-- SSH 连接规范：使用 Python `paramiko`（带重试：最多 5 次、间隔 3 秒、`banner_timeout=30`）+ SFTP 传包；远程 Bash/PHP 脚本统一用 `base64` 写入 `/tmp/*.sh` 或 `/tmp/*.php` 后执行，避免反引号与引号转义问题。
+- SSH 连接规范：使用 Python `paramiko`（带重试：最多 5 次、间隔 3 秒、`banner_timeout=30`）+ SFTP 传包；远程 Bash/PHP 脚本统一用 `base64` 写入 `/tmp/` 下本次发布专用的唯一 `.sh` 或 `.php` 文件 后执行，避免反引号与引号转义问题。
 
 ## 发布模式选择（先盘点变更再动刀）
 
@@ -47,7 +45,9 @@ description: >-
 
 ---
 
-## 标准发布步骤
+## 全量发布的六个步骤
+
+单文件热更和增量发布按上表选择对应步骤，保留相应的备份、验收和回滚措施。所有模式均须登记本次创建的本地与远端临时文件完整路径。
 
 ### Step 1：本地预检与前端构建
 1. 对本次变动的 PHP 文件执行 `php -l`（确保兼容 PHP 8.0，0 语法错误）。
@@ -120,12 +120,12 @@ description: >-
    - 本机回环验收（`https://127.0.0.1`，`Host: www.gelinshe.com`）：
      - `GET /gelinshe0318/`、`GET /pc/` 返回 HTTP 200
      - `GET /adminapi/config/getConfig`、`GET /api/pc/config`、`GET /api/pc/index`、`GET /api/index/index`、`GET /api/index/decorate?id=1`、`GET /api/index/policy?type=privacy` 均返回 `code: 1`。
-3. 核对发布后核心业务表行数与 Step 3 基线一致（零数据丢失）。
+3. 对照 Step 3 基线和迁移预期，核对核心表行数、关键业务记录与关联关系。仅凭行数相同无法证明零丢失。发现计划外差异或无法确认数据完整性时，保持维护状态，排查并按需回滚。
 4. 全部通过后关闭维护窗口并清理临时文件：
    - `rm -f /www/maintenance/gelinshe.flag`
-   - 清理远端 `/tmp/gelinshe_*`、`/tmp/deploy_*`、`/tmp/*.php` 及本地 `$env:TEMP\gelinshe_*.tar.gz`。
+   - 对照本次清单逐项核对，只删除确认由本次发布生成且不再需要的临时文件。禁止通配删除，保留备份和回滚所需文件。
 5. **公网复验**：访问 `https://www.gelinshe.com/gelinshe0318/`、`https://www.gelinshe.com/pc/`、`https://www.gelinshe.com/adminapi/config/getConfig`、`https://www.gelinshe.com/api/pc/index`、`https://www.gelinshe.com/api/index/decorate?id=1`，均返回 HTTP 200 / `code: 1`。
-6. 汇报：变更范围、备份路径、迁移结果、核心表行数核对与公网验收结果（不输出任何明文凭据）。
+6. 汇报：变更范围、备份路径、迁移结果、核心表行数与关键业务一致性核对与公网验收结果（不输出任何明文凭据）。
 
 ## 故障排查与回滚速查
 - 多应用日志目录：`/www/wwwroot/gelinshe/runtime/adminapi/log/`、`/www/wwwroot/gelinshe/runtime/api/log/`、`/www/wwwroot/gelinshe/runtime/log/`（按 `request_id` 全局 `grep`）。
