@@ -181,6 +181,21 @@ class WeddingWorkspaceController extends BaseAdminController
     }
 
     /**
+     * @notes 一键归零时间轴顺延（POST）
+     */
+    public function resetTimelineDelay()
+    {
+        return $this->mutateAction(static function (int $orderId, int $staffId, bool $isPlatformAdmin): array {
+            return WeddingTimelineService::resetTimelineDelay(
+                $orderId,
+                (int)request()->post('from_node_id', 0),
+                $staffId,
+                $isPlatformAdmin
+            );
+        });
+    }
+
+    /**
      * @notes 单节点打卡（POST）
      */
     public function toggleTimelineDone()

@@ -33,6 +33,15 @@ export const WEDDING_KIN_ROLE_LABEL: Record<WeddingKinRole, string> = {
 /** 时间轴可见角色：铁三角 + 亲友切片 */
 export type WeddingTimelineRole = WeddingCrewRole | WeddingKinRole
 
+/** 时间轴节点 / 物资筹备归属方 */
+export type WeddingPartySide = 'both' | 'groom' | 'bride'
+
+/** 物资筹备归属方 */
+export type WeddingMaterialOwnerSide = 'both' | 'groom' | 'bride'
+
+/** 物资携带时机 */
+export type WeddingMaterialBringStage = 'pre_hotel' | 'wedding_day'
+
 // ------------------------------------------------------------------
 // 仪式幕次与方案状态
 // ------------------------------------------------------------------
@@ -76,6 +85,27 @@ export const WEDDING_PROP_HANDOVER_LABEL: Record<WeddingPropHandoverStatus, stri
     with_keeper: '保管人持有',
     director_received: '督导已点收',
     returned: '已归还',
+}
+
+/** 时间轴节点关联物资简报 */
+export interface WeddingLinkedMaterialBrief {
+    id: number
+    item_name: string
+    quantity_text: string
+    prepare_status: WeddingMaterialPrepareStatus
+    keeper_name: string
+    keeper_mobile: string
+    is_critical_prop: 0 | 1
+    owner_side: WeddingMaterialOwnerSide
+}
+
+/** 新人备婚就绪度摘要 */
+export interface WeddingCoupleReadinessDto {
+    missing_address_count: number
+    unbound_critical_count: number
+    pending_material_count: number
+    pending_speech_count: number
+    meta_ready: boolean
 }
 
 // ------------------------------------------------------------------
@@ -142,7 +172,10 @@ export interface WeddingMusicTrackDto {
     title: string
     subtitle: string
     audio_url: string
+    audio_file_id?: number
     duration_sec: number
+    waveform_peaks?: number[]
+    waveform_status?: '' | 'ready' | 'fallback'
     mood_image_url: string
     default_cues: WeddingMusicCue[]
     scene_tags: string[]
@@ -243,6 +276,7 @@ export interface WeddingWorkspaceDto {
     bride_pinyin: string
     groom_parents: string
     bride_parents: string
+    rehearsal_cover_url?: string
     vip_titles: WeddingVipTitleItem[]
     taboo_alerts: WeddingTabooAlertItem[]
     couple_share_token: string
@@ -326,6 +360,8 @@ export interface WeddingDayTimelineNodeDto {
     id: number
     workspace_id: number
     module_key: WeddingDayModuleKey | string
+    day_offset: number
+    party_side: WeddingPartySide
     base_time: string
     delay_offset_min: number
     effective_time: string
@@ -340,6 +376,7 @@ export interface WeddingDayTimelineNodeDto {
     is_done: 0 | 1
     done_time: number
     sort: number
+    linked_materials?: WeddingLinkedMaterialBrief[]
 }
 
 /** 备婚物资与现场道具 */
@@ -350,6 +387,9 @@ export interface WeddingMaterialPropDto {
     item_name: string
     quantity_text: string
     source_party: WeddingMaterialSourceParty
+    owner_side: WeddingMaterialOwnerSide
+    bring_stage: WeddingMaterialBringStage
+    timeline_node_id: number
     is_critical_prop: 0 | 1
     prepare_status: WeddingMaterialPrepareStatus
     keeper_name: string
@@ -382,6 +422,79 @@ export interface WeddingMemorialCardDto {
     status: WeddingMemorialStatus
     photos: string[]
     published_at: number
+}
+
+/** 现场同源版本指纹 */
+export interface WeddingLiveVersionsDto {
+    program_updated_at: number
+    timeline_updated_at: number
+    props_updated_at: number
+    server_time: number
+}
+
+/** 现场演播舞台简报（用于 PC 音控台监视器） */
+export interface WeddingStageBriefDto {
+    groom_name: string
+    groom_pinyin: string
+    bride_name: string
+    bride_pinyin: string
+    taboo_alerts: WeddingTabooAlertItem[]
+    vip_titles: WeddingVipTitleItem[]
+}
+
+/** 现场轻量心跳同步响应 */
+export interface WeddingLiveStateDto {
+    current_live_scene_no: number
+    program_updated_at: number
+    timeline_updated_at: number
+    props_updated_at: number
+    timeline_delay_min: number
+    props_summary: {
+        critical_count: number
+        received_count: number
+        returned_count: number
+    }
+    server_time: number
+    timeline?: WeddingDayTimelineNodeDto[]
+    materials?: {
+        lists: WeddingMaterialPropDto[]
+        summary: {
+            total: number
+            ready_count: number
+            critical_count: number
+            critical_received_count: number
+            critical_returned_count: number
+        }
+    }
+}
+
+/** 新人端声音纪念卡摘要 */
+export interface WeddingCoupleMemorialSummary {
+    status: WeddingMemorialStatus
+    status_label: string
+    photo_count: number
+    published_at: number
+    share_path: string
+}
+
+/** 新人只读时间轴节点（脱敏） */
+export interface WeddingCoupleTimelineNodeDto {
+    id: number
+    module_key: WeddingDayModuleKey | string
+    day_offset: number
+    party_side: WeddingPartySide
+    base_time: string
+    delay_offset_min: number
+    effective_time: string
+    title: string
+    location_name: string
+    address: string
+    latitude: number | null
+    longitude: number | null
+    contacts: Array<{ name: string; mobile?: string; role?: WeddingTimelineRole | string }>
+    is_done: 0 | 1
+    done_time: number
+    linked_materials?: WeddingLinkedMaterialBrief[]
 }
 
 // ------------------------------------------------------------------

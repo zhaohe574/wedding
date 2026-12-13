@@ -24,6 +24,7 @@ class WeddingLiveController extends BaseApiController
 {
     public array $notNeedLogin = [
         'padSnapshot',
+        'padLiveState',
         'padAdvanceScene',
         'padUpdateProp',
         'memorialCard',
@@ -42,6 +43,22 @@ class WeddingLiveController extends BaseApiController
             return WeddingLiveExecutionService::getCockpitSnapshotByStaff(
                 $this->orderIdParam(),
                 $this->requireStaffId()
+            );
+        });
+    }
+
+    /**
+     * @notes 现场轻量同步心跳（服务人员）
+     */
+    public function liveState()
+    {
+        return $this->guard(function (): array {
+            return WeddingLiveExecutionService::getLiveStateByStaff(
+                $this->orderIdParam(),
+                $this->requireStaffId(),
+                false,
+                (int)$this->request->param('since_timeline_at', 0),
+                (int)$this->request->param('since_props_at', 0)
             );
         });
     }
@@ -86,6 +103,20 @@ class WeddingLiveController extends BaseApiController
                 $this->orderIdParam(),
                 (int)$this->request->param('from_node_id', 0),
                 (int)$this->request->param('delta_minutes', 0),
+                $this->requireStaffId()
+            );
+        });
+    }
+
+    /**
+     * @notes 一键归零全天时间轴顺延
+     */
+    public function resetTimelineDelay()
+    {
+        return $this->guard(function (): array {
+            return WeddingTimelineService::resetTimelineDelay(
+                $this->orderIdParam(),
+                (int)$this->request->param('from_node_id', 0),
                 $this->requireStaffId()
             );
         });
@@ -175,6 +206,20 @@ class WeddingLiveController extends BaseApiController
         return $this->guard(function (): array {
             return WeddingLiveExecutionService::getCockpitSnapshotByPadCode(
                 trim((string)$this->request->param('pad_code', ''))
+            );
+        });
+    }
+
+    /**
+     * @notes 场控口令轻量同步心跳（免登录）
+     */
+    public function padLiveState()
+    {
+        return $this->guard(function (): array {
+            return WeddingLiveExecutionService::getLiveStateByPadCode(
+                trim((string)$this->request->param('pad_code', '')),
+                (int)$this->request->param('since_timeline_at', 0),
+                (int)$this->request->param('since_props_at', 0)
             );
         });
     }

@@ -2413,6 +2413,53 @@ class StaffCenterLogic extends BaseLogic
         $data['changes'] = self::getOrderChangesForStaff((int)$order->id);
         $data['has_pending_change'] = OrderChange::hasPendingChange((int)$order->id) ? 1 : 0;
 
+        if ($isCommercial) {
+            $data['questionnaire'] = null;
+            $data['can_send_questionnaire'] = false;
+        } else {
+            $questionnaireTask = CoupleQuestionnaireTask::where('order_id', (int)$order->id)
+                ->where('staff_id', $staffId)
+                ->whereNull('delete_time')
+                ->order('id', 'desc')
+                ->find();
+
+            $questionnaireStatus = 0;
+            $questionnaireStatusDesc = '';
+            if ($questionnaireTask !== null) {
+                $questionnaireStatus = (int)$questionnaireTask->status;
+                if (
+                    in_array($questionnaireStatus, [CoupleQuestionnaireTask::STATUS_PENDING, CoupleQuestionnaireTask::STATUS_VIEWED], true)
+                    && (int)($questionnaireTask->expire_time ?? 0) > 0
+                    && (int)$questionnaireTask->expire_time <= time()
+                ) {
+                    $questionnaireStatus = CoupleQuestionnaireTask::STATUS_EXPIRED;
+                }
+                $questionnaireStatusDesc = match ($questionnaireStatus) {
+                    CoupleQuestionnaireTask::STATUS_SUBMITTED => '已提交',
+                    CoupleQuestionnaireTask::STATUS_VIEWED => '新人已查看',
+                    CoupleQuestionnaireTask::STATUS_CANCELLED => '已取消',
+                    CoupleQuestionnaireTask::STATUS_EXPIRED => '已过期',
+                    default => '待填写',
+                };
+            }
+
+            $data['questionnaire'] = $questionnaireTask === null ? null : [
+                'task_id' => (int)$questionnaireTask->id,
+                'status' => $questionnaireStatus,
+                'status_desc' => $questionnaireStatusDesc,
+                'send_status' => (int)$questionnaireTask->send_status,
+            ];
+            $canSendOrderStatus = in_array((int)$order->order_status, [
+                Order::STATUS_PENDING_SERVICE,
+                Order::STATUS_IN_SERVICE,
+                Order::STATUS_COMPLETED,
+                Order::STATUS_REVIEWED,
+            ], true);
+            $data['can_send_questionnaire'] = $canSendOrderStatus
+                && ($questionnaireTask === null
+                    || in_array($questionnaireStatus, [CoupleQuestionnaireTask::STATUS_PENDING, CoupleQuestionnaireTask::STATUS_VIEWED], true));
+        }
+
         return $data;
     }
 

@@ -244,6 +244,7 @@ class AuthMiddleware
             'ops.weddingWorkspace/applyDayPlanTemplates',
             'ops.weddingWorkspace/saveTimeline',
             'ops.weddingWorkspace/shiftTimeline',
+            'ops.weddingWorkspace/resetTimelineDelay',
             'ops.weddingWorkspace/toggleTimelineDone',
             'ops.weddingWorkspace/materialLists',
             'ops.weddingWorkspace/saveMaterials',
@@ -307,7 +308,7 @@ class AuthMiddleware
             'workbench/dashboardpermission',
             'file/lists', 'file/listcate', 'file/addcate', 'file/editcate', 'file/delcate',
             'file/delete', 'file/move', 'file/rename', 'content.material/listcate',
-            'upload/image', 'upload/video', 'upload/file',
+            'file/saveaudiometa', 'upload/image', 'upload/video', 'upload/file', 'upload/audio',
         ], true);
     }
 

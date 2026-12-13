@@ -25,6 +25,14 @@ class OrderDayTimeline extends BaseModel
     /** 时间轴可见角色：铁三角 + 亲友切片 */
     public const ROLES = ['mc', 'butler', 'director', 'parents', 'car_captain', 'bridesmaid', 'chief'];
 
+    /** 节点归属方：双方共同 / 男方 / 女方 */
+    public const PARTY_SIDES = ['both', 'groom', 'bride'];
+
+    /** 相对婚期天数偏移下限（婚前一天） */
+    public const DAY_OFFSET_MIN = -30;
+    /** 相对婚期天数偏移上限（婚后一周） */
+    public const DAY_OFFSET_MAX = 7;
+
     /**
      * @notes 输出对齐 WeddingDayTimelineNodeDto
      * @param array $row
@@ -32,10 +40,14 @@ class OrderDayTimeline extends BaseModel
      */
     public static function formatRow(array $row): array
     {
+        $partySide = (string)($row['party_side'] ?? 'both');
+
         return [
             'id' => (int)($row['id'] ?? 0),
             'workspace_id' => (int)($row['workspace_id'] ?? 0),
             'module_key' => (string)($row['module_key'] ?? ''),
+            'day_offset' => (int)($row['day_offset'] ?? 0),
+            'party_side' => in_array($partySide, self::PARTY_SIDES, true) ? $partySide : 'both',
             'base_time' => (string)($row['base_time'] ?? '08:00'),
             'delay_offset_min' => (int)($row['delay_offset_min'] ?? 0),
             'effective_time' => (string)($row['effective_time'] ?? '08:00'),

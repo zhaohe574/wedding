@@ -14,6 +14,10 @@ require $serverRoot . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'au
 $app = new \think\App($serverRoot);
 $app->initialize();
 
+use app\adminapi\logic\FileLogic;
+use app\common\enum\FileEnum;
+use app\common\model\file\File;
+use app\common\service\UploadService;
 use app\common\service\WeddingArsenalService;
 use think\facade\Db;
 
@@ -103,7 +107,22 @@ $assertSame(
     'JSON 字符串入参同样按 sec 升序'
 );
 
-// ---- 4. 平台内置母版幂等导入：第二次新增全为 0 ----
+// ---- 4. 音频波形归一化：0~1 浮点换算、0~100 裁剪、非法输入与状态边界 ----
+$assertSame([0, 50, 100], UploadService::normalizeWaveformPeaks([0, 0.5, 1]), '0~1 浮点波形自动换算为 0~100 整数');
+$assertSame([25, 75], UploadService::normalizeWaveformPeaks('[0.25,0.75]'), 'JSON 字符串波形按 0~1 换算');
+$assertSame([10, 50, 100], UploadService::normalizeWaveformPeaks([10, 50, 120]), '0~100 整型波形裁剪上限');
+$assertSame([0, 50], UploadService::normalizeWaveformPeaks([-5, 50]), '负值波形归零');
+$assertSame([], UploadService::normalizeWaveformPeaks('bad-data'), '非法输入返回空数组');
+$assertSame([], UploadService::normalizeWaveformPeaks([null, 'x']), '无有效数值返回空数组');
+$assertSame(256, count(UploadService::normalizeWaveformPeaks(array_fill(0, 300, 50))), '超过 256 点等距抽样截断');
+
+$assertSame('ready', UploadService::normalizeWaveformStatus('ready', [1, 2]), 'ready 状态保留');
+$assertSame('fallback', UploadService::normalizeWaveformStatus('FALLBACK', [1, 2]), '状态大小写归一化');
+$assertSame('ready', UploadService::normalizeWaveformStatus('', [1, 2]), '有波形时空白状态补为 ready');
+$assertSame('', UploadService::normalizeWaveformStatus('ready', []), '无波形时状态为空');
+$assertSame('ready', UploadService::normalizeWaveformStatus('unknown', [1, 2]), '未知状态归一化后按波形补 ready');
+
+// ---- 5. 平台内置母版幂等导入：第二次新增全为 0 ----
 $firstImport = WeddingArsenalService::importPlatformDefaults();
 $secondImport = WeddingArsenalService::importPlatformDefaults();
 $assertSame(0, $secondImport['blocks_added'], '重复导入积木新增为 0');
@@ -151,7 +170,7 @@ $speechSamples = WeddingArsenalService::listDayPlanTpls(
 );
 $assertTrue($speechSamples['count'] >= 5, '内置至少 5 份标准致辞范本');
 
-// ---- 5. 真实库 CRUD 与权限隔离（临时虚拟服务人员 990001 / 990002） ----
+// ---- 6. 真实库 CRUD 与权限隔离（临时虚拟服务人员 990001 / 990002） ----
 $staffA = 990001;
 $staffB = 990002;
 $marker = 'ARSENAL_TEST';
@@ -290,6 +309,71 @@ try {
     // 物理清理本次测试的虚拟服务人员记录（平台内置预设保留）
     foreach (['staff_music_track', 'staff_ceremony_block_tpl', 'staff_ceremony_flow_tpl', 'staff_day_plan_tpl'] as $table) {
         Db::name($table)->whereIn('staff_id', [$staffA, $staffB])->delete();
+    }
+}
+
+// ---- 7. 音频素材波形持久化闭环（临时 File + FileLogic + saveTrack + clone） ----
+$waveMarker = 'ARSENAL_WAVE';
+$waveFileId = 0;
+try {
+    $waveFile = File::create([
+        'cid' => 0,
+        'type' => FileEnum::AUDIO_TYPE,
+        'name' => $waveMarker . '.mp3',
+        'uri' => 'uploads/test/arsenal_wave_990001.mp3',
+        'source' => FileEnum::SOURCE_ADMIN,
+        'source_id' => 0,
+        'create_time' => time(),
+    ]);
+    $waveFileId = (int)$waveFile['id'];
+
+    $readyMeta = FileLogic::saveAudioMeta([
+        'id' => $waveFileId,
+        'duration_sec' => 128,
+        'waveform_peaks' => [0.1, 0.5, 1],
+        'waveform_status' => 'ready',
+    ], 1, ['root' => 1]);
+    $assertSame([10, 50, 100], $readyMeta['waveform_peaks'], 'saveAudioMeta 持久化 ready 波形');
+    $assertSame('ready', $readyMeta['waveform_status'], 'saveAudioMeta 状态为 ready');
+    $assertSame(128, $readyMeta['duration_sec'], 'saveAudioMeta 持久化时长');
+
+    $fallbackMeta = FileLogic::saveAudioMeta([
+        'id' => $waveFileId,
+        'duration_sec' => 99,
+        'waveform_peaks' => [5, 5, 5],
+        'waveform_status' => 'fallback',
+    ], 1, ['root' => 1]);
+    $assertSame([10, 50, 100], $fallbackMeta['waveform_peaks'], 'fallback 不覆盖已有 ready 波形');
+    $assertSame('ready', $fallbackMeta['waveform_status'], 'fallback 不降级 ready 状态');
+    $assertSame(128, $fallbackMeta['duration_sec'], 'fallback 不覆盖已有时长');
+
+    $waveTrack = WeddingArsenalService::saveTrack([
+        'title' => $waveMarker . '_曲目',
+        'audio_url' => 'uploads/test/arsenal_wave_990001.mp3',
+        'audio_file_id' => $waveFileId,
+    ], 'staff', $staffA);
+    $assertSame($waveFileId, $waveTrack['audio_file_id'], '曲目绑定素材库音频ID');
+    $assertSame([10, 50, 100], $waveTrack['waveform_peaks'], '曲目未传波形时继承素材波形');
+    $assertSame('ready', $waveTrack['waveform_status'], '曲目继承 ready 波形状态');
+    $assertSame(128, $waveTrack['duration_sec'], '曲目未传时长时继承素材时长');
+
+    $waveTrackUpdated = WeddingArsenalService::saveTrack([
+        'id' => $waveTrack['id'],
+        'title' => $waveMarker . '_曲目改名',
+        'audio_url' => 'uploads/test/arsenal_wave_990001.mp3',
+        'audio_file_id' => $waveFileId,
+    ], 'staff', $staffA);
+    $assertSame([10, 50, 100], $waveTrackUpdated['waveform_peaks'], '编辑未传波形时保留原波形');
+    $assertSame('ready', $waveTrackUpdated['waveform_status'], '编辑未传波形时保留波形状态');
+
+    $waveClone = WeddingArsenalService::cloneToStaff('track', (int)$waveTrack['id'], $staffA);
+    $assertSame($waveFileId, $waveClone['audio_file_id'], '克隆曲目保留 audio_file_id');
+    $assertSame([10, 50, 100], $waveClone['waveform_peaks'], '克隆曲目保留波形');
+    $assertSame('ready', $waveClone['waveform_status'], '克隆曲目保留波形状态');
+} finally {
+    Db::name('staff_music_track')->where('staff_id', $staffA)->where('title', 'like', $waveMarker . '%')->delete();
+    if ($waveFileId > 0) {
+        Db::name('file')->where('id', $waveFileId)->delete();
     }
 }
 

@@ -14,6 +14,9 @@ use app\common\model\questionnaire\CoupleQuestionnaireTask;
 use app\common\model\staff\Staff;
 use app\common\model\user\User;
 use app\common\model\wedding\OrderCeremonyProgram;
+use app\common\model\wedding\OrderDayTimeline;
+use app\common\model\wedding\OrderMaterialProp;
+use app\common\model\wedding\OrderSpeechSubmission;
 use app\common\model\wedding\OrderWeddingWorkspace;
 use app\common\model\wedding\StaffCeremonyBlockTpl;
 use app\common\model\wedding\StaffCeremonyFlowTpl;
@@ -50,8 +53,16 @@ class WeddingWorkspaceService
         OrderWeddingWorkspace::CEREMONY_CONFIRMED => '新人已确认',
     ];
 
+    private const MEMORIAL_STATUS_LABELS = [
+        OrderWeddingWorkspace::MEMORIAL_NONE => '未创建',
+        OrderWeddingWorkspace::MEMORIAL_DRAFT => '编辑中',
+        OrderWeddingWorkspace::MEMORIAL_PUBLISHED => '已点亮',
+    ];
+
     private const REHEARSAL_PAGE = '/packages/pkg-wedding/pages/audio-rehearsal/audio-rehearsal';
-    private const KIN_CARD_PAGE = '/packages/pkg-wedding/pages/kin-card/kin-card';
+    private const KIN_CARD_PAGE = '/packages/pkg-wedding/pages/kin-role-card/kin-role-card';
+    private const MEMORIAL_CARD_PAGE = '/packages/pkg-wedding/pages/memorial-card/memorial-card';
+    private const PC_PREP_WEB_PATH = '/pc/wedding-prep';
 
     // ------------------------------------------------------------------
     // 订单列表与问卷吸取
@@ -381,6 +392,10 @@ class WeddingWorkspaceService
                 self::normalizeCollaborators($params['extra_collaborators'])
             );
         }
+        if (array_key_exists('rehearsal_cover_url', $params)) {
+            $coverUrl = trim((string)$params['rehearsal_cover_url']);
+            $updates['rehearsal_cover_url'] = $coverUrl !== '' ? FileService::setFileUrl($coverUrl) : '';
+        }
 
         if (!empty($updates)) {
             $updates['update_time'] = time();
@@ -390,6 +405,92 @@ class WeddingWorkspaceService
         $fresh = OrderWeddingWorkspace::where('id', $workspaceId)->find();
         return [
             'workspace' => OrderWeddingWorkspace::formatRow($fresh ? $fresh->toArray() : $context['workspace']),
+        ];
+    }
+
+    /**
+     * @notes 新人自助维护主舱基础信息（严格白名单，团队 / 场控 / 纪念卡字段一律忽略）
+     */
+    public static function coupleSaveMeta(?string $shareToken, int $userId, int $orderId, array $params): array
+    {
+        $workspace = self::resolveCoupleWorkspace($shareToken, $userId, $orderId);
+        $workspaceId = (int)$workspace->id;
+
+        $updates = [];
+        foreach (['groom_name', 'groom_pinyin', 'bride_name', 'bride_pinyin', 'groom_parents', 'bride_parents'] as $field) {
+            if (array_key_exists($field, $params)) {
+                $updates[$field] = trim((string)$params[$field]);
+            }
+        }
+        if (array_key_exists('vip_titles', $params)) {
+            $updates['vip_titles_json'] = self::encodeJson(self::normalizeVipTitles($params['vip_titles']));
+        }
+        if (array_key_exists('taboo_alerts', $params)) {
+            $updates['taboo_alerts_json'] = self::encodeJson(self::normalizeTabooAlerts($params['taboo_alerts']));
+        }
+        if (array_key_exists('rehearsal_cover_url', $params)) {
+            $coverUrl = trim((string)$params['rehearsal_cover_url']);
+            $updates['rehearsal_cover_url'] = $coverUrl !== '' ? FileService::setFileUrl($coverUrl) : '';
+        }
+
+        if (!empty($updates)) {
+            $updates['update_time'] = time();
+            OrderWeddingWorkspace::where('id', $workspaceId)->update($updates);
+        }
+
+        $fresh = OrderWeddingWorkspace::where('id', $workspaceId)->find();
+        $freshArr = OrderWeddingWorkspace::formatRow($fresh ? $fresh->toArray() : $workspace->toArray());
+
+        return [
+            'workspace' => $freshArr,
+            'readiness' => self::buildReadinessSummary($workspaceId, $freshArr),
+        ];
+    }
+
+    /**
+     * @notes 备婚就绪度摘要：缺失地址 / 未绑定贵重道具 / 未备好物资 / 待提报致辞 / 基础信息完整
+     */
+    public static function buildReadinessSummary(int $workspaceId, array $workspace): array
+    {
+        $missingAddressCount = 0;
+        foreach (OrderDayTimeline::where('workspace_id', $workspaceId)->select()->toArray() as $row) {
+            if (trim((string)($row['location_name'] ?? '')) === '' && trim((string)($row['address'] ?? '')) === '') {
+                $missingAddressCount++;
+            }
+        }
+
+        $unboundCriticalCount = 0;
+        $pendingMaterialCount = 0;
+        foreach (OrderMaterialProp::where('workspace_id', $workspaceId)->select()->toArray() as $row) {
+            if (
+                (int)($row['is_critical_prop'] ?? 0) === 1
+                && (string)($row['handover_status'] ?? '') === OrderMaterialProp::HANDOVER_WITH_KEEPER
+                && trim((string)($row['keeper_name'] ?? '')) === ''
+            ) {
+                $unboundCriticalCount++;
+            }
+            if ((string)($row['prepare_status'] ?? '') !== OrderMaterialProp::PREPARE_READY) {
+                $pendingMaterialCount++;
+            }
+        }
+
+        $submittedSpeechCount = (int)self::buildSpeechProgress($workspaceId)['submitted'];
+        $pendingSpeechCount = max(0, count(OrderSpeechSubmission::ROLES) - $submittedSpeechCount);
+
+        $metaReady = trim((string)($workspace['groom_name'] ?? '')) !== ''
+            && trim((string)($workspace['bride_name'] ?? '')) !== ''
+            && (
+                trim((string)($workspace['groom_parents'] ?? '')) !== ''
+                || trim((string)($workspace['bride_parents'] ?? '')) !== ''
+                || !empty($workspace['taboo_alerts'] ?? [])
+            );
+
+        return [
+            'missing_address_count' => $missingAddressCount,
+            'unbound_critical_count' => $unboundCriticalCount,
+            'pending_material_count' => $pendingMaterialCount,
+            'pending_speech_count' => $pendingSpeechCount,
+            'meta_ready' => $metaReady,
         ];
     }
 
@@ -647,6 +748,8 @@ class WeddingWorkspaceService
             $teamCards[] = $member;
         }
 
+        $pcLinks = self::buildPcPrepLinks((string)$workspace['couple_share_token']);
+
         return [
             'workspace' => $workspace,
             'order' => $order,
@@ -665,8 +768,46 @@ class WeddingWorkspaceService
             'materials_summary' => self::buildMaterialsSummary((int)$workspace['id']),
             'speeches_summary' => self::buildSpeechesSummary((int)$workspace['id']),
             'timeline_summary' => self::buildTimelineSummary((int)$workspace['id']),
+            'readiness' => self::buildReadinessSummary((int)$workspace['id'], $workspace),
+            'memorial_summary' => [
+                'status' => (string)$workspace['memorial_status'],
+                'status_label' => self::MEMORIAL_STATUS_LABELS[(string)$workspace['memorial_status']] ?? '未创建',
+                'photo_count' => count((array)$workspace['memorial_photos']),
+                'published_at' => (int)$workspace['memorial_published_at'],
+                'share_path' => self::MEMORIAL_CARD_PAGE . '?token=' . (string)$workspace['couple_share_token'],
+            ],
             'share_paths' => self::buildKinSharePaths((string)$workspace['couple_share_token']),
+            'pc_prep_path' => $pcLinks['pc_prep_path'],
+            'pc_prep_url' => $pcLinks['pc_prep_url'],
             'team_cards' => $teamCards,
+        ];
+    }
+
+    /**
+     * @notes 新人 PC 端备婚工作台链接（分享令牌直连）
+     */
+    public static function buildPcPrepLinks(string $shareToken): array
+    {
+        $token = trim($shareToken);
+        if ($token === '') {
+            return ['pc_prep_path' => '', 'pc_prep_url' => ''];
+        }
+
+        $path = self::PC_PREP_WEB_PATH . '?token=' . rawurlencode($token);
+
+        $domain = '';
+        try {
+            $domain = rtrim((string)request()->domain(), '/');
+        } catch (\Throwable $error) {
+            $domain = '';
+        }
+        if ($domain !== '' && preg_match('#^https?://[^/]+#i', $domain) !== 1) {
+            $domain = '';
+        }
+
+        return [
+            'pc_prep_path' => $path,
+            'pc_prep_url' => $domain !== '' ? ($domain . $path) : $path,
         ];
     }
 
@@ -832,6 +973,59 @@ class WeddingWorkspaceService
     }
 
     /**
+     * @notes 新人一键将所有未批注场景标记为满意（保留已批注场景供团队处理）
+     */
+    public static function coupleBatchConfirmScenes(
+        ?string $shareToken,
+        int $userId,
+        int $orderId
+    ): array {
+        $workspaceModel = self::resolveCoupleWorkspace($shareToken, $userId, $orderId);
+        $program = self::latestProgramRow((int)$workspaceModel->id);
+        if (!$program) {
+            throw new \RuntimeException('仪式流程尚未编排');
+        }
+        if ((int)$program['is_locked_snapshot'] === 1) {
+            throw new \RuntimeException('仪式流程已锁定，无法修改');
+        }
+
+        $acts = OrderCeremonyProgram::decodeArray($program['acts_json']);
+        $updatedCount = 0;
+        foreach ($acts as $actIndex => $act) {
+            if (!is_array($act)) {
+                continue;
+            }
+            foreach ((array)($act['audio_blocks'] ?? []) as $blockIndex => $block) {
+                if (!is_array($block)) {
+                    continue;
+                }
+                foreach ((array)($block['scenes'] ?? []) as $sceneIndex => $scene) {
+                    if (!is_array($scene)) {
+                        continue;
+                    }
+                    $status = (string)($scene['confirm_status'] ?? OrderCeremonyProgram::SCENE_CONFIRM_PENDING);
+                    if ($status === OrderCeremonyProgram::SCENE_CONFIRM_COMMENT || $status === OrderCeremonyProgram::SCENE_CONFIRM_LOCKED) {
+                        continue;
+                    }
+                    $acts[$actIndex]['audio_blocks'][$blockIndex]['scenes'][$sceneIndex]['confirm_status'] = OrderCeremonyProgram::SCENE_CONFIRM_LOCKED;
+                    $updatedCount++;
+                }
+            }
+        }
+
+        if ($updatedCount > 0) {
+            self::updateProgramContent((int)$program['id'], $acts, null);
+        }
+        $fresh = OrderCeremonyProgram::where('id', (int)$program['id'])->find();
+
+        return [
+            'updated_count' => $updatedCount,
+            'workspace' => OrderWeddingWorkspace::formatRow($workspaceModel->toArray()),
+            'program' => OrderCeremonyProgram::formatRow($fresh ? $fresh->toArray() : $program),
+        ];
+    }
+
+    /**
      * @notes 新人签署锁定终版
      */
     public static function coupleConfirmFinal(
@@ -990,6 +1184,7 @@ class WeddingWorkspaceService
             'bride_name' => $signals['bride_name'],
             'groom_parents' => $signals['groom_parents'],
             'bride_parents' => $signals['bride_parents'],
+            'rehearsal_cover_url' => '',
             'taboo_alerts_json' => self::encodeJson($signals['taboo_alerts']),
             'couple_share_token' => self::generateUniqueShareToken(),
             'ceremony_status' => OrderWeddingWorkspace::CEREMONY_DRAFT,

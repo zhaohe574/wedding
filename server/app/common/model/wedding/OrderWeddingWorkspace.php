@@ -79,6 +79,8 @@ class OrderWeddingWorkspace extends BaseModel
      */
     public static function formatRow(array $row): array
     {
+        $coverUrl = trim((string)($row['rehearsal_cover_url'] ?? ''));
+
         return [
             'id' => (int)($row['id'] ?? 0),
             'order_id' => (int)($row['order_id'] ?? 0),
@@ -90,6 +92,7 @@ class OrderWeddingWorkspace extends BaseModel
             'bride_pinyin' => (string)($row['bride_pinyin'] ?? ''),
             'groom_parents' => (string)($row['groom_parents'] ?? ''),
             'bride_parents' => (string)($row['bride_parents'] ?? ''),
+            'rehearsal_cover_url' => $coverUrl !== '' ? FileService::getFileUrl($coverUrl) : '',
             'vip_titles' => self::formatVipTitles($row['vip_titles_json'] ?? ($row['vip_titles'] ?? [])),
             'taboo_alerts' => self::formatTabooAlerts($row['taboo_alerts_json'] ?? ($row['taboo_alerts'] ?? [])),
             'couple_share_token' => (string)($row['couple_share_token'] ?? ''),

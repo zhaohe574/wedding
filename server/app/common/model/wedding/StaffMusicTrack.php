@@ -9,6 +9,7 @@ namespace app\common\model\wedding;
 
 use app\common\model\BaseModel;
 use app\common\service\FileService;
+use app\common\service\UploadService;
 use think\model\concern\SoftDelete;
 
 /**
@@ -57,6 +58,7 @@ class StaffMusicTrack extends BaseModel
 
         $audioUrl = trim((string)($row['audio_url'] ?? ''));
         $moodImageUrl = trim((string)($row['mood_image_url'] ?? ''));
+        $peaks = UploadService::normalizeWaveformPeaks($row['waveform_peaks_json'] ?? ($row['waveform_peaks'] ?? []));
 
         return [
             'id' => (int)($row['id'] ?? 0),
@@ -65,7 +67,10 @@ class StaffMusicTrack extends BaseModel
             'title' => (string)($row['title'] ?? ''),
             'subtitle' => (string)($row['subtitle'] ?? ''),
             'audio_url' => $audioUrl !== '' ? FileService::getFileUrl($audioUrl) : '',
+            'audio_file_id' => (int)($row['audio_file_id'] ?? 0),
             'duration_sec' => (int)($row['duration_sec'] ?? 0),
+            'waveform_peaks' => $peaks,
+            'waveform_status' => UploadService::normalizeWaveformStatus($row['waveform_status'] ?? '', $peaks),
             'mood_image_url' => $moodImageUrl !== '' ? FileService::getFileUrl($moodImageUrl) : '',
             'default_cues' => $normalizedCues,
             'scene_tags' => self::decodeTags($row['scene_tags'] ?? ($row['scene_tags_json'] ?? '')),

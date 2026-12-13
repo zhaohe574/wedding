@@ -21,6 +21,7 @@ use app\common\lists\ListsSearchInterface;
 use app\common\model\file\File;
 use app\common\model\file\FileCate;
 use app\common\service\FileService;
+use app\common\service\UploadService;
 
 /**
  * 文件列表
@@ -112,7 +113,7 @@ class FileLists extends BaseAdminDataLists implements ListsSearchInterface, List
     {
         [$scope, $ownerAdminId] = $this->scopeParams();
 
-        $query = (new File())->field(['id,cid,type,name,uri,create_time,source,source_id'])
+        $query = (new File())->field(['id,cid,type,name,uri,create_time,source,source_id,duration_sec,waveform_peaks_json,waveform_status'])
             ->order('id', 'desc')
             ->where($this->searchWhere)
             ->where($this->queryWhere());
@@ -133,6 +134,12 @@ class FileLists extends BaseAdminDataLists implements ListsSearchInterface, List
             $item['is_public'] = $meta['is_public'];
             $item['owner_name'] = $meta['owner_name'];
             $item['can_manage'] = $isManager || $meta['is_public'] === false;
+
+            $peaks = UploadService::normalizeWaveformPeaks($item['waveform_peaks_json'] ?? null);
+            $item['duration_sec'] = (int)($item['duration_sec'] ?? 0);
+            $item['waveform_peaks'] = $peaks;
+            $item['waveform_status'] = UploadService::normalizeWaveformStatus($item['waveform_status'] ?? '', $peaks);
+            unset($item['waveform_peaks_json']);
         }
 
         return $lists;

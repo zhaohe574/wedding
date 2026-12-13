@@ -10,6 +10,7 @@ namespace app\common\service;
 use app\common\model\auth\Admin;
 use app\common\model\order\Order;
 use app\common\model\wedding\OrderCeremonyProgram;
+use app\common\model\wedding\OrderDayTimeline;
 use app\common\model\wedding\OrderMaterialProp;
 use app\common\model\wedding\OrderWeddingWorkspace;
 use app\common\model\wedding\StaffCeremonyFlowTpl;
@@ -88,6 +89,36 @@ class WeddingLiveExecutionService
             ],
             $programRow ? OrderCeremonyProgram::formatRow($programRow) : null
         );
+    }
+
+    /**
+     * @notes 铁三角现场轻量同步心跳（服务人员鉴权）
+     */
+    public static function getLiveStateByStaff(
+        int $orderId,
+        int $staffId,
+        bool $isPlatformAdmin = false,
+        int $sinceTimelineAt = 0,
+        int $sincePropsAt = 0
+    ): array {
+        WeddingWorkspaceAccessService::assertStaffCanAccessOrder($staffId, $orderId, $isPlatformAdmin);
+        $context = WeddingWorkspaceService::getOrInitWorkspace($orderId, $staffId, $isPlatformAdmin);
+
+        return self::assembleLiveState($context['workspace'], $sinceTimelineAt, $sincePropsAt);
+    }
+
+    /**
+     * @notes 铁三角现场轻量同步心跳（8 位场控口令免登录）
+     */
+    public static function getLiveStateByPadCode(
+        string $padCode,
+        int $sinceTimelineAt = 0,
+        int $sincePropsAt = 0
+    ): array {
+        $workspaceModel = WeddingWorkspaceAccessService::resolveWorkspaceByPadCode($padCode);
+        $workspace = OrderWeddingWorkspace::formatRow($workspaceModel->toArray());
+
+        return self::assembleLiveState($workspace, $sinceTimelineAt, $sincePropsAt);
     }
 
     // ------------------------------------------------------------------
@@ -471,6 +502,7 @@ class WeddingLiveExecutionService
             'photos' => array_values($photos),
             'chapters' => $chapters,
             'crew_cards' => $crewCards,
+            'couple_share_token' => (string)$workspace['couple_share_token'],
         ];
     }
 
@@ -632,6 +664,8 @@ class WeddingLiveExecutionService
         usort($scenesFlat, static fn (array $a, array $b): int => $a['scene_no'] <=> $b['scene_no']);
 
         $expireAt = (int)$workspace['pad_console_expire_at'];
+        $workspaceId = (int)$workspace['id'];
+        $versions = self::computeLiveVersions($workspaceId, $programDto);
 
         return [
             'workspace' => $workspace,
@@ -652,15 +686,98 @@ class WeddingLiveExecutionService
             'program' => $programDto,
             'scenes_flat' => $scenesFlat,
             'offline_audio_manifest' => array_values($audioManifest),
-            'timeline' => WeddingTimelineService::listTimeline((int)$workspace['id']),
-            'materials' => WeddingTimelineService::listMaterials((int)$workspace['id']),
-            'speeches' => self::buildSpeechesWithFallback((int)$workspace['id'], $workspace, $order),
+            'timeline' => WeddingTimelineService::listTimeline($workspaceId),
+            'materials' => WeddingTimelineService::listMaterials($workspaceId),
+            'speeches' => self::buildSpeechesWithFallback($workspaceId, $workspace, $order),
             'pad_console' => [
                 'code' => (string)$workspace['pad_console_code'],
                 'expire_at' => $expireAt,
                 'is_active' => (string)$workspace['pad_console_code'] !== '' && $expireAt > time(),
             ],
+            'live_versions' => $versions,
+            'stage_brief' => [
+                'groom_name' => (string)($workspace['groom_name'] ?? ''),
+                'groom_pinyin' => (string)($workspace['groom_pinyin'] ?? ''),
+                'bride_name' => (string)($workspace['bride_name'] ?? ''),
+                'bride_pinyin' => (string)($workspace['bride_pinyin'] ?? ''),
+                'taboo_alerts' => (array)($workspace['taboo_alerts'] ?? []),
+                'vip_titles' => (array)($workspace['vip_titles'] ?? []),
+            ],
         ];
+    }
+
+    /**
+     * @notes 计算现场同源三区块版本时间戳
+     */
+    private static function computeLiveVersions(int $workspaceId, ?array $programDto = null): array
+    {
+        $programUpdatedAt = $programDto !== null
+            ? (int)($programDto['update_time'] ?? 0)
+            : (int)(OrderCeremonyProgram::where('workspace_id', $workspaceId)
+                ->order('version_no', 'desc')
+                ->value('update_time') ?: 0);
+
+        $timelineUpdatedAt = (int)(OrderDayTimeline::where('workspace_id', $workspaceId)->max('update_time') ?: 0);
+        $propsUpdatedAt = (int)(OrderMaterialProp::where('workspace_id', $workspaceId)->max('update_time') ?: 0);
+
+        return [
+            'program_updated_at' => $programUpdatedAt,
+            'timeline_updated_at' => $timelineUpdatedAt,
+            'props_updated_at' => $propsUpdatedAt,
+            'server_time' => time(),
+        ];
+    }
+
+    /**
+     * @notes 组装现场轻量同步心跳载荷（按需携带增量区块）
+     */
+    private static function assembleLiveState(array $workspace, int $sinceTimelineAt, int $sincePropsAt): array
+    {
+        $workspaceId = (int)$workspace['id'];
+        $programRow = self::latestProgramRow($workspaceId);
+        $programDto = $programRow ? OrderCeremonyProgram::formatRow($programRow) : null;
+        $versions = self::computeLiveVersions($workspaceId, $programDto);
+
+        $undoneDelay = (int)(OrderDayTimeline::where('workspace_id', $workspaceId)
+            ->where('is_done', 0)
+            ->order('sort', 'asc')
+            ->order('id', 'asc')
+            ->value('delay_offset_min') ?: 0);
+
+        $criticalTotal = (int)OrderMaterialProp::where('workspace_id', $workspaceId)
+            ->where('is_critical_prop', 1)
+            ->count();
+        $receivedCount = (int)OrderMaterialProp::where('workspace_id', $workspaceId)
+            ->where('is_critical_prop', 1)
+            ->where('handover_status', OrderMaterialProp::HANDOVER_DIRECTOR_RECEIVED)
+            ->count();
+        $returnedCount = (int)OrderMaterialProp::where('workspace_id', $workspaceId)
+            ->where('is_critical_prop', 1)
+            ->where('handover_status', OrderMaterialProp::HANDOVER_RETURNED)
+            ->count();
+
+        $payload = [
+            'current_live_scene_no' => $programDto ? (int)$programDto['current_live_scene_no'] : 0,
+            'program_updated_at' => $versions['program_updated_at'],
+            'timeline_updated_at' => $versions['timeline_updated_at'],
+            'props_updated_at' => $versions['props_updated_at'],
+            'timeline_delay_min' => $undoneDelay,
+            'props_summary' => [
+                'critical_count' => $criticalTotal,
+                'received_count' => $receivedCount,
+                'returned_count' => $returnedCount,
+            ],
+            'server_time' => $versions['server_time'],
+        ];
+
+        if ($sinceTimelineAt > 0 && $versions['timeline_updated_at'] > $sinceTimelineAt) {
+            $payload['timeline'] = WeddingTimelineService::listTimeline($workspaceId);
+        }
+        if ($sincePropsAt > 0 && $versions['props_updated_at'] > $sincePropsAt) {
+            $payload['materials'] = WeddingTimelineService::listMaterials($workspaceId);
+        }
+
+        return $payload;
     }
 
     /**

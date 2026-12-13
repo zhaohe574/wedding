@@ -165,6 +165,8 @@ class WeddingTimelineService
                     OrderDayTimeline::create([
                         'workspace_id' => $workspaceId,
                         'module_key' => $nodeModuleKey !== '' ? $nodeModuleKey : $moduleKey,
+                        'day_offset' => self::normalizeDayOffset($node['day_offset'] ?? 0),
+                        'party_side' => self::normalizePartySide($node['party_side'] ?? 'both'),
                         'base_time' => $baseTime,
                         'delay_offset_min' => 0,
                         'effective_time' => self::shiftTimeText($baseTime, 0),
@@ -275,6 +277,8 @@ class WeddingTimelineService
 
             $data = [
                 'module_key' => trim((string)($node['module_key'] ?? '')) ?: (string)($current['module_key'] ?? 'custom'),
+                'day_offset' => self::normalizeDayOffset($node['day_offset'] ?? ($current['day_offset'] ?? 0)),
+                'party_side' => self::normalizePartySide($node['party_side'] ?? ($current['party_side'] ?? 'both')),
                 'base_time' => $baseTime,
                 'delay_offset_min' => $offset,
                 'effective_time' => self::shiftTimeText($baseTime, $offset),
@@ -303,10 +307,17 @@ class WeddingTimelineService
             $keptIds[] = (int)OrderDayTimeline::create($data)->getKey();
         }
 
+        $deletedIds = [];
         foreach ($existing as $id => $row) {
             if (!in_array($id, $keptIds, true)) {
                 OrderDayTimeline::where('id', $id)->find()->delete();
+                $deletedIds[] = (int)$id;
             }
+        }
+        if (!empty($deletedIds)) {
+            OrderMaterialProp::where('workspace_id', $workspaceId)
+                ->whereIn('timeline_node_id', $deletedIds)
+                ->update(['timeline_node_id' => 0]);
         }
 
         return ['timeline' => self::listTimeline($workspaceId)];
@@ -330,13 +341,11 @@ class WeddingTimelineService
         $context = WeddingWorkspaceService::getOrInitWorkspace($orderId, $operatorStaffId, $isPlatformAdmin);
         $workspaceId = (int)$context['workspace']['id'];
 
-        $rows = OrderDayTimeline::where('workspace_id', $workspaceId)
-            ->order('sort', 'asc')
-            ->order('id', 'asc')
-            ->select()
-            ->toArray();
+        $rows = self::timelineRows($workspaceId);
 
         $startIndex = 0;
+        $targetDayOffset = 0;
+        $startSide = 'both';
         if ($fromNodeId > 0) {
             $startIndex = -1;
             foreach ($rows as $index => $row) {
@@ -348,6 +357,8 @@ class WeddingTimelineService
             if ($startIndex < 0) {
                 throw new \RuntimeException('时间轴节点不存在');
             }
+            $targetDayOffset = (int)($rows[$startIndex]['day_offset'] ?? 0);
+            $startSide = self::normalizePartySide($rows[$startIndex]['party_side'] ?? 'both');
         }
 
         $affected = 0;
@@ -357,6 +368,19 @@ class WeddingTimelineService
                 continue;
             }
             if ((int)($row['is_done'] ?? 0) === 1) {
+                continue;
+            }
+
+            if ($fromNodeId > 0) {
+                if ((int)($row['day_offset'] ?? 0) !== $targetDayOffset) {
+                    continue;
+                }
+                if ($startSide !== 'both'
+                    && !self::matchesPartySide(self::normalizePartySide($row['party_side'] ?? 'both'), $startSide)
+                ) {
+                    continue;
+                }
+            } elseif ((int)($row['day_offset'] ?? 0) !== 0) {
                 continue;
             }
 
@@ -372,6 +396,75 @@ class WeddingTimelineService
         return [
             'affected_count' => $affected,
             'delta_minutes' => $deltaMinutes,
+            'timeline' => self::listTimeline($workspaceId),
+        ];
+    }
+
+    /**
+     * @notes 一键归零顺延偏移：目标节点及其后未打卡节点恢复基准时刻，已打卡节点绝不改动
+     */
+    public static function resetTimelineDelay(
+        int $orderId,
+        int $fromNodeId,
+        int $operatorStaffId,
+        bool $isPlatformAdmin = false
+    ): array {
+        $context = WeddingWorkspaceService::getOrInitWorkspace($orderId, $operatorStaffId, $isPlatformAdmin);
+        $workspaceId = (int)$context['workspace']['id'];
+
+        $rows = self::timelineRows($workspaceId);
+
+        $startIndex = 0;
+        $targetDayOffset = 0;
+        $startSide = 'both';
+        if ($fromNodeId > 0) {
+            $startIndex = -1;
+            foreach ($rows as $index => $row) {
+                if ((int)$row['id'] === $fromNodeId) {
+                    $startIndex = $index;
+                    break;
+                }
+            }
+            if ($startIndex < 0) {
+                throw new \RuntimeException('时间轴节点不存在');
+            }
+            $targetDayOffset = (int)($rows[$startIndex]['day_offset'] ?? 0);
+            $startSide = self::normalizePartySide($rows[$startIndex]['party_side'] ?? 'both');
+        }
+
+        $affected = 0;
+        $now = time();
+        foreach ($rows as $index => $row) {
+            if ($index < $startIndex || (int)($row['is_done'] ?? 0) === 1) {
+                continue;
+            }
+
+            if ($fromNodeId > 0) {
+                if ((int)($row['day_offset'] ?? 0) !== $targetDayOffset) {
+                    continue;
+                }
+                if ($startSide !== 'both'
+                    && !self::matchesPartySide(self::normalizePartySide($row['party_side'] ?? 'both'), $startSide)
+                ) {
+                    continue;
+                }
+            } elseif ((int)($row['day_offset'] ?? 0) !== 0) {
+                continue;
+            }
+
+            if ((int)($row['delay_offset_min'] ?? 0) === 0) {
+                continue;
+            }
+            OrderDayTimeline::where('id', (int)$row['id'])->update([
+                'delay_offset_min' => 0,
+                'effective_time' => self::shiftTimeText((string)($row['base_time'] ?? ''), 0),
+                'update_time' => $now,
+            ]);
+            $affected++;
+        }
+
+        return [
+            'affected_count' => $affected,
             'timeline' => self::listTimeline($workspaceId),
         ];
     }
@@ -407,6 +500,155 @@ class WeddingTimelineService
             'node' => OrderDayTimeline::formatRow($fresh ? $fresh->toArray() : []),
             'timeline' => self::listTimeline($workspaceId),
         ];
+    }
+
+    /**
+     * @notes 新人新增 / 编辑全天时间轴节点（保留后台顺延偏移、角色可见性与提示）
+     */
+    public static function coupleSaveTimelineNode(
+        ?string $shareToken,
+        int $userId,
+        int $orderId,
+        array $params
+    ): array {
+        $workspace = WeddingWorkspaceService::resolveCoupleWorkspace($shareToken, $userId, $orderId);
+        $workspaceId = (int)$workspace->id;
+
+        $title = trim((string)($params['title'] ?? ''));
+        if ($title === '') {
+            throw new \RuntimeException('请填写时间轴节点标题');
+        }
+
+        $baseTimeRaw = trim((string)($params['base_time'] ?? ''));
+        if ($baseTimeRaw !== '' && self::parseTimeToMinutes($baseTimeRaw) === null) {
+            throw new \RuntimeException('基准时间格式应为 HH:mm');
+        }
+        $baseTime = self::normalizeBaseTime($baseTimeRaw);
+
+        $moduleKey = trim((string)($params['module_key'] ?? 'custom')) ?: 'custom';
+        if (!isset(StaffDayPlanTpl::MODULE_KEYS[$moduleKey])) {
+            $moduleKey = 'custom';
+        }
+
+        $locationName = trim((string)($params['location_name'] ?? ''));
+        $address = trim((string)($params['address'] ?? ''));
+        $contactsJson = self::encodeJson(self::normalizeContacts($params['contacts'] ?? []));
+        $dayOffset = self::normalizeDayOffset($params['day_offset'] ?? 0);
+        $partySide = self::normalizePartySide($params['party_side'] ?? 'both');
+
+        $coordUpdates = [];
+        if (array_key_exists('latitude', $params)) {
+            $coordUpdates['latitude'] = self::normalizeCoordinate($params['latitude']);
+        }
+        if (array_key_exists('longitude', $params)) {
+            $coordUpdates['longitude'] = self::normalizeCoordinate($params['longitude']);
+        }
+
+        $nodeId = (int)($params['node_id'] ?? ($params['id'] ?? 0));
+        $now = time();
+
+        if ($nodeId > 0) {
+            $existing = OrderDayTimeline::where('workspace_id', $workspaceId)->where('id', $nodeId)->find();
+            if (!$existing) {
+                throw new \RuntimeException('时间轴节点不存在或已删除');
+            }
+            if ((int)$existing->is_done === 1) {
+                throw new \RuntimeException('已完成打卡的节点不可修改');
+            }
+
+            $delayOffset = (int)$existing->delay_offset_min;
+            OrderDayTimeline::where('id', $nodeId)->update(array_merge([
+                'module_key' => $moduleKey,
+                'day_offset' => $dayOffset,
+                'party_side' => $partySide,
+                'base_time' => $baseTime,
+                'effective_time' => self::shiftTimeText($baseTime, $delayOffset),
+                'title' => $title,
+                'location_name' => $locationName,
+                'address' => $address,
+                'contacts_json' => $contactsJson,
+                'update_time' => $now,
+            ], $coordUpdates));
+            $savedId = $nodeId;
+        } else {
+            $maxSort = (int)OrderDayTimeline::where('workspace_id', $workspaceId)->max('sort');
+            $created = OrderDayTimeline::create(array_merge([
+                'workspace_id' => $workspaceId,
+                'module_key' => $moduleKey,
+                'day_offset' => $dayOffset,
+                'party_side' => $partySide,
+                'base_time' => $baseTime,
+                'delay_offset_min' => 0,
+                'effective_time' => $baseTime,
+                'title' => $title,
+                'location_name' => $locationName,
+                'address' => $address,
+                'visible_roles_json' => self::encodeJson(OrderDayTimeline::ROLES),
+                'role_tips_json' => '',
+                'contacts_json' => $contactsJson,
+                'is_done' => 0,
+                'done_time' => 0,
+                'sort' => $maxSort + 10,
+                'create_time' => $now,
+                'update_time' => $now,
+            ], [
+                'latitude' => $coordUpdates['latitude'] ?? null,
+                'longitude' => $coordUpdates['longitude'] ?? null,
+            ]));
+            $savedId = (int)$created->getKey();
+        }
+
+        $savedRow = OrderDayTimeline::where('id', $savedId)->find();
+        $saved = OrderDayTimeline::formatRow($savedRow ? $savedRow->toArray() : []);
+
+        return [
+            'node' => [
+                'id' => $saved['id'],
+                'module_key' => $saved['module_key'],
+                'day_offset' => $saved['day_offset'],
+                'party_side' => $saved['party_side'],
+                'base_time' => $saved['base_time'],
+                'delay_offset_min' => $saved['delay_offset_min'],
+                'effective_time' => $saved['effective_time'],
+                'title' => $saved['title'],
+                'location_name' => $saved['location_name'],
+                'address' => $saved['address'],
+                'latitude' => $saved['latitude'],
+                'longitude' => $saved['longitude'],
+                'contacts' => $saved['contacts'],
+                'is_done' => $saved['is_done'],
+                'done_time' => $saved['done_time'],
+            ],
+            'timeline' => self::getCoupleTimeline($shareToken, $userId, $orderId),
+        ];
+    }
+
+    /**
+     * @notes 新人删除未打卡的全天时间轴节点
+     */
+    public static function coupleDeleteTimelineNode(
+        ?string $shareToken,
+        int $userId,
+        int $orderId,
+        int $nodeId
+    ): array {
+        $workspace = WeddingWorkspaceService::resolveCoupleWorkspace($shareToken, $userId, $orderId);
+        $workspaceId = (int)$workspace->id;
+
+        $node = OrderDayTimeline::where('workspace_id', $workspaceId)->where('id', $nodeId)->find();
+        if (!$node) {
+            throw new \RuntimeException('时间轴节点不存在或已删除');
+        }
+        if ((int)$node->is_done === 1) {
+            throw new \RuntimeException('已完成打卡的节点不可删除');
+        }
+
+        $node->delete();
+        OrderMaterialProp::where('workspace_id', $workspaceId)
+            ->where('timeline_node_id', $nodeId)
+            ->update(['timeline_node_id' => 0]);
+
+        return ['timeline' => self::getCoupleTimeline($shareToken, $userId, $orderId)];
     }
 
     // ------------------------------------------------------------------
@@ -516,6 +758,11 @@ class WeddingTimelineService
                 'item_name' => $itemName,
                 'quantity_text' => trim((string)($item['quantity_text'] ?? '')) ?: '1份',
                 'source_party' => $sourceParty,
+                'owner_side' => self::normalizeOwnerSide($item['owner_side'] ?? ($current['owner_side'] ?? 'both')),
+                'bring_stage' => self::normalizeBringStage($item['bring_stage'] ?? ($current['bring_stage'] ?? 'wedding_day')),
+                'timeline_node_id' => array_key_exists('timeline_node_id', $item)
+                    ? self::normalizeTimelineNodeId($workspaceId, $item['timeline_node_id'])
+                    : (int)($current['timeline_node_id'] ?? 0),
                 'is_critical_prop' => (int)($item['is_critical_prop'] ?? 0) === 1 ? 1 : 0,
                 'prepare_status' => $prepareStatus,
                 'keeper_name' => trim((string)($item['keeper_name'] ?? '')),
@@ -593,6 +840,151 @@ class WeddingTimelineService
             'item' => OrderMaterialProp::formatRow($fresh ? $fresh->toArray() : $item->toArray()),
             'materials' => self::listMaterials($workspaceId),
         ];
+    }
+
+    /**
+     * @notes 新人新增 / 编辑自备物资（现场交接字段一律由服务端强制约束）
+     */
+    public static function coupleSaveMaterial(
+        ?string $shareToken,
+        int $userId,
+        int $orderId,
+        array $params
+    ): array {
+        $workspace = WeddingWorkspaceService::resolveCoupleWorkspace($shareToken, $userId, $orderId);
+        $workspaceId = (int)$workspace->id;
+
+        $itemId = (int)($params['item_id'] ?? ($params['id'] ?? 0));
+
+        $prepareStatusParam = null;
+        if (array_key_exists('prepare_status', $params)) {
+            $prepareStatus = trim((string)$params['prepare_status']);
+            if (!in_array($prepareStatus, [OrderMaterialProp::PREPARE_TODO, OrderMaterialProp::PREPARE_READY], true)) {
+                throw new \RuntimeException('准备状态参数错误');
+            }
+            $prepareStatusParam = $prepareStatus;
+        }
+
+        $now = time();
+
+        if ($itemId <= 0) {
+            $itemName = trim((string)($params['item_name'] ?? ''));
+            if ($itemName === '') {
+                throw new \RuntimeException('请填写物资名称');
+            }
+
+            $maxSort = (int)OrderMaterialProp::where('workspace_id', $workspaceId)->max('sort');
+            $created = OrderMaterialProp::create([
+                'workspace_id' => $workspaceId,
+                'category' => trim((string)($params['category'] ?? '')) ?: '新人自备',
+                'item_name' => $itemName,
+                'quantity_text' => trim((string)($params['quantity_text'] ?? '')) ?: '1份',
+                'source_party' => 'couple',
+                'owner_side' => self::normalizeOwnerSide($params['owner_side'] ?? 'both'),
+                'bring_stage' => self::normalizeBringStage($params['bring_stage'] ?? 'wedding_day'),
+                'timeline_node_id' => self::normalizeTimelineNodeId($workspaceId, $params['timeline_node_id'] ?? 0),
+                'is_critical_prop' => (int)($params['is_critical_prop'] ?? 0) === 1 ? 1 : 0,
+                'prepare_status' => $prepareStatusParam ?? OrderMaterialProp::PREPARE_TODO,
+                'keeper_name' => trim((string)($params['keeper_name'] ?? '')),
+                'keeper_mobile' => trim((string)($params['keeper_mobile'] ?? '')),
+                'handover_status' => OrderMaterialProp::HANDOVER_WITH_KEEPER,
+                'received_by_staff_id' => 0,
+                'received_at' => 0,
+                'returned_to_name' => '',
+                'returned_at' => 0,
+                'remark' => trim((string)($params['remark'] ?? '')),
+                'sort' => $maxSort + 10,
+                'create_time' => $now,
+                'update_time' => $now,
+            ]);
+            $savedId = (int)$created->getKey();
+        } else {
+            $item = OrderMaterialProp::where('workspace_id', $workspaceId)->where('id', $itemId)->find();
+            if (!$item) {
+                throw new \RuntimeException('物资不存在或已删除');
+            }
+
+            $updates = [];
+            if ($prepareStatusParam !== null) {
+                $updates['prepare_status'] = $prepareStatusParam;
+            }
+            foreach (['keeper_name', 'keeper_mobile', 'remark'] as $field) {
+                if (array_key_exists($field, $params)) {
+                    $updates[$field] = trim((string)$params[$field]);
+                }
+            }
+
+            $canEditMeta = ((string)$item->source_party === 'couple')
+                && ((string)$item->handover_status === OrderMaterialProp::HANDOVER_WITH_KEEPER);
+            if ($canEditMeta) {
+                if (array_key_exists('item_name', $params)) {
+                    $itemName = trim((string)$params['item_name']);
+                    if ($itemName === '') {
+                        throw new \RuntimeException('请填写物资名称');
+                    }
+                    $updates['item_name'] = $itemName;
+                }
+                if (array_key_exists('category', $params)) {
+                    $updates['category'] = trim((string)$params['category']) ?: '新人自备';
+                }
+                if (array_key_exists('quantity_text', $params)) {
+                    $updates['quantity_text'] = trim((string)$params['quantity_text']) ?: '1份';
+                }
+                if (array_key_exists('is_critical_prop', $params)) {
+                    $updates['is_critical_prop'] = (int)$params['is_critical_prop'] === 1 ? 1 : 0;
+                }
+                if (array_key_exists('owner_side', $params)) {
+                    $updates['owner_side'] = self::normalizeOwnerSide($params['owner_side']);
+                }
+                if (array_key_exists('bring_stage', $params)) {
+                    $updates['bring_stage'] = self::normalizeBringStage($params['bring_stage']);
+                }
+                if (array_key_exists('timeline_node_id', $params)) {
+                    $updates['timeline_node_id'] = self::normalizeTimelineNodeId($workspaceId, $params['timeline_node_id']);
+                }
+            }
+
+            if (!empty($updates)) {
+                $updates['update_time'] = $now;
+                OrderMaterialProp::where('id', $itemId)->update($updates);
+            }
+            $savedId = $itemId;
+        }
+
+        $fresh = OrderMaterialProp::where('id', $savedId)->find();
+
+        return [
+            'item' => OrderMaterialProp::formatRow($fresh ? $fresh->toArray() : []),
+            'materials' => self::listMaterials($workspaceId),
+        ];
+    }
+
+    /**
+     * @notes 新人删除未交接的自备物资
+     */
+    public static function coupleDeleteMaterial(
+        ?string $shareToken,
+        int $userId,
+        int $orderId,
+        int $itemId
+    ): array {
+        $workspace = WeddingWorkspaceService::resolveCoupleWorkspace($shareToken, $userId, $orderId);
+        $workspaceId = (int)$workspace->id;
+
+        $item = OrderMaterialProp::where('workspace_id', $workspaceId)->where('id', $itemId)->find();
+        if (!$item) {
+            throw new \RuntimeException('物资不存在或已删除');
+        }
+        if ((string)$item->source_party !== 'couple') {
+            throw new \RuntimeException('仅支持删除新人自备物资');
+        }
+        if ((string)$item->handover_status !== OrderMaterialProp::HANDOVER_WITH_KEEPER) {
+            throw new \RuntimeException('现场已点收或已归还的道具不可删除');
+        }
+
+        $item->delete();
+
+        return ['materials' => self::listMaterials($workspaceId)];
     }
 
     // ------------------------------------------------------------------
@@ -726,12 +1118,14 @@ class WeddingTimelineService
     /**
      * @notes 亲友切片卡：仅输出当前角色可见的脱敏字段
      */
-    public static function getKinRoleCard(string $shareToken, string $kinRole): array
+    public static function getKinRoleCard(string $shareToken, string $kinRole, string $partySide = 'all'): array
     {
         $kinRole = trim($kinRole);
         if (!isset(self::KIN_ROLE_LABELS[$kinRole])) {
             throw new \RuntimeException('亲友卡片角色参数错误');
         }
+
+        $side = in_array(trim($partySide), ['all', 'groom', 'bride'], true) ? trim($partySide) : 'all';
 
         $workspaceModel = WeddingWorkspaceAccessService::resolveWorkspaceByShareToken($shareToken);
         $workspaceId = (int)$workspaceModel->id;
@@ -760,14 +1154,21 @@ class WeddingTimelineService
 
         $nodes = [];
         $navigationStops = [];
+        $linkedMap = self::buildLinkedMaterialsMap($workspaceId);
         foreach (self::timelineRows($workspaceId) as $row) {
             $node = OrderDayTimeline::formatRow($row);
+
+            if (!self::matchesPartySide($node['party_side'], $side)) {
+                continue;
+            }
 
             if ($node['location_name'] !== '' || $node['address'] !== ''
                 || $node['latitude'] !== null || $node['longitude'] !== null
             ) {
                 $navigationStops[] = [
                     'id' => $node['id'],
+                    'day_offset' => $node['day_offset'],
+                    'party_side' => $node['party_side'],
                     'effective_time' => $node['effective_time'],
                     'title' => $node['title'],
                     'location_name' => $node['location_name'],
@@ -793,12 +1194,16 @@ class WeddingTimelineService
                 'role_tip' => $node['role_tips'][$kinRole] ?? '',
                 'contacts' => $node['contacts'],
                 'is_done' => $node['is_done'],
+                'day_offset' => $node['day_offset'],
+                'party_side' => $node['party_side'],
+                'linked_materials' => $linkedMap[$node['id']] ?? [],
             ];
         }
 
         return [
             'role' => $kinRole,
             'role_label' => self::KIN_ROLE_LABELS[$kinRole],
+            'side' => $side,
             'large_font_mode' => $kinRole === 'parents',
             'wedding_header' => [
                 'groom_name' => (string)$workspaceModel->groom_name,
@@ -812,33 +1217,277 @@ class WeddingTimelineService
         ];
     }
 
+    /**
+     * @notes 新人只读全天时间轴视图（脱敏：隐藏内部督导备注与非公开提示）
+     */
+    public static function getCoupleTimeline(?string $shareToken, int $userId = 0, int $orderId = 0): array
+    {
+        $workspaceModel = WeddingWorkspaceService::resolveCoupleWorkspace($shareToken, $userId, $orderId);
+        $workspaceId = (int)$workspaceModel->id;
+        $resolvedOrderId = (int)$workspaceModel->order_id;
+
+        $order = Order::find($resolvedOrderId);
+        if (!$order) {
+            throw new \RuntimeException('订单不存在');
+        }
+
+        $crewContacts = [];
+        foreach (WeddingWorkspaceAccessService::resolveRole(0, $resolvedOrderId)['crew_members'] as $member) {
+            $name = trim((string)($member['name'] ?? ''));
+            $mobile = trim((string)($member['mobile'] ?? ''));
+            if ($name === '' && $mobile === '') {
+                continue;
+            }
+            $role = (string)($member['role'] ?? 'mc');
+            $crewContacts[] = [
+                'name' => $name,
+                'role' => $role,
+                'role_label' => self::CREW_ROLE_LABELS[$role] ?? '主持人',
+                'mobile' => $mobile,
+            ];
+        }
+
+        $nodes = [];
+        $activeDelay = 0;
+        $doneCount = 0;
+        $linkedMap = self::buildLinkedMaterialsMap($workspaceId);
+        foreach (self::timelineRows($workspaceId) as $row) {
+            $node = OrderDayTimeline::formatRow($row);
+            if ($node['is_done'] === 1) {
+                $doneCount++;
+            } elseif ($activeDelay === 0 && $node['delay_offset_min'] !== 0) {
+                $activeDelay = (int)$node['delay_offset_min'];
+            }
+            $nodes[] = [
+                'id' => $node['id'],
+                'module_key' => $node['module_key'],
+                'day_offset' => $node['day_offset'],
+                'party_side' => $node['party_side'],
+                'base_time' => $node['base_time'],
+                'delay_offset_min' => $node['delay_offset_min'],
+                'effective_time' => $node['effective_time'],
+                'title' => $node['title'],
+                'location_name' => $node['location_name'],
+                'address' => $node['address'],
+                'latitude' => $node['latitude'],
+                'longitude' => $node['longitude'],
+                'contacts' => $node['contacts'],
+                'is_done' => $node['is_done'],
+                'done_time' => $node['done_time'],
+                'linked_materials' => $linkedMap[$node['id']] ?? [],
+            ];
+        }
+
+        $pcLinks = WeddingWorkspaceService::buildPcPrepLinks((string)$workspaceModel->couple_share_token);
+
+        return [
+            'wedding_header' => [
+                'groom_name' => (string)$workspaceModel->groom_name,
+                'bride_name' => (string)$workspaceModel->bride_name,
+                'service_date' => (string)$order->service_date,
+                'venue_name' => (string)$order->service_address,
+            ],
+            'summary' => [
+                'total' => count($nodes),
+                'done_count' => $doneCount,
+                'active_delay_min' => $activeDelay,
+            ],
+            'nodes' => $nodes,
+            'crew_contacts' => $crewContacts,
+            'pc_prep_path' => $pcLinks['pc_prep_path'],
+            'pc_prep_url' => $pcLinks['pc_prep_url'],
+            'couple_share_token' => (string)$workspaceModel->couple_share_token,
+            'module_options' => StaffDayPlanTpl::getModuleKeyOptions(),
+        ];
+    }
+
+    /**
+     * @notes 致辞单人定向免登读取：仅返回婚期头部、目标槽位与该角色范本
+     */
+    public static function getSpeechSlotForInvite(string $shareToken, string $speechRole): array
+    {
+        $role = trim($speechRole);
+        if (!isset(OrderSpeechSubmission::ROLES[$role])) {
+            throw new \RuntimeException('致辞角色参数错误');
+        }
+
+        $workspace = WeddingWorkspaceAccessService::resolveWorkspaceByShareToken($shareToken);
+        $workspaceId = (int)$workspace->id;
+
+        $order = Order::find((int)$workspace->order_id);
+        if (!$order) {
+            throw new \RuntimeException('订单不存在');
+        }
+
+        $speeches = self::listSpeeches($workspaceId);
+
+        $targetSlot = null;
+        foreach ($speeches['submissions'] as $slot) {
+            if ((string)($slot['speech_role'] ?? '') === $role) {
+                $targetSlot = $slot;
+                break;
+            }
+        }
+
+        $matchedSamples = [];
+        $otherSamples = [];
+        foreach ($speeches['speech_samples'] as $sample) {
+            $content = is_array($sample['content'] ?? null) ? $sample['content'] : [];
+            if ((string)($content['speech_role'] ?? '') === $role) {
+                $matchedSamples[] = $sample;
+            } else {
+                $otherSamples[] = $sample;
+            }
+        }
+
+        return [
+            'wedding_header' => [
+                'groom_name' => (string)$workspace->groom_name,
+                'bride_name' => (string)$workspace->bride_name,
+                'service_date' => (string)$order->service_date,
+                'venue_name' => (string)$order->service_address,
+            ],
+            'slot' => $targetSlot,
+            'speech_samples' => array_merge($matchedSamples, $otherSamples),
+        ];
+    }
+
     // ------------------------------------------------------------------
     // 内部工具
     // ------------------------------------------------------------------
 
     /**
-     * @notes 主舱时间轴原始行（sort / effective_time / id 升序）
+     * @notes 相对婚期天数偏移归一化（裁剪至允许区间）
+     * @param mixed $raw
+     */
+    public static function normalizeDayOffset($raw): int
+    {
+        $value = (int)$raw;
+        if ($value < OrderDayTimeline::DAY_OFFSET_MIN) {
+            return OrderDayTimeline::DAY_OFFSET_MIN;
+        }
+        if ($value > OrderDayTimeline::DAY_OFFSET_MAX) {
+            return OrderDayTimeline::DAY_OFFSET_MAX;
+        }
+        return $value;
+    }
+
+    /**
+     * @notes 节点归属方归一化（非法兜底 both）
+     * @param mixed $raw
+     */
+    public static function normalizePartySide($raw): string
+    {
+        $value = trim((string)$raw);
+        return in_array($value, OrderDayTimeline::PARTY_SIDES, true) ? $value : 'both';
+    }
+
+    /**
+     * @notes 物资筹备归属方归一化（非法兜底 both）
+     * @param mixed $raw
+     */
+    public static function normalizeOwnerSide($raw): string
+    {
+        $value = trim((string)$raw);
+        return in_array($value, OrderMaterialProp::OWNER_SIDES, true) ? $value : 'both';
+    }
+
+    /**
+     * @notes 携带时机归一化（非法兜底 wedding_day）
+     * @param mixed $raw
+     */
+    public static function normalizeBringStage($raw): string
+    {
+        $value = trim((string)$raw);
+        return in_array($value, OrderMaterialProp::BRING_STAGES, true) ? $value : 'wedding_day';
+    }
+
+    /**
+     * @notes 关联时间轴节点归一化：非法 / 非本主舱节点归零
+     * @param mixed $raw
+     */
+    public static function normalizeTimelineNodeId(int $workspaceId, $raw): int
+    {
+        $id = (int)$raw;
+        if ($id <= 0) {
+            return 0;
+        }
+        $exists = OrderDayTimeline::where('workspace_id', $workspaceId)->where('id', $id)->count();
+        return (int)$exists > 0 ? $id : 0;
+    }
+
+    /**
+     * @notes 归属方匹配：all / 空表示全量；both 节点对任意侧可见
+     */
+    public static function matchesPartySide(string $itemSide, string $filterSide): bool
+    {
+        if ($filterSide === 'all' || $filterSide === '') {
+            return true;
+        }
+        return $itemSide === 'both' || $itemSide === $filterSide;
+    }
+
+    /**
+     * @notes 主舱时间轴原始行（按天数、生效时间、排序、ID 升序）
      */
     private static function timelineRows(int $workspaceId): array
     {
         return OrderDayTimeline::where('workspace_id', $workspaceId)
-            ->order('sort', 'asc')
+            ->order('day_offset', 'asc')
             ->order('effective_time', 'asc')
+            ->order('sort', 'asc')
             ->order('id', 'asc')
             ->select()
             ->toArray();
     }
 
     /**
-     * @notes 主舱时间轴 DTO 列表
+     * @notes 主舱时间轴 DTO 列表（附带关联物资）
      */
     private static function timelineNodes(int $workspaceId): array
     {
+        $linkedMap = self::buildLinkedMaterialsMap($workspaceId);
         $nodes = [];
         foreach (self::timelineRows($workspaceId) as $row) {
-            $nodes[] = OrderDayTimeline::formatRow($row);
+            $node = OrderDayTimeline::formatRow($row);
+            $node['linked_materials'] = $linkedMap[$node['id']] ?? [];
+            $nodes[] = $node;
         }
         return $nodes;
+    }
+
+    /**
+     * @notes 按时间轴节点聚合关联物资（脱敏简报）
+     */
+    private static function buildLinkedMaterialsMap(int $workspaceId): array
+    {
+        $map = [];
+        $rows = OrderMaterialProp::where('workspace_id', $workspaceId)
+            ->where('timeline_node_id', '>', 0)
+            ->order('sort', 'asc')
+            ->order('id', 'asc')
+            ->select()
+            ->toArray();
+
+        foreach ($rows as $row) {
+            $nodeId = (int)($row['timeline_node_id'] ?? 0);
+            if ($nodeId <= 0) {
+                continue;
+            }
+            $item = OrderMaterialProp::formatRow($row);
+            $map[$nodeId][] = [
+                'id' => $item['id'],
+                'item_name' => $item['item_name'],
+                'quantity_text' => $item['quantity_text'],
+                'prepare_status' => $item['prepare_status'],
+                'keeper_name' => $item['keeper_name'],
+                'keeper_mobile' => $item['keeper_mobile'],
+                'is_critical_prop' => $item['is_critical_prop'],
+                'owner_side' => $item['owner_side'],
+            ];
+        }
+
+        return $map;
     }
 
     /**

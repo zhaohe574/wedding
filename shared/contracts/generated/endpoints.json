@@ -1,9 +1,9 @@
 {
-  "generated_at": "2026-12-09T06:19:29.401Z",
+  "generated_at": "2026-12-10T06:57:41.746Z",
   "base": "/api",
   "controller_count": 30,
-  "endpoint_count": 301,
-  "client_endpoint_count": 200,
+  "endpoint_count": 313,
+  "client_endpoint_count": 212,
   "endpoints": [
     {
       "id": "after_sale.ticketLists",
@@ -2806,6 +2806,16 @@
       "source": "app/api/controller/WeddingLiveController.php"
     },
     {
+      "id": "wedding_live.liveState",
+      "method": "ANY",
+      "path": "/api/wedding_live/liveState",
+      "controller": "WeddingLive",
+      "action": "liveState",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingLiveController.php"
+    },
+    {
       "id": "wedding_live.advanceScene",
       "method": "ANY",
       "path": "/api/wedding_live/advanceScene",
@@ -2831,6 +2841,16 @@
       "path": "/api/wedding_live/shiftTimeline",
       "controller": "WeddingLive",
       "action": "shiftTimeline",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingLiveController.php"
+    },
+    {
+      "id": "wedding_live.resetTimelineDelay",
+      "method": "ANY",
+      "path": "/api/wedding_live/resetTimelineDelay",
+      "controller": "WeddingLive",
+      "action": "resetTimelineDelay",
       "auth": true,
       "client": true,
       "source": "app/api/controller/WeddingLiveController.php"
@@ -2896,6 +2916,16 @@
       "source": "app/api/controller/WeddingLiveController.php"
     },
     {
+      "id": "wedding_live.padLiveState",
+      "method": "ANY",
+      "path": "/api/wedding_live/padLiveState",
+      "controller": "WeddingLive",
+      "action": "padLiveState",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingLiveController.php"
+    },
+    {
       "id": "wedding_live.padAdvanceScene",
       "method": "ANY",
       "path": "/api/wedding_live/padAdvanceScene",
@@ -2936,6 +2966,26 @@
       "source": "app/api/controller/WeddingWorkspaceController.php"
     },
     {
+      "id": "wedding_workspace.coupleTimeline",
+      "method": "ANY",
+      "path": "/api/wedding_workspace/coupleTimeline",
+      "controller": "WeddingWorkspace",
+      "action": "coupleTimeline",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingWorkspaceController.php"
+    },
+    {
+      "id": "wedding_workspace.coupleSaveMeta",
+      "method": "ANY",
+      "path": "/api/wedding_workspace/coupleSaveMeta",
+      "controller": "WeddingWorkspace",
+      "action": "coupleSaveMeta",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingWorkspaceController.php"
+    },
+    {
       "id": "wedding_workspace.programDetail",
       "method": "ANY",
       "path": "/api/wedding_workspace/programDetail",
@@ -2961,6 +3011,16 @@
       "path": "/api/wedding_workspace/sceneFeedback",
       "controller": "WeddingWorkspace",
       "action": "sceneFeedback",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingWorkspaceController.php"
+    },
+    {
+      "id": "wedding_workspace.batchConfirmScenes",
+      "method": "ANY",
+      "path": "/api/wedding_workspace/batchConfirmScenes",
+      "controller": "WeddingWorkspace",
+      "action": "batchConfirmScenes",
       "auth": false,
       "client": true,
       "source": "app/api/controller/WeddingWorkspaceController.php"
@@ -3006,11 +3066,71 @@
       "source": "app/api/controller/WeddingWorkspaceController.php"
     },
     {
+      "id": "wedding_workspace.coupleSaveTimelineNode",
+      "method": "ANY",
+      "path": "/api/wedding_workspace/coupleSaveTimelineNode",
+      "controller": "WeddingWorkspace",
+      "action": "coupleSaveTimelineNode",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingWorkspaceController.php"
+    },
+    {
+      "id": "wedding_workspace.coupleDeleteTimelineNode",
+      "method": "ANY",
+      "path": "/api/wedding_workspace/coupleDeleteTimelineNode",
+      "controller": "WeddingWorkspace",
+      "action": "coupleDeleteTimelineNode",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingWorkspaceController.php"
+    },
+    {
+      "id": "wedding_workspace.coupleSaveMaterial",
+      "method": "ANY",
+      "path": "/api/wedding_workspace/coupleSaveMaterial",
+      "controller": "WeddingWorkspace",
+      "action": "coupleSaveMaterial",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingWorkspaceController.php"
+    },
+    {
+      "id": "wedding_workspace.coupleDeleteMaterial",
+      "method": "ANY",
+      "path": "/api/wedding_workspace/coupleDeleteMaterial",
+      "controller": "WeddingWorkspace",
+      "action": "coupleDeleteMaterial",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingWorkspaceController.php"
+    },
+    {
+      "id": "wedding_workspace.coupleUploadImage",
+      "method": "ANY",
+      "path": "/api/wedding_workspace/coupleUploadImage",
+      "controller": "WeddingWorkspace",
+      "action": "coupleUploadImage",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingWorkspaceController.php"
+    },
+    {
       "id": "wedding_workspace.saveSpeech",
       "method": "ANY",
       "path": "/api/wedding_workspace/saveSpeech",
       "controller": "WeddingWorkspace",
       "action": "saveSpeech",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingWorkspaceController.php"
+    },
+    {
+      "id": "wedding_workspace.speechSlot",
+      "method": "ANY",
+      "path": "/api/wedding_workspace/speechSlot",
+      "controller": "WeddingWorkspace",
+      "action": "speechSlot",
       "auth": false,
       "client": true,
       "source": "app/api/controller/WeddingWorkspaceController.php"

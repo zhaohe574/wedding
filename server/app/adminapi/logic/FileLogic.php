@@ -23,7 +23,9 @@ use app\common\model\staff\Staff;
 use app\common\model\auth\Admin;
 use app\common\model\auth\AdminRole;
 use app\common\model\auth\SystemRole;
+use app\common\model\wedding\StaffMusicTrack;
 use app\common\service\ConfigService;
+use app\common\service\UploadService;
 use app\common\service\storage\Driver as StorageDriver;
 
 /**
@@ -423,6 +425,79 @@ class FileLogic extends BaseLogic
     }
 
     /**
+     * @notes 保存/补录音频素材的时长与波形元数据
+     * @param array $params
+     * @param int $adminId
+     * @param array $adminInfo
+     * @return array|null
+     */
+    public static function saveAudioMeta(array $params, int $adminId = 0, array $adminInfo = []): ?array
+    {
+        $id = (int)($params['id'] ?? 0);
+        if (!self::canAccessFileIds([$id], $adminId, $adminInfo)) {
+            self::setError('无权操作该音频素材');
+            return null;
+        }
+
+        $file = File::where('id', $id)->find();
+        if (!$file || (int)$file['type'] !== FileEnum::AUDIO_TYPE) {
+            self::setError('音频素材不存在');
+            return null;
+        }
+
+        $peaks = UploadService::normalizeWaveformPeaks($params['waveform_peaks'] ?? []);
+        if (empty($peaks)) {
+            self::setError('波形数据不能为空');
+            return null;
+        }
+
+        $waveformStatus = UploadService::normalizeWaveformStatus($params['waveform_status'] ?? 'ready', $peaks);
+
+        $durationSec = max(0, (int)($params['duration_sec'] ?? 0));
+        if ($durationSec <= 0) {
+            $durationSec = (int)($file['duration_sec'] ?? 0);
+        }
+
+        // 已有真实波形（ready）不允许被降级覆盖
+        if ((string)($file['waveform_status'] ?? '') === 'ready' && $waveformStatus === 'fallback') {
+            return [
+                'id' => $id,
+                'duration_sec' => (int)($file['duration_sec'] ?? 0),
+                'waveform_peaks' => UploadService::normalizeWaveformPeaks($file['waveform_peaks_json'] ?? []),
+                'waveform_status' => 'ready',
+            ];
+        }
+
+        $peaksJson = json_encode($peaks, JSON_UNESCAPED_UNICODE);
+        File::where('id', $id)->update([
+            'duration_sec' => $durationSec,
+            'waveform_peaks_json' => $peaksJson,
+            'waveform_status' => $waveformStatus,
+            'update_time' => time(),
+        ]);
+
+        // 同素材旧曲目缺波形时同步补齐
+        $trackData = [
+            'waveform_peaks_json' => $peaksJson,
+            'waveform_status' => $waveformStatus,
+            'update_time' => time(),
+        ];
+        if ($durationSec > 0) {
+            $trackData['duration_sec'] = $durationSec;
+        }
+        StaffMusicTrack::where('audio_file_id', $id)
+            ->where('waveform_status', '<>', 'ready')
+            ->update($trackData);
+
+        return [
+            'id' => $id,
+            'duration_sec' => $durationSec,
+            'waveform_peaks' => $peaks,
+            'waveform_status' => $waveformStatus,
+        ];
+    }
+
+    /**
      * @notes 添加文件分类
      * @param $params
      * @author 张无忌
@@ -713,7 +788,7 @@ class FileLogic extends BaseLogic
      */
     private static function ensureUploadCate(int $type, string $name, int $adminId = 0, int $isPublic = 0): int
     {
-        $type = in_array($type, [FileEnum::IMAGE_TYPE, FileEnum::VIDEO_TYPE, FileEnum::FILE_TYPE], true)
+        $type = in_array($type, [FileEnum::IMAGE_TYPE, FileEnum::VIDEO_TYPE, FileEnum::FILE_TYPE, FileEnum::AUDIO_TYPE], true)
             ? $type
             : FileEnum::IMAGE_TYPE;
         $name = self::normalizeCateName($name);

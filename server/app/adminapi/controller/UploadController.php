@@ -16,6 +16,7 @@ namespace app\adminapi\controller;
 
 
 use app\adminapi\logic\FileLogic;
+use app\common\enum\FileEnum;
 use app\common\service\UploadService;
 use Exception;
 use think\response\Json;
@@ -81,6 +82,28 @@ class UploadController extends BaseAdminController
             $cid = (int)$this->request->post('cid', 0);
             $cid = FileLogic::resolveUploadCateId($cid, 30, $this->adminId, $this->adminInfo, $scope);
             $result = UploadService::file($cid, $sourceId);
+            return $this->success('上传成功', $result);
+        } catch (Exception $e) {
+            return $this->fail($e->getMessage());
+        }
+    }
+
+    /**
+     * @notes 上传音频
+     * @return Json
+     */
+    public function audio()
+    {
+        try {
+            $scope = (string)$this->request->post('scope', FileLogic::SCOPE_MINE);
+            $sourceId = FileLogic::resolveUploadSourceId($this->adminId, $this->adminInfo, $scope);
+            $cid = (int)$this->request->post('cid', 0);
+            $cid = FileLogic::resolveUploadCateId($cid, FileEnum::AUDIO_TYPE, $this->adminId, $this->adminInfo, $scope);
+            $result = UploadService::audio($cid, $sourceId, FileEnum::SOURCE_ADMIN, 'uploads/audio', [
+                'duration_sec' => (int)$this->request->post('duration_sec', 0),
+                'waveform_peaks' => $this->request->post('waveform_peaks', []),
+                'waveform_status' => (string)$this->request->post('waveform_status', ''),
+            ]);
             return $this->success('上传成功', $result);
         } catch (Exception $e) {
             return $this->fail($e->getMessage());

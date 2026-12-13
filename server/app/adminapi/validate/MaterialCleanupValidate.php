@@ -14,7 +14,7 @@ class MaterialCleanupValidate extends BaseValidate
     protected $rule = [
         'ids' => 'require|array',
         'source' => 'in:all,registered,orphan',
-        'type' => 'in:0,10,20,30',
+        'type' => 'in:0,10,20,30,40',
         'reference_state' => 'in:all,none,stale',
         'keyword' => 'max:100',
         'page_no' => 'number|egt:1',

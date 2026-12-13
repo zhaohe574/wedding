@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace app\common\service;
 
+use app\common\enum\FileEnum;
+use app\common\model\file\File;
 use app\common\model\wedding\StaffCeremonyBlockTpl;
 use app\common\model\wedding\StaffCeremonyFlowTpl;
 use app\common\model\wedding\StaffDayPlanTpl;
@@ -311,10 +313,68 @@ class WeddingArsenalService
             $durationSec = (int)max(array_column($cues, 'sec'));
         }
 
+        $storedAudioUrl = FileService::setFileUrl($audioUrl);
+
+        // 关联素材库音频（type=40）：校验 uri 一致性，缺失时按 uri 自动回填
+        $audioFileId = max(0, (int)($params['audio_file_id'] ?? 0));
+        $audioFile = null;
+        if ($audioFileId > 0) {
+            $audioFile = File::where('id', $audioFileId)->where('type', FileEnum::AUDIO_TYPE)->find();
+            if (!$audioFile
+                || ltrim((string)$audioFile['uri'], '/') !== ltrim((string)$storedAudioUrl, '/')
+            ) {
+                $audioFileId = 0;
+                $audioFile = null;
+            }
+        }
+        if ($audioFileId === 0 && $storedAudioUrl !== '') {
+            $matchedFile = File::where('uri', $storedAudioUrl)
+                ->where('type', FileEnum::AUDIO_TYPE)
+                ->order('id', 'desc')
+                ->find();
+            if ($matchedFile) {
+                $audioFileId = (int)$matchedFile['id'];
+                $audioFile = $matchedFile;
+            }
+        }
+
+        $inputPeaks = UploadService::normalizeWaveformPeaks($params['waveform_peaks'] ?? ($params['waveform_peaks_json'] ?? []));
+        $peaks = $inputPeaks;
+        $waveformStatus = UploadService::normalizeWaveformStatus($params['waveform_status'] ?? '', $peaks);
+
+        // 入参无波形时从关联素材继承，实现一次解析、跨曲目复用
+        if (empty($peaks) && $audioFile) {
+            $filePeaks = UploadService::normalizeWaveformPeaks($audioFile['waveform_peaks_json'] ?? []);
+            if (!empty($filePeaks)) {
+                $peaks = $filePeaks;
+                $waveformStatus = UploadService::normalizeWaveformStatus($audioFile['waveform_status'] ?? '', $peaks);
+                if ($durationSec === 0) {
+                    $durationSec = max(0, (int)($audioFile['duration_sec'] ?? 0));
+                }
+            }
+        }
+
+        // 入参带真实波形时回写素材，供同素材其他曲目复用
+        if (!empty($inputPeaks) && $audioFile) {
+            $filePeaks = UploadService::normalizeWaveformPeaks($audioFile['waveform_peaks_json'] ?? []);
+            if ($waveformStatus === 'ready' || empty($filePeaks)) {
+                $fileData = [
+                    'waveform_peaks_json' => self::encodeJson($inputPeaks),
+                    'waveform_status' => $waveformStatus,
+                    'update_time' => time(),
+                ];
+                if ($durationSec > 0) {
+                    $fileData['duration_sec'] = $durationSec;
+                }
+                File::where('id', $audioFileId)->update($fileData);
+            }
+        }
+
         $data = [
             'title' => $title,
             'subtitle' => trim((string)($params['subtitle'] ?? '')),
-            'audio_url' => FileService::setFileUrl($audioUrl),
+            'audio_url' => $storedAudioUrl,
+            'audio_file_id' => $audioFileId,
             'duration_sec' => $durationSec,
             'mood_image_url' => self::normalizeFileUrl($params['mood_image_url'] ?? ''),
             'default_cues_json' => self::encodeJson($cues),
@@ -326,9 +386,21 @@ class WeddingArsenalService
 
         if ($id > 0) {
             $row = self::findOwnedRow(StaffMusicTrack::class, $id, $ownerType, $staffId);
+            $audioUrlChanged = ltrim((string)($row['audio_url'] ?? ''), '/') !== ltrim((string)$storedAudioUrl, '/');
+            if (!$audioUrlChanged && empty($inputPeaks)) {
+                // 未换音频且未传新波形：保留原记录波形，避免被清空
+            } elseif (!empty($peaks)) {
+                $data['waveform_peaks_json'] = self::encodeJson($peaks);
+                $data['waveform_status'] = $waveformStatus;
+            } else {
+                $data['waveform_peaks_json'] = null;
+                $data['waveform_status'] = '';
+            }
             StaffMusicTrack::where('id', (int)$row['id'])->update($data);
             $id = (int)$row['id'];
         } else {
+            $data['waveform_peaks_json'] = !empty($peaks) ? self::encodeJson($peaks) : null;
+            $data['waveform_status'] = $waveformStatus;
             $data['owner_type'] = $ownerType;
             $data['staff_id'] = $staffId;
             $data['create_time'] = time();
@@ -1195,7 +1267,7 @@ class WeddingArsenalService
                         'item_name' => '真假对戒',
                         'quantity_text' => '1对',
                         'source_party' => 'couple',
-                        'category' => 'ceremony',
+                        'category' => '仪式道具',
                         'is_critical_prop' => 1,
                         'remark' => '真戒指由督导点收，假戒指用于彩排',
                     ],
@@ -1203,7 +1275,7 @@ class WeddingArsenalService
                         'item_name' => '誓言卡',
                         'quantity_text' => '2张',
                         'source_party' => 'couple',
-                        'category' => 'ceremony',
+                        'category' => '仪式道具',
                         'is_critical_prop' => 1,
                         'remark' => '提前核对新人手写内容与姓名',
                     ],
@@ -1211,7 +1283,7 @@ class WeddingArsenalService
                         'item_name' => '交杯酒',
                         'quantity_text' => '2杯',
                         'source_party' => 'hotel',
-                        'category' => 'banquet',
+                        'category' => '婚宴用品',
                         'is_critical_prop' => 1,
                         'remark' => '与酒店确认酒水与杯具数量',
                     ],
@@ -1219,7 +1291,7 @@ class WeddingArsenalService
                         'item_name' => '主改口红包',
                         'quantity_text' => '4个',
                         'source_party' => 'couple',
-                        'category' => 'tea_ceremony',
+                        'category' => '敬茶用品',
                         'is_critical_prop' => 1,
                         'remark' => '双方父母各 2 个，提前写好称谓',
                     ],
@@ -1227,7 +1299,7 @@ class WeddingArsenalService
                         'item_name' => '手捧花与胸花',
                         'quantity_text' => '各1份',
                         'source_party' => 'team',
-                        'category' => 'ceremony',
+                        'category' => '仪式道具',
                         'is_critical_prop' => 0,
                         'remark' => '备一支同款用于抛花环节',
                     ],

@@ -634,6 +634,24 @@ class MaterialCleanupLogic extends BaseLogic
                     ['delete_time', 'null'],
                 ],
             ],
+            [
+                'table' => 'staff_music_track',
+                'fields' => ['audio_url', 'mood_image_url'],
+                'state' => self::REFERENCE_ACTIVE,
+                'label' => '婚礼配乐曲库',
+                'where' => [
+                    ['delete_time', 'null'],
+                ],
+            ],
+            [
+                'table' => 'order_ceremony_program',
+                'fields' => ['acts_json'],
+                'state' => self::REFERENCE_ACTIVE,
+                'label' => '仪式流程方案',
+                'where' => [
+                    ['delete_time', 'null'],
+                ],
+            ],
         ];
     }
 
@@ -872,7 +890,7 @@ class MaterialCleanupLogic extends BaseLogic
         }
 
         $type = (int)($params['type'] ?? 0);
-        if (!in_array($type, [0, 10, 20, 30], true)) {
+        if (!in_array($type, [0, 10, 20, 30, 40], true)) {
             $type = 0;
         }
 
@@ -1586,7 +1604,8 @@ class MaterialCleanupLogic extends BaseLogic
         $image = config('project.file_image') ?: [];
         $video = config('project.file_video') ?: [];
         $file = config('project.file_file') ?: [];
-        self::$allowedExtensions = array_values(array_unique(array_map('strtolower', array_merge($image, $video, $file))));
+        $audio = config('project.file_audio') ?: [];
+        self::$allowedExtensions = array_values(array_unique(array_map('strtolower', array_merge($image, $video, $file, $audio))));
 
         return self::$allowedExtensions;
     }
@@ -1607,6 +1626,9 @@ class MaterialCleanupLogic extends BaseLogic
         foreach ((config('project.file_file') ?: []) as $extension) {
             self::$extensionTypeMap[strtolower($extension)] = 30;
         }
+        foreach ((config('project.file_audio') ?: []) as $extension) {
+            self::$extensionTypeMap[strtolower($extension)] = 40;
+        }
 
         return self::$extensionTypeMap;
     }
@@ -1622,6 +1644,7 @@ class MaterialCleanupLogic extends BaseLogic
         return match ($type) {
             10 => '图片',
             20 => '视频',
+            40 => '音频',
             default => '文件',
         };
     }

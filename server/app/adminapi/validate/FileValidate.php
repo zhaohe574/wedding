@@ -28,7 +28,7 @@ class FileValidate extends BaseValidate
         'id'    => 'require|number',
         'cid'   => 'require|number',
         'ids'   => 'require|array',
-        'type'  => 'require|in:10,20,30',
+        'type'  => 'require|in:10,20,30,40',
         'pid'   => 'require|number',
         'name'  => 'require|max:20',
         'scope' => 'in:mine,public,all'
@@ -115,5 +115,15 @@ class FileValidate extends BaseValidate
     public function sceneDelete()
     {
         return $this->only(['ids']);
+    }
+
+
+    /**
+     * @notes 保存音频波形元数据场景
+     * @return FileValidate
+     */
+    public function sceneSaveAudioMeta()
+    {
+        return $this->only(['id']);
     }
 }

@@ -207,6 +207,121 @@ try {
     $assertSame('butler', (string)$outsiderContext['default_role'], '增派队员按角色进入管家视角');
     $assertSame('extra', (string)$outsiderContext['crew_members'][1]['source'], '团队成员标记增派来源');
 
+    // 2.2D 新人自助维护主舱信息：白名单更新 + 越权字段忽略
+    $coupleMeta = WeddingWorkspaceService::coupleSaveMeta($shareToken, 0, 0, [
+        'groom_pinyin' => 'zhang san gong',
+        'bride_parents' => '李父李母',
+        'vip_titles' => [['name' => '赵证婚', 'title' => '证婚人']],
+        'taboo_alerts' => [['title' => '禁忌', 'content' => '不提旧事', 'highlight' => true]],
+        'ceremony_status' => 'confirmed',
+        'lead_staff_id' => 987654,
+        'couple_share_token' => 'deadbeefdeadbeefdeadbeefdeadbeef',
+        'extra_collaborators' => [['role' => 'butler', 'staff_id' => $staffOutsider]],
+        'pad_console_code' => 'HACK9999',
+    ]);
+    $assertSame('zhang san gong', (string)$coupleMeta['workspace']['groom_pinyin'], '新人白名单：注音更新成功');
+    $assertSame('李父李母', (string)$coupleMeta['workspace']['bride_parents'], '新人白名单：父母信息更新成功');
+    $assertSame(1, count($coupleMeta['workspace']['vip_titles']), '新人白名单：头衔更新成功');
+    $assertSame('不提旧事', (string)$coupleMeta['workspace']['taboo_alerts'][0]['content'], '新人白名单：避讳更新成功');
+    $assertSame('draft', (string)$coupleMeta['workspace']['ceremony_status'], '越权 ceremony_status 被忽略');
+    $assertSame($staffOperator, (int)$coupleMeta['workspace']['lead_staff_id'], '越权 lead_staff_id 被忽略');
+    $assertSame($shareToken, (string)$coupleMeta['workspace']['couple_share_token'], '越权 couple_share_token 被忽略');
+    $assertSame('', (string)$coupleMeta['workspace']['pad_console_code'], '越权 pad_console_code 被忽略');
+    $assertSame(1, count($coupleMeta['workspace']['extra_collaborators']), '越权 extra_collaborators 被忽略');
+
+    // 2.2E 备婚就绪度：空数据基线 + 写入数据后统计准确
+    $assertSame(0, (int)$coupleMeta['readiness']['missing_address_count'], '就绪度：初始缺失地址为 0');
+    $assertSame(0, (int)$coupleMeta['readiness']['unbound_critical_count'], '就绪度：初始未绑定贵重道具为 0');
+    $assertSame(0, (int)$coupleMeta['readiness']['pending_material_count'], '就绪度：初始待备物资为 0');
+    $assertSame(5, (int)$coupleMeta['readiness']['pending_speech_count'], '就绪度：初始待提报致辞为 5');
+    $assertSame(true, $coupleMeta['readiness']['meta_ready'], '就绪度：基础信息完整');
+
+    $workspaceId = (int)$workspace['id'];
+    $nowReadiness = time();
+    Db::name('order_day_timeline')->insert([
+        'workspace_id' => $workspaceId,
+        'module_key' => 'custom',
+        'day_offset' => 0,
+        'party_side' => 'both',
+        'base_time' => '08:00',
+        'delay_offset_min' => 0,
+        'effective_time' => '08:00',
+        'title' => '缺地址节点',
+        'location_name' => '',
+        'address' => '   ',
+        'visible_roles_json' => json_encode(['butler'], JSON_UNESCAPED_UNICODE),
+        'role_tips_json' => '',
+        'contacts_json' => '',
+        'is_done' => 0,
+        'done_time' => 0,
+        'sort' => 10,
+        'create_time' => $nowReadiness,
+        'update_time' => $nowReadiness,
+    ]);
+    Db::name('order_material_prop')->insert([
+        'workspace_id' => $workspaceId,
+        'category' => 'ceremony',
+        'item_name' => '未绑定对戒',
+        'quantity_text' => '1对',
+        'source_party' => 'couple',
+        'owner_side' => 'both',
+        'bring_stage' => 'wedding_day',
+        'timeline_node_id' => 0,
+        'is_critical_prop' => 1,
+        'prepare_status' => 'todo',
+        'keeper_name' => '',
+        'keeper_mobile' => '',
+        'handover_status' => 'with_keeper',
+        'received_by_staff_id' => 0,
+        'received_at' => 0,
+        'returned_to_name' => '',
+        'returned_at' => 0,
+        'remark' => '',
+        'sort' => 10,
+        'create_time' => $nowReadiness,
+        'update_time' => $nowReadiness,
+    ]);
+    Db::name('order_material_prop')->insert([
+        'workspace_id' => $workspaceId,
+        'category' => 'ceremony',
+        'item_name' => '已备手捧花',
+        'quantity_text' => '1束',
+        'source_party' => 'team',
+        'owner_side' => 'bride',
+        'bring_stage' => 'pre_hotel',
+        'timeline_node_id' => 0,
+        'is_critical_prop' => 0,
+        'prepare_status' => 'ready',
+        'keeper_name' => '团队',
+        'keeper_mobile' => '',
+        'handover_status' => 'with_keeper',
+        'received_by_staff_id' => 0,
+        'received_at' => 0,
+        'returned_to_name' => '',
+        'returned_at' => 0,
+        'remark' => '',
+        'sort' => 20,
+        'create_time' => $nowReadiness,
+        'update_time' => $nowReadiness,
+    ]);
+    Db::name('order_speech_submission')->insert([
+        'workspace_id' => $workspaceId,
+        'speech_role' => 'witness',
+        'speaker_name' => '赵证婚',
+        'content_text' => '证婚词草稿',
+        'image_urls_json' => '',
+        'updated_by_role' => 'couple',
+        'create_time' => $nowReadiness,
+        'update_time' => $nowReadiness,
+    ]);
+
+    $hubReadiness = WeddingWorkspaceService::getCoupleHubData($shareToken, 0, 0)['readiness'];
+    $assertSame(1, (int)$hubReadiness['missing_address_count'], '就绪度：缺失地址统计准确');
+    $assertSame(1, (int)$hubReadiness['unbound_critical_count'], '就绪度：未绑定贵重道具统计准确');
+    $assertSame(1, (int)$hubReadiness['pending_material_count'], '就绪度：待备物资统计准确');
+    $assertSame(4, (int)$hubReadiness['pending_speech_count'], '就绪度：待提报致辞统计准确');
+    $assertSame(true, $hubReadiness['meta_ready'], '就绪度：基础信息完整标记准确');
+
     // 2.3 制备曲目 / 积木 / 整场母版
     $trackA = WeddingArsenalService::saveTrack([
         'title' => $marker . '_曲目A',
@@ -306,6 +421,10 @@ try {
 
     $hub = WeddingWorkspaceService::getCoupleHubData($shareToken, 0, 0);
     $assertSame(4, count($hub['share_paths']), '新人协同首页返回 4 类亲友卡片分享路径');
+    $assertTrue(
+        strpos((string)$hub['share_paths']['parents']['path'], '/packages/pkg-wedding/pages/kin-role-card/kin-role-card?token=') === 0,
+        '亲友卡片分享路径指向真实页面 kin-role-card'
+    );
     $assertSame(1, (int)$hub['rehearsal']['latest_version_no'], '协同首页返回最新流程版本号');
     $assertSame('published', (string)$hub['rehearsal']['ceremony_status'], '协同首页返回仪式发布状态');
 
@@ -327,6 +446,17 @@ try {
     $feedbackScenes = $feedback['program']['acts'][0]['audio_blocks'][0]['scenes'];
     $assertSame('pending', (string)$feedbackScenes[1]['confirm_status'], '场景反馈可回置待定');
     $assertSame('第二幕再想想', (string)$feedbackScenes[1]['couple_comment'], '场景反馈写入新人批注');
+
+    // 2.7b 一键全满意：保留 comment，将非 comment 场景置为 locked
+    WeddingWorkspaceService::coupleSceneFeedback($shareToken, 0, 0, 2, 'comment', '这里想微调');
+    $batch = WeddingWorkspaceService::coupleBatchConfirmScenes($shareToken, 0, 0);
+    $assertSame(1, (int)$batch['updated_count'], '一键全满意仅更新非批注且未满意场景');
+    $batchScenes = $batch['program']['acts'][0]['audio_blocks'][0]['scenes'];
+    $assertSame('locked', (string)$batchScenes[0]['confirm_status'], 'swapped 场景一键置为 locked');
+    $assertSame('comment', (string)$batchScenes[1]['confirm_status'], '批注场景保持 comment 不被覆盖');
+    // 恢复现场状态以继续验证 2.8 原有签署断言
+    WeddingWorkspaceService::coupleSwapTrack($shareToken, 0, 0, 0, 0, (int)$trackB['id']);
+    WeddingWorkspaceService::coupleSceneFeedback($shareToken, 0, 0, 2, 'pending', '第二幕再想想');
 
     // 2.8 签署锁定终版
     $expectRuntime(static function () use ($shareToken): void {
@@ -368,6 +498,9 @@ try {
         $workspaceIds = Db::name('order_wedding_workspace')->where('order_id', $orderId)->column('id');
         if (!empty($workspaceIds)) {
             Db::name('order_ceremony_program')->whereIn('workspace_id', $workspaceIds)->delete();
+            Db::name('order_day_timeline')->whereIn('workspace_id', $workspaceIds)->delete();
+            Db::name('order_material_prop')->whereIn('workspace_id', $workspaceIds)->delete();
+            Db::name('order_speech_submission')->whereIn('workspace_id', $workspaceIds)->delete();
         }
         Db::name('order_wedding_workspace')->where('order_id', $orderId)->delete();
         Db::name('couple_questionnaire_answer')->where('order_id', $orderId)->delete();

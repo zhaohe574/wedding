@@ -89,6 +89,21 @@ class FileController extends BaseAdminController
 
 
     /**
+     * @notes 保存/补录音频波形元数据
+     * @return Json
+     */
+    public function saveAudioMeta()
+    {
+        $params = (new FileValidate())->post()->goCheck('saveAudioMeta');
+        $result = FileLogic::saveAudioMeta($params, $this->adminId, $this->adminInfo);
+        if ($result === null) {
+            return $this->fail(FileLogic::getError());
+        }
+        return $this->success('保存成功', $result);
+    }
+
+
+    /**
      * @notes 分类列表
      * @return Json
      * @author 段誉

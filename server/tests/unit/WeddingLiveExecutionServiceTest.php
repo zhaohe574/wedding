@@ -514,6 +514,21 @@ try {
     $expectRuntime(static function () use ($orderId, $staffOperator): void {
         WeddingLiveExecutionService::saveProgramAsPersonalTemplate($orderId, '', '', $staffOperator, false);
     }, '空母版名称被拒绝');
+
+    // ---- 7. 现场轻量心跳同步与演播舞台简报 ----
+    $liveState = WeddingLiveExecutionService::getLiveStateByStaff($orderId, $staffOperator, false, 1, 1);
+    $assertSame(3, (int)$liveState['current_live_scene_no'], '心跳同步返回最新现场游标');
+    $assertTrue((int)$liveState['server_time'] > 0, '心跳返回服务器时间戳');
+    $assertTrue(isset($liveState['props_summary']['critical_count']), '心跳返回贵重道具汇总');
+
+    $padLiveState = WeddingLiveExecutionService::getLiveStateByPadCode($padCode, 1, 1);
+    $assertSame(3, (int)$padLiveState['current_live_scene_no'], '场控码心跳同步返回最新游标');
+    $assertTrue(isset($padLiveState['materials']['lists']), 'sincePropsAt 过期时携带最新道具列表');
+
+    $padFull = WeddingLiveExecutionService::getCockpitSnapshotByPadCode($padCode);
+    $assertTrue(isset($padFull['live_versions']['server_time']), '快照包含 live_versions 水位');
+    $assertSame('王五', (string)($padFull['stage_brief']['groom_name'] ?? ''), '快照包含 stage_brief 新郎姓名');
+    $assertTrue(count((array)($padFull['stage_brief']['taboo_alerts'] ?? [])) > 0, 'stage_brief 包含避讳红线');
 } finally {
     if ($orderId > 0) {
         $workspaceIds = Db::name('order_wedding_workspace')->where('order_id', $orderId)->column('id');
