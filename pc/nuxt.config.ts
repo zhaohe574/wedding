@@ -12,7 +12,8 @@ const prerenderRoutes = [
     '/information',
     '/information/new',
     '/information/hot',
-    '/wedding-soundpad'
+    '/wedding-soundpad',
+    '/wedding-prep'
 ]
 
 export default defineNuxtConfig({

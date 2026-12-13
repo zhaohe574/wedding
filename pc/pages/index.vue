@@ -28,6 +28,10 @@
                         <span class="pc-nav__link-en">{{ item.en }}</span>
                         <span class="pc-nav__link-zh">{{ item.zh }}</span>
                     </a>
+                    <NuxtLink to="/wedding-prep">
+                        <span class="pc-nav__link-en">PREP</span>
+                        <span class="pc-nav__link-zh">新人备婚台</span>
+                    </NuxtLink>
                     <NuxtLink to="/wedding-soundpad">
                         <span class="pc-nav__link-en">SOUNDPAD</span>
                         <span class="pc-nav__link-zh">现场音控台</span>
@@ -365,6 +369,7 @@
                         <NuxtLink to="/policy/service">用户协议</NuxtLink>
                         <NuxtLink to="/policy/privacy">隐私政策</NuxtLink>
                         <NuxtLink to="/wedding-soundpad">现场音控台</NuxtLink>
+                        <NuxtLink to="/wedding-prep">新人备婚台</NuxtLink>
                     </nav>
                 </div>
             </div>

@@ -17,6 +17,10 @@
             <NuxtLink to="/wedding-soundpad">
                 现场音控台
             </NuxtLink>
+            <span class="layout-footer__sep" aria-hidden="true">·</span>
+            <NuxtLink to="/wedding-prep">
+                新人备婚台
+            </NuxtLink>
         </nav>
         <div
             v-if="appStore.getCopyrightConfig.length"

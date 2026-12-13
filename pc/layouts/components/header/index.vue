@@ -4,6 +4,9 @@
             <Logo class="header-logo" />
             <Navbar class="header-nav" />
             <Search class="header-search" />
+            <NuxtLink to="/wedding-prep" class="header-soundpad header-soundpad--prep">
+                新人备婚台
+            </NuxtLink>
             <NuxtLink to="/wedding-soundpad" class="header-soundpad">
                 现场音控台
             </NuxtLink>
@@ -77,6 +80,10 @@ import Navbar from './navbar.vue'
             background: rgba(214, 178, 110, 0.14);
             border-color: var(--pc-gold);
         }
+    }
+
+    .header-soundpad--prep {
+        margin-right: -10px;
     }
 }
 
