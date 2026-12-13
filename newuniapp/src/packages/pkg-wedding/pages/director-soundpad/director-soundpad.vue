@@ -84,6 +84,14 @@
 
                 <!-- 离线缓存条 -->
                 <view class="offline">
+                    <view v-if="isOfflineFallback" class="offline__fallback">
+                        <text class="offline__fallback-t"
+                            >离线兜底 · V{{ offlineVersionNo || 1 }} · 已加载本地清单与音轨</text
+                        >
+                        <view class="offline__reconnect press-spring" @tap="load()">
+                            <text class="offline__reconnect-t">重连</text>
+                        </view>
+                    </view>
                     <view class="offline__row">
                         <view class="offline__info">
                             <view
@@ -262,10 +270,16 @@ import {
 import type { WeddingLiveCockpit, WeddingLiveScene } from '@/api/wedding-live'
 import { toast } from '@/composables/useToast'
 import { getNavBarHeight } from '@/platform/device'
+import { useUserStore } from '@/stores/user'
 import { haptic } from '@/utils/haptics'
 import { useWeddingAudioEngine } from '../../composables/useWeddingAudioEngine'
 import { useOfflineAudioCache } from '../../composables/useOfflineAudioCache'
 import type { OfflineAudioProgress } from '../../composables/useOfflineAudioCache'
+import {
+    shouldUseOfflineFallback,
+    useOfflineCockpitCache
+} from '../../composables/useOfflineCockpitCache'
+import type { OfflineCockpitScope } from '../../composables/offline-cockpit-store'
 import { useKeepScreenOn } from '../../composables/useKeepScreenOn'
 import { useLiveSync } from '../../composables/useLiveSync'
 import SoundpadMixer from '../../components/soundpad-mixer.vue'
@@ -279,7 +293,9 @@ const navPx = getNavBarHeight()
 const engine = useWeddingAudioEngine()
 const player = engine.state
 const audioCache = useOfflineAudioCache()
+const cockpitCache = useOfflineCockpitCache()
 const screenKeep = useKeepScreenOn()
+const userStore = useUserStore()
 
 const mode = ref<SoundpadMode>('locked')
 const orderId = ref(0)
@@ -292,6 +308,11 @@ const loadError = ref('')
 const cockpit = ref<WeddingLiveCockpit | null>(null)
 const liveSceneNo = ref(0)
 const fading = ref(false)
+
+/** 断网冷启动兜底态：本地清单 + 本地音轨继续播 */
+const isOfflineFallback = ref(false)
+const offlineCachedAt = ref(0)
+const offlineVersionNo = ref(0)
 
 const cachedMap = ref<Record<string, string>>({})
 const cacheSizeLabel = ref('')
@@ -331,6 +352,8 @@ const sync = useLiveSync({
     },
     onState: (state) => {
         if (!cockpit.value) return
+        // 心跳成功即退出离线兜底：播音完全不中断，环节 / 道具已通过本回调同步
+        if (isOfflineFallback.value) isOfflineFallback.value = false
         const remoteScene = Number(state.current_live_scene_no || 0)
         if (remoteScene !== liveSceneNo.value) {
             liveSceneNo.value = remoteScene
@@ -404,6 +427,17 @@ function padNo(n: number) {
     return String(Math.max(0, Math.floor(Number(n) || 0))).padStart(2, '0')
 }
 
+/** 当前离线快照隔离范围：登录服务人员按 userId+orderId，场控口令按口令哈希 */
+function resolveCurrentScope(): OfflineCockpitScope | null {
+    if (mode.value === 'staff' && userStore.userId > 0 && orderId.value > 0) {
+        return { mode: 'staff', userId: userStore.userId, orderId: orderId.value }
+    }
+    if (mode.value === 'pad' && /^[A-Za-z0-9]{8}$/.test(padCode.value)) {
+        return { mode: 'pad', padCode: padCode.value }
+    }
+    return null
+}
+
 function refreshCacheStats() {
     if (workspaceId.value <= 0) return
     cachedMap.value = audioCache.getCachedMap(workspaceId.value)
@@ -435,13 +469,41 @@ async function load() {
         }
         cockpit.value = data
         liveSceneNo.value = Number(data.program?.current_live_scene_no || 0)
+        isOfflineFallback.value = false
         refreshCacheStats()
         // 切场必须归零旧水位，避免上一场高水位污染新场次
         sync.resetWatermarks(data.live_versions)
         sync.start(false)
+        // 联网成功即刷新本地最小可执行清单，保证断网冷启动有据可依
+        const scope = resolveCurrentScope()
+        if (scope) {
+            cockpitCache.saveSnapshot(scope, data, { lastLiveSceneNo: liveSceneNo.value })
+        }
     } catch (err: any) {
         if (loadGen !== sessionGen) return
+        const scope = resolveCurrentScope()
+        const cached = scope && shouldUseOfflineFallback(err) ? cockpitCache.loadSnapshot(scope) : null
+        if (cached) {
+            // 断网冷启动：本地清单 + 本地音轨继续播，绝不落空白报错页
+            if (Number(cached.cockpit?.workspace?.id || 0) !== prevWorkspaceId) {
+                engine.reset()
+            }
+            cockpit.value = cached.cockpit as WeddingLiveCockpit
+            liveSceneNo.value =
+                cached.last_live_scene_no || Number(cached.cockpit?.program?.current_live_scene_no || 0)
+            isOfflineFallback.value = true
+            offlineCachedAt.value = cached.cached_at
+            offlineVersionNo.value = cached.program_version_no
+            loadError.value = ''
+            refreshCacheStats()
+            // 进入后台轻量探测：网络恢复即自动退出兜底，不弹窗打断播音
+            sync.resetWatermarks(cached.cockpit?.live_versions)
+            sync.start(false)
+            toast.info('已进入离线兜底模式，可继续本地播音')
+            return
+        }
         cockpit.value = null
+        isOfflineFallback.value = false
         loadError.value = String(err?.message || '加载失败，请重试')
     } finally {
         if (loadGen === sessionGen) loading.value = false
@@ -474,6 +536,9 @@ function backToGate() {
     padInput.value = ''
     padCode.value = ''
     loadError.value = ''
+    isOfflineFallback.value = false
+    offlineCachedAt.value = 0
+    offlineVersionNo.value = 0
 }
 
 /** 触发环节 Cue：无配乐环节自动平滑淡出上一曲并推进同步游标，绝不卡死 */
@@ -561,6 +626,9 @@ async function fadeToNext() {
 
 async function reportLiveScene(sceneNo: number) {
     liveSceneNo.value = sceneNo
+    // 离线或在线推进环节都把游标刷回本地快照：二次强杀冷启动仍回到准确环节
+    const scope = resolveCurrentScope()
+    if (scope) cockpitCache.updateLastLiveScene(scope, sceneNo)
     try {
         const res =
             mode.value === 'pad'
@@ -588,11 +656,20 @@ async function startOfflineCache() {
         refreshCacheStats()
         if (res.unsupported) {
             toast.info('当前环境不支持本地缓存，将在线播音')
-        } else if (res.failedCount > 0) {
-            toast.info(`已离线 ${res.cachedCount} 首，${res.failedCount} 首失败`)
         } else {
-            haptic('medium')
-            toast.success('本场配乐已全部离线就绪')
+            // 点完离线缓存的瞬间：清单与音频一起落盘，冷启动才能完整重建播放列表
+            const scope = resolveCurrentScope()
+            if (scope && cockpit.value) {
+                cockpitCache.saveSnapshot(scope, cockpit.value, {
+                    lastLiveSceneNo: liveSceneNo.value
+                })
+            }
+            if (res.failedCount > 0) {
+                toast.info(`已离线 ${res.cachedCount} 首，${res.failedCount} 首失败`)
+            } else {
+                haptic('medium')
+                toast.success('本场配乐已全部离线就绪')
+            }
         }
     } catch {
         toast.info('离线缓存异常，可继续在线播音')
@@ -609,6 +686,8 @@ function clearCache() {
         success: (res) => {
             if (!res.confirm) return
             audioCache.clearWorkspaceCache(workspaceId.value)
+            const scope = resolveCurrentScope()
+            if (scope) cockpitCache.removeSnapshot(scope)
             refreshCacheStats()
             toast.success('缓存已清理')
         }
@@ -675,6 +754,7 @@ onLoad((options: any) => {
 
 onMounted(() => {
     audioCache.cleanupExpiredCaches(7)
+    cockpitCache.cleanupExpiredSnapshots(7)
 })
 
 onShow(() => {
@@ -930,6 +1010,38 @@ onUnload(() => {
     align-items: center;
     justify-content: space-between;
     gap: var(--sp-2);
+}
+
+.offline__fallback {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sp-2);
+    padding: 8rpx var(--sp-2);
+    border-radius: var(--r-xs);
+    background: var(--c-stage-warning-bg);
+    border: 1rpx solid var(--c-stage-warning-border);
+}
+
+.offline__fallback-t {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--fs-20);
+    color: var(--c-stage-warning);
+}
+
+.offline__reconnect {
+    flex-shrink: 0;
+    padding: 4rpx var(--sp-2);
+    border-radius: var(--r-pill);
+    background: var(--c-stage-gold-bg);
+    border: 1rpx solid var(--c-stage-gold-border);
+}
+
+.offline__reconnect-t {
+    font-size: var(--fs-20);
+    font-weight: var(--fw-semibold);
+    color: var(--c-stage-gold-soft);
 }
 
 .offline__info {
