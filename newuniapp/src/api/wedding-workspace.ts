@@ -361,6 +361,8 @@ export function confirmWeddingProgramFinal(data: {
     token?: string
     order_id?: number
     confirmed_by_name?: string
+    expected_version_no: number
+    expected_content_hash?: string
 }) {
     return request.post<WeddingSceneFeedbackResult>('/wedding_workspace/confirmFinal', data, {
         ...authOf(data),

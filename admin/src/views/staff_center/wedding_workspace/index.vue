@@ -9,6 +9,7 @@
             :has-detail="Boolean(detail)"
             :order-status-text="detail?.order.order_status_text || ''"
             :version-no="detail?.program?.version_no || 0"
+            :live-version="liveVersion"
             :ceremony-status-text="ceremonyStatusText"
             :ceremony-tag-type="ceremonyTagType"
             :dirty="hasUnsavedChanges"
@@ -810,6 +811,15 @@ const ceremonyStatusText = computed(
         WEDDING_CEREMONY_STATUS_LABEL[
             String(detail.value?.workspace?.ceremony_status || 'draft') as WeddingCeremonyStatus
         ] || '草稿'
+)
+
+const liveVersion = computed(() =>
+    Number(
+        detail.value?.workspace?.live_version ||
+            detail.value?.workspace?.confirmed_version ||
+            detail.value?.workspace?.published_version ||
+            0
+    )
 )
 
 const ceremonyTagType = computed(() => {

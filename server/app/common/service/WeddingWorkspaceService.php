@@ -707,10 +707,23 @@ class WeddingWorkspaceService
             throw new \RuntimeException('仪式流程至少需要 1 个场景');
         }
 
-        OrderWeddingWorkspace::where('id', $workspaceId)->update([
-            'ceremony_status' => OrderWeddingWorkspace::CEREMONY_PUBLISHED,
+        $programVer = (int)$program['version_no'];
+        $alreadyConfirmedThisVersion = (int)($program['is_locked_snapshot'] ?? 0) === 1
+            && (int)($workspace['confirmed_version'] ?? 0) === $programVer;
+
+        $updates = [
+            'ceremony_status' => $alreadyConfirmedThisVersion
+                ? OrderWeddingWorkspace::CEREMONY_CONFIRMED
+                : OrderWeddingWorkspace::CEREMONY_PUBLISHED,
             'update_time' => time(),
-        ]);
+        ];
+        if (OrderWeddingWorkspace::hasVersionPointerColumns()) {
+            $updates['published_version'] = $programVer;
+            if ($alreadyConfirmedThisVersion && (int)($workspace['live_version'] ?? 0) <= 0) {
+                $updates['live_version'] = $programVer;
+            }
+        }
+        OrderWeddingWorkspace::where('id', $workspaceId)->update($updates);
 
         $fresh = OrderWeddingWorkspace::where('id', $workspaceId)->find();
 
@@ -739,7 +752,7 @@ class WeddingWorkspaceService
         }
         $order = self::formatOrderBasic($orderModel->toArray());
 
-        $programRow = self::latestProgramRow((int)$workspace['id']);
+        $programRow = self::resolveCoupleProgramRow((int)$workspace['id'], $workspace);
         $program = $programRow ? OrderCeremonyProgram::formatRow($programRow) : null;
 
         $teamCards = [];
@@ -759,6 +772,9 @@ class WeddingWorkspaceService
                 'confirmed_version' => (int)$workspace['confirmed_version'],
                 'confirmed_at' => (int)$workspace['confirmed_at'],
                 'confirmed_by_name' => (string)$workspace['confirmed_by_name'],
+                'published_version' => (int)($workspace['published_version'] ?? 0),
+                'live_version' => (int)($workspace['live_version'] ?? 0),
+                'visible_version_no' => $program ? (int)$program['version_no'] : 0,
                 'latest_version_no' => $program ? (int)$program['version_no'] : 0,
                 'is_locked' => $program ? (int)$program['is_locked_snapshot'] : 0,
                 'share_path' => self::buildRehearsalSharePath((string)$workspace['couple_share_token']),
@@ -824,7 +840,7 @@ class WeddingWorkspaceService
             throw new \RuntimeException('订单不存在');
         }
 
-        $programRow = self::latestProgramRow((int)$workspace['id']);
+        $programRow = self::resolveCoupleProgramRow((int)$workspace['id'], $workspace);
 
         return [
             'workspace' => $workspace,
@@ -848,15 +864,15 @@ class WeddingWorkspaceService
         $workspaceModel = self::resolveCoupleWorkspace($shareToken, $userId, $orderId);
         $workspaceId = (int)$workspaceModel->id;
 
-        $program = self::latestProgramRow($workspaceId);
-        if (!$program) {
-            throw new \RuntimeException('仪式流程尚未编排');
+        $program = self::resolveCoupleProgramRow($workspaceId, $workspaceModel->toArray());
+        if ($program === null) {
+            throw new \RuntimeException('仪式流程尚未发布给新人');
         }
         if (
             (int)$program['is_locked_snapshot'] === 1
-            || (string)$workspaceModel->ceremony_status === OrderWeddingWorkspace::CEREMONY_CONFIRMED
+            || (int)$program['version_no'] === (int)$workspaceModel->confirmed_version
         ) {
-            throw new \RuntimeException('仪式流程已锁定，无法更换曲目');
+            throw new \RuntimeException('仪式流程已锁定，无法修改');
         }
 
         $acts = OrderCeremonyProgram::decodeArray($program['acts_json']);
@@ -930,11 +946,14 @@ class WeddingWorkspaceService
         }
 
         $workspaceModel = self::resolveCoupleWorkspace($shareToken, $userId, $orderId);
-        $program = self::latestProgramRow((int)$workspaceModel->id);
-        if (!$program) {
-            throw new \RuntimeException('仪式流程尚未编排');
+        $program = self::resolveCoupleProgramRow((int)$workspaceModel->id, $workspaceModel->toArray());
+        if ($program === null) {
+            throw new \RuntimeException('仪式流程尚未发布给新人');
         }
-        if ((int)$program['is_locked_snapshot'] === 1) {
+        if (
+            (int)$program['is_locked_snapshot'] === 1
+            || (int)$program['version_no'] === (int)$workspaceModel->confirmed_version
+        ) {
             throw new \RuntimeException('仪式流程已锁定，无法修改');
         }
 
@@ -981,11 +1000,14 @@ class WeddingWorkspaceService
         int $orderId
     ): array {
         $workspaceModel = self::resolveCoupleWorkspace($shareToken, $userId, $orderId);
-        $program = self::latestProgramRow((int)$workspaceModel->id);
-        if (!$program) {
-            throw new \RuntimeException('仪式流程尚未编排');
+        $program = self::resolveCoupleProgramRow((int)$workspaceModel->id, $workspaceModel->toArray());
+        if ($program === null) {
+            throw new \RuntimeException('仪式流程尚未发布给新人');
         }
-        if ((int)$program['is_locked_snapshot'] === 1) {
+        if (
+            (int)$program['is_locked_snapshot'] === 1
+            || (int)$program['version_no'] === (int)$workspaceModel->confirmed_version
+        ) {
             throw new \RuntimeException('仪式流程已锁定，无法修改');
         }
 
@@ -1026,61 +1048,124 @@ class WeddingWorkspaceService
     }
 
     /**
-     * @notes 新人签署锁定终版
+     * @notes 新人签署锁定终版（强版本校验 + 事务原子签署）
      */
     public static function coupleConfirmFinal(
         ?string $shareToken,
         int $userId,
         int $orderId,
-        string $confirmedByName = ''
+        string $confirmedByName = '',
+        ?int $expectedVersionNo = null,
+        ?string $expectedContentHash = null
     ): array {
         $workspaceModel = self::resolveCoupleWorkspace($shareToken, $userId, $orderId);
         $workspaceId = (int)$workspaceModel->id;
 
-        $program = self::latestProgramRow($workspaceId);
-        if (!$program) {
-            throw new \RuntimeException('仪式流程尚未编排');
-        }
+        $expectedVer = (int)($expectedVersionNo ?? 0);
 
-        $acts = OrderCeremonyProgram::decodeArray($program['acts_json']);
-        foreach ($acts as $actIndex => $act) {
-            if (!is_array($act)) {
-                continue;
+        return Db::transaction(static function () use (
+            $workspaceId,
+            $confirmedByName,
+            $expectedVer,
+            $expectedContentHash
+        ): array {
+            // 1. 事务内排他行锁主舱
+            $lockedWorkspace = OrderWeddingWorkspace::where('id', $workspaceId)->lock(true)->find();
+            if (!$lockedWorkspace) {
+                throw new \RuntimeException('婚礼协同主舱不存在');
             }
-            foreach ((array)($act['audio_blocks'] ?? []) as $blockIndex => $block) {
-                if (!is_array($block)) {
+            $workspaceArr = $lockedWorkspace->toArray();
+
+            // 2. 解析四版本指针，确定新人可签署的目标版本
+            $available = self::loadAvailableVersionNos($workspaceId);
+            $pointers = self::resolveVersionPointers($workspaceArr, $available);
+            $targetVersionNo = (int)$pointers['couple_visible_version'];
+
+            // 3. 未发布不可签署
+            if ($targetVersionNo <= 0) {
+                throw new \RuntimeException('仪式流程尚未发布，暂不可签署确认');
+            }
+
+            // 4. 强校验版本号
+            if ($expectedVer <= 0) {
+                throw new \RuntimeException('缺少要确认的方案版本号，请刷新页面后重试');
+            }
+            if ($expectedVer !== $targetVersionNo) {
+                throw new \RuntimeException('仪式方案已更新至 V' . $targetVersionNo . '，请刷新页面重新核对后再确认');
+            }
+
+            // 5. 排他行锁目标版本行
+            $program = OrderCeremonyProgram::where('workspace_id', $workspaceId)
+                ->where('version_no', $targetVersionNo)
+                ->lock(true)
+                ->find();
+            if (!$program) {
+                throw new \RuntimeException('仪式流程版本不存在');
+            }
+
+            // 6. 已锁定快照重复确认拦截
+            if ((int)$program->is_locked_snapshot === 1 && (int)$lockedWorkspace->confirmed_version === $targetVersionNo) {
+                throw new \RuntimeException('当前版本 V' . $targetVersionNo . ' 已完成签署锁定，无需重复确认');
+            }
+
+            // 7. 内容哈希强校验
+            $acts = OrderCeremonyProgram::decodeArray($program->acts_json);
+            $actualHash = OrderCeremonyProgram::computeContentHash($acts);
+            if (
+                $expectedContentHash !== null
+                && trim((string)$expectedContentHash) !== ''
+                && trim((string)$expectedContentHash) !== $actualHash
+            ) {
+                throw new \RuntimeException('仪式方案内容已更新，请刷新页面重新核对后再确认');
+            }
+
+            // 8. pending 场景标记为 locked，原子更新流程版本 + 主舱版本推进
+            foreach ($acts as $actIndex => $act) {
+                if (!is_array($act)) {
                     continue;
                 }
-                foreach ((array)($block['scenes'] ?? []) as $sceneIndex => $scene) {
-                    if (is_array($scene) && (string)($scene['confirm_status'] ?? '') === OrderCeremonyProgram::SCENE_CONFIRM_PENDING) {
-                        $acts[$actIndex]['audio_blocks'][$blockIndex]['scenes'][$sceneIndex]['confirm_status'] =
-                            OrderCeremonyProgram::SCENE_CONFIRM_LOCKED;
+                foreach ((array)($act['audio_blocks'] ?? []) as $blockIndex => $block) {
+                    if (!is_array($block)) {
+                        continue;
+                    }
+                    foreach ((array)($block['scenes'] ?? []) as $sceneIndex => $scene) {
+                        if (is_array($scene) && (string)($scene['confirm_status'] ?? '') === OrderCeremonyProgram::SCENE_CONFIRM_PENDING) {
+                            $acts[$actIndex]['audio_blocks'][$blockIndex]['scenes'][$sceneIndex]['confirm_status'] =
+                                OrderCeremonyProgram::SCENE_CONFIRM_LOCKED;
+                        }
                     }
                 }
             }
-        }
 
-        $now = time();
-        OrderCeremonyProgram::where('id', (int)$program['id'])->update([
-            'acts_json' => self::encodeJson($acts),
-            'is_locked_snapshot' => 1,
-            'update_time' => $now,
-        ]);
-        OrderWeddingWorkspace::where('id', $workspaceId)->update([
-            'ceremony_status' => OrderWeddingWorkspace::CEREMONY_CONFIRMED,
-            'confirmed_version' => (int)($program['version_no'] ?? 0),
-            'confirmed_at' => $now,
-            'confirmed_by_name' => trim($confirmedByName),
-            'update_time' => $now,
-        ]);
+            $now = time();
+            OrderCeremonyProgram::where('id', (int)$program->id)->update([
+                'acts_json' => self::encodeJson($acts),
+                'is_locked_snapshot' => 1,
+                'update_time' => $now,
+            ]);
 
-        $freshWorkspace = OrderWeddingWorkspace::where('id', $workspaceId)->find();
-        $freshProgram = OrderCeremonyProgram::where('id', (int)$program['id'])->find();
+            $workspaceUpdates = [
+                'ceremony_status' => OrderWeddingWorkspace::CEREMONY_CONFIRMED,
+                'confirmed_version' => $targetVersionNo,
+                'confirmed_at' => $now,
+                'confirmed_by_name' => trim($confirmedByName),
+                'update_time' => $now,
+            ];
+            if (OrderWeddingWorkspace::hasVersionPointerColumns()) {
+                $workspaceUpdates['published_version'] = $targetVersionNo;
+                $workspaceUpdates['live_version'] = $targetVersionNo;
+            }
+            OrderWeddingWorkspace::where('id', $workspaceId)->update($workspaceUpdates);
 
-        return [
-            'workspace' => OrderWeddingWorkspace::formatRow($freshWorkspace ? $freshWorkspace->toArray() : []),
-            'program' => OrderCeremonyProgram::formatRow($freshProgram ? $freshProgram->toArray() : $program),
-        ];
+            // 9. 事务提交后返回最新 workspace 与 program
+            $freshWorkspace = OrderWeddingWorkspace::where('id', $workspaceId)->find();
+            $freshProgram = OrderCeremonyProgram::where('id', (int)$program->id)->find();
+
+            return [
+                'workspace' => OrderWeddingWorkspace::formatRow($freshWorkspace ? $freshWorkspace->toArray() : $workspaceArr),
+                'program' => OrderCeremonyProgram::formatRow($freshProgram ? $freshProgram->toArray() : $program->toArray()),
+            ];
+        });
     }
 
     // ------------------------------------------------------------------
@@ -1580,6 +1665,128 @@ class WeddingWorkspaceService
     }
 
     /**
+     * @notes 纯逻辑解析婚礼流程四版本指针及各消费端目标版本号（无 DB 依赖）
+     * @param array $workspace 主舱记录（含 ceremony_status / published_version / confirmed_version / live_version）
+     * @param int[] $availableVersionNos 已有版本列表（正整数数组）
+     * @return array{
+     *   draft_version:int,
+     *   published_version:int,
+     *   confirmed_version:int,
+     *   live_version:int,
+     *   couple_visible_version:int,
+     *   execution_version:int,
+     *   memorial_version:int,
+     *   has_unpublished_draft:bool
+     * }
+     */
+    public static function resolveVersionPointers(array $workspace, array $availableVersionNos): array
+    {
+        // 1. 过滤为正整数、去重、降序
+        $sorted = [];
+        foreach ($availableVersionNos as $no) {
+            $no = (int)$no;
+            if ($no > 0 && !in_array($no, $sorted, true)) {
+                $sorted[] = $no;
+            }
+        }
+        rsort($sorted);
+        $draftVersion = $sorted[0] ?? 0;
+
+        // 2. 确认版本
+        $confirmedVersion = max(0, (int)($workspace['confirmed_version'] ?? 0));
+
+        // 3. 发布版本（兼容历史未迁移旧行）
+        $publishedVersion = max(0, (int)($workspace['published_version'] ?? 0));
+        if ($publishedVersion === 0) {
+            if ($confirmedVersion > 0) {
+                $publishedVersion = $confirmedVersion;
+            } elseif ((string)($workspace['ceremony_status'] ?? '') === OrderWeddingWorkspace::CEREMONY_PUBLISHED) {
+                $publishedVersion = $draftVersion;
+            }
+        }
+
+        // 4. 执行版本（绝不回退到未发布未确认的草稿）
+        $liveVersion = max(0, (int)($workspace['live_version'] ?? 0));
+        if ($liveVersion === 0) {
+            if ($confirmedVersion > 0) {
+                $liveVersion = $confirmedVersion;
+            } else {
+                $liveVersion = $publishedVersion;
+            }
+        }
+
+        // 5. 消费端目标版本
+        $coupleVisibleVersion = $publishedVersion > 0 ? $publishedVersion : $confirmedVersion;
+        $executionVersion = $liveVersion > 0 ? $liveVersion : ($confirmedVersion > 0 ? $confirmedVersion : $publishedVersion);
+        $memorialVersion = $confirmedVersion > 0 ? $confirmedVersion : ($liveVersion > 0 ? $liveVersion : $publishedVersion);
+        $hasUnpublishedDraft = $draftVersion > 0 && $draftVersion > $publishedVersion;
+
+        return [
+            'draft_version' => $draftVersion,
+            'published_version' => $publishedVersion,
+            'confirmed_version' => $confirmedVersion,
+            'live_version' => $liveVersion,
+            'couple_visible_version' => $coupleVisibleVersion,
+            'execution_version' => $executionVersion,
+            'memorial_version' => $memorialVersion,
+            'has_unpublished_draft' => $hasUnpublishedDraft,
+        ];
+    }
+
+    /**
+     * @notes 按版本号读取流程原始行（versionNo <= 0 直接返回 null）
+     */
+    public static function findProgramRowByVersion(int $workspaceId, int $versionNo): ?array
+    {
+        if ($versionNo <= 0) {
+            return null;
+        }
+        $row = OrderCeremonyProgram::where('workspace_id', $workspaceId)
+            ->where('version_no', $versionNo)
+            ->find();
+        return $row ? $row->toArray() : null;
+    }
+
+    /**
+     * @notes 解析新人可见版本对应的流程原始行（未发布返回 null，绝不暴露草稿）
+     */
+    public static function resolveCoupleProgramRow(int $workspaceId, array $workspace): ?array
+    {
+        $available = self::loadAvailableVersionNos($workspaceId);
+        $pointers = self::resolveVersionPointers($workspace, $available);
+        return self::findProgramRowByVersion($workspaceId, $pointers['couple_visible_version']);
+    }
+
+    /**
+     * @notes 解析现场执行版本对应的流程原始行
+     */
+    public static function resolveExecutionProgramRow(int $workspaceId, array $workspace): ?array
+    {
+        $available = self::loadAvailableVersionNos($workspaceId);
+        $pointers = self::resolveVersionPointers($workspace, $available);
+        return self::findProgramRowByVersion($workspaceId, $pointers['execution_version']);
+    }
+
+    /**
+     * @notes 解析声音纪念卡履约版本对应的流程原始行
+     */
+    public static function resolveMemorialProgramRow(int $workspaceId, array $workspace): ?array
+    {
+        $available = self::loadAvailableVersionNos($workspaceId);
+        $pointers = self::resolveVersionPointers($workspace, $available);
+        return self::findProgramRowByVersion($workspaceId, $pointers['memorial_version']);
+    }
+
+    /**
+     * @notes 读取该主舱已有版本号列表（正整数）
+     */
+    private static function loadAvailableVersionNos(int $workspaceId): array
+    {
+        $rows = OrderCeremonyProgram::where('workspace_id', $workspaceId)->column('version_no');
+        return array_values(array_filter(array_map('intval', $rows), static fn (int $v): bool => $v > 0));
+    }
+
+    /**
      * @notes 写入流程版本：未锁定则覆盖，已锁定则派生新版本
      */
     private static function persistProgram(OrderWeddingWorkspace $workspaceModel, string $title, array $acts, array $summary): array
@@ -1592,7 +1799,16 @@ class WeddingWorkspaceService
         $storedActs = self::encodeJson(self::toStorageActs($acts));
         $storedSummary = self::encodeJson($summary);
 
-        if ($latest && (int)$latest->is_locked_snapshot === 0) {
+        // 已锁定快照或已发布/确认版本，必须派生新草稿，绝不原地覆写
+        $publishedVer = (int)($workspaceModel->published_version ?? 0);
+        $confirmedVer = (int)($workspaceModel->confirmed_version ?? 0);
+        $mustDerive = $latest !== null && (
+            (int)$latest->is_locked_snapshot === 1
+            || (int)$latest->version_no <= max($publishedVer, $confirmedVer)
+            || (string)$workspaceModel->ceremony_status === OrderWeddingWorkspace::CEREMONY_PUBLISHED
+        );
+
+        if ($latest !== null && !$mustDerive) {
             OrderCeremonyProgram::where('id', (int)$latest->id)->update([
                 'title' => $title,
                 'summary_json' => $storedSummary,
@@ -1601,7 +1817,7 @@ class WeddingWorkspaceService
             ]);
             $programId = (int)$latest->id;
         } else {
-            $versionNo = $latest ? (int)$latest->version_no + 1 : 1;
+            $versionNo = $latest !== null ? (int)$latest->version_no + 1 : 1;
             $model = OrderCeremonyProgram::create([
                 'workspace_id' => $workspaceId,
                 'version_no' => $versionNo,
@@ -1634,10 +1850,18 @@ class WeddingWorkspaceService
     }
 
     /**
-     * @notes 更新流程内容（保留版本锁定状态）
+     * @notes 更新流程内容（保留版本锁定状态；已签署锁定快照不可改写）
      */
     private static function updateProgramContent(int $programId, array $acts, ?array $summary): void
     {
+        $target = OrderCeremonyProgram::where('id', $programId)->find();
+        if (!$target) {
+            throw new \RuntimeException('仪式流程版本不存在');
+        }
+        if ((int)$target->is_locked_snapshot === 1) {
+            throw new \RuntimeException('已签署锁定快照不可改写');
+        }
+
         $normalized = OrderCeremonyProgram::normalizeActs($acts);
         $data = [
             'acts_json' => self::encodeJson(self::toStorageActs($normalized)),

@@ -9,6 +9,7 @@ namespace app\common\model\wedding;
 
 use app\common\model\BaseModel;
 use app\common\service\FileService;
+use think\facade\Db;
 use think\model\concern\SoftDelete;
 
 /**
@@ -32,6 +33,33 @@ class OrderWeddingWorkspace extends BaseModel
     public const MEMORIAL_NONE = 'none';
     public const MEMORIAL_DRAFT = 'draft';
     public const MEMORIAL_PUBLISHED = 'published';
+
+    /**
+     * @var bool|null 进程内静态缓存：是否已存在四版本指针列
+     */
+    private static ?bool $versionPointerColumnsCache = null;
+
+    /**
+     * @notes 探测四版本指针列（published_version / live_version）是否已存在
+     * 进程内静态缓存 SHOW COLUMNS 结果；异常兜底返回 false，保证未跑迁移环境平稳降级。
+     */
+    public static function hasVersionPointerColumns(): bool
+    {
+        if (self::$versionPointerColumnsCache !== null) {
+            return self::$versionPointerColumnsCache;
+        }
+
+        try {
+            $prefix = (string)config('database.connections.mysql.prefix', 'la_');
+            $rows = Db::query('SHOW COLUMNS FROM `' . $prefix . 'order_wedding_workspace`');
+            $names = array_column($rows, 'Field');
+            $has = in_array('published_version', $names, true)
+                && in_array('live_version', $names, true);
+            return self::$versionPointerColumnsCache = (bool)$has;
+        } catch (\Throwable $error) {
+            return self::$versionPointerColumnsCache = false;
+        }
+    }
 
     /**
      * @notes 生成新人协同分享令牌（32 位随机十六进制）
@@ -99,7 +127,9 @@ class OrderWeddingWorkspace extends BaseModel
             'pad_console_code' => (string)($row['pad_console_code'] ?? ''),
             'pad_console_expire_at' => (int)($row['pad_console_expire_at'] ?? 0),
             'ceremony_status' => (string)($row['ceremony_status'] ?? self::CEREMONY_DRAFT),
+            'published_version' => (int)($row['published_version'] ?? 0),
             'confirmed_version' => (int)($row['confirmed_version'] ?? 0),
+            'live_version' => (int)($row['live_version'] ?? 0),
             'confirmed_at' => (int)($row['confirmed_at'] ?? 0),
             'confirmed_by_name' => (string)($row['confirmed_by_name'] ?? ''),
             'memorial_status' => (string)($row['memorial_status'] ?? self::MEMORIAL_NONE),

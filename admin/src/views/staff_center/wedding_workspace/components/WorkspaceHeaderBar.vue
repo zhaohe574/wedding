@@ -24,6 +24,14 @@
             <div v-if="hasDetail" class="ws-bar__badges">
                 <el-tag size="small" effect="plain">{{ orderStatusText }}</el-tag>
                 <el-tag size="small" effect="plain">V{{ versionNo }}</el-tag>
+                <el-tag
+                    v-if="liveVersion > 0 && liveVersion !== versionNo"
+                    size="small"
+                    type="success"
+                    effect="plain"
+                >
+                    现场执行 V{{ liveVersion }}
+                </el-tag>
                 <el-tag size="small" :type="ceremonyTagType">{{ ceremonyStatusText }}</el-tag>
                 <span v-if="dirty" class="ws-bar__dirty">● 未保存</span>
             </div>
@@ -119,6 +127,7 @@ defineProps<{
     hasDetail: boolean
     orderStatusText: string
     versionNo: number
+    liveVersion: number
     ceremonyStatusText: string
     ceremonyTagType: 'success' | 'warning' | 'info'
     dirty: boolean

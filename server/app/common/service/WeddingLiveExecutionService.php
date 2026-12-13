@@ -52,12 +52,14 @@ class WeddingLiveExecutionService
     {
         WeddingWorkspaceAccessService::assertStaffCanAccessOrder($staffId, $orderId, $isPlatformAdmin);
         $context = WeddingWorkspaceService::getOrInitWorkspace($orderId, $staffId, $isPlatformAdmin);
+        $workspace = $context['workspace'];
+        $executionProgramRow = WeddingWorkspaceService::resolveExecutionProgramRow((int)$workspace['id'], $workspace);
 
         return self::assembleSnapshot(
-            $context['workspace'],
+            $workspace,
             $context['order'],
             $context['role_context'],
-            $context['program']
+            $executionProgramRow ? OrderCeremonyProgram::formatRow($executionProgramRow) : null
         );
     }
 
@@ -75,7 +77,7 @@ class WeddingLiveExecutionService
             throw new \RuntimeException('订单不存在');
         }
 
-        $programRow = self::latestProgramRow((int)$workspace['id']);
+        $programRow = WeddingWorkspaceService::resolveExecutionProgramRow((int)$workspace['id'], $workspace);
         $crewMembers = WeddingWorkspaceAccessService::resolveRole(0, $orderId)['crew_members'];
 
         return self::assembleSnapshot(
@@ -168,20 +170,23 @@ class WeddingLiveExecutionService
      */
     public static function advanceLiveScene(int $workspaceId, int $sceneNo): array
     {
-        $program = OrderCeremonyProgram::where('workspace_id', $workspaceId)
-            ->order('version_no', 'desc')
-            ->find();
-        if (!$program) {
-            throw new \RuntimeException('仪式流程尚未编排');
+        $workspaceModel = OrderWeddingWorkspace::find($workspaceId);
+        if (!$workspaceModel) {
+            throw new \RuntimeException('婚礼协同主舱不存在');
         }
 
-        $programDto = OrderCeremonyProgram::formatRow($program->toArray());
+        $programRow = WeddingWorkspaceService::resolveExecutionProgramRow($workspaceId, $workspaceModel->toArray());
+        if (!$programRow) {
+            throw new \RuntimeException('仪式流程尚未发布执行版本');
+        }
+
+        $programDto = OrderCeremonyProgram::formatRow($programRow);
         $scenes = self::flattenScenes($programDto);
 
         // 先校验目标环节合法性，不合法直接抛异常，绝不写入数据库
         $resolved = self::resolveValidSceneTarget($scenes, $sceneNo);
 
-        OrderCeremonyProgram::where('id', (int)$program->id)->update([
+        OrderCeremonyProgram::where('id', (int)$programRow['id'])->update([
             'current_live_scene_no' => $resolved['current_live_scene_no'],
             'update_time' => time(),
         ]);
@@ -447,7 +452,7 @@ class WeddingLiveExecutionService
         }
         $order = $orderModel->toArray();
 
-        $programRow = self::latestProgramRow($workspaceId);
+        $programRow = WeddingWorkspaceService::resolveMemorialProgramRow($workspaceId, $workspace);
         $program = $programRow ? OrderCeremonyProgram::formatRow($programRow) : null;
 
         $groomName = (string)$workspace['groom_name'];
@@ -688,7 +693,7 @@ class WeddingLiveExecutionService
 
         $expireAt = (int)$workspace['pad_console_expire_at'];
         $workspaceId = (int)$workspace['id'];
-        $versions = self::computeLiveVersions($workspaceId, $programDto);
+        $versions = self::computeLiveVersions($workspaceId, $workspace, $programDto);
 
         return [
             'workspace' => $workspace,
@@ -732,13 +737,15 @@ class WeddingLiveExecutionService
     /**
      * @notes 计算现场同源三区块版本时间戳
      */
-    private static function computeLiveVersions(int $workspaceId, ?array $programDto = null): array
+    private static function computeLiveVersions(int $workspaceId, array $workspace, ?array $programDto = null): array
     {
+        if ($programDto === null) {
+            $executionRow = WeddingWorkspaceService::resolveExecutionProgramRow($workspaceId, $workspace);
+            $programDto = $executionRow !== null ? OrderCeremonyProgram::formatRow($executionRow) : null;
+        }
         $programUpdatedAt = $programDto !== null
             ? (int)($programDto['update_time'] ?? 0)
-            : (int)(OrderCeremonyProgram::where('workspace_id', $workspaceId)
-                ->order('version_no', 'desc')
-                ->value('update_time') ?: 0);
+            : 0;
 
         $timelineUpdatedAt = (int)(OrderDayTimeline::where('workspace_id', $workspaceId)->max('update_time') ?: 0);
         $propsUpdatedAt = (int)(OrderMaterialProp::where('workspace_id', $workspaceId)->max('update_time') ?: 0);
@@ -757,9 +764,9 @@ class WeddingLiveExecutionService
     private static function assembleLiveState(array $workspace, int $sinceTimelineAt, int $sincePropsAt): array
     {
         $workspaceId = (int)$workspace['id'];
-        $programRow = self::latestProgramRow($workspaceId);
+        $programRow = WeddingWorkspaceService::resolveExecutionProgramRow($workspaceId, $workspace);
         $programDto = $programRow ? OrderCeremonyProgram::formatRow($programRow) : null;
-        $versions = self::computeLiveVersions($workspaceId, $programDto);
+        $versions = self::computeLiveVersions($workspaceId, $workspace, $programDto);
 
         $undoneDelay = (int)(OrderDayTimeline::where('workspace_id', $workspaceId)
             ->where('is_done', 0)
@@ -942,17 +949,6 @@ class WeddingLiveExecutionService
             }
         }
         throw new \RuntimeException('场控口令生成失败，请稍后重试');
-    }
-
-    /**
-     * @notes 读取最新仪式流程版本原始行
-     */
-    private static function latestProgramRow(int $workspaceId): ?array
-    {
-        $row = OrderCeremonyProgram::where('workspace_id', $workspaceId)
-            ->order('version_no', 'desc')
-            ->find();
-        return $row ? $row->toArray() : null;
     }
 
     /**

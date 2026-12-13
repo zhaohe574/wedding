@@ -463,7 +463,7 @@ try {
         WeddingWorkspaceService::coupleSceneFeedback($shareToken, 0, 0, 1, 'done', '非法状态');
     }, '非法确认状态被拒绝');
 
-    $confirmed = WeddingWorkspaceService::coupleConfirmFinal($shareToken, 0, 0, '张三');
+    $confirmed = WeddingWorkspaceService::coupleConfirmFinal($shareToken, 0, 0, '张三', 1);
     $assertSame(1, (int)$confirmed['program']['is_locked_snapshot'], '签署后流程版本锁定为快照');
     $assertSame('confirmed', (string)$confirmed['workspace']['ceremony_status'], '签署后主舱状态为新人已确认');
     $assertSame(1, (int)$confirmed['workspace']['confirmed_version'], '主舱记录确认版本号');

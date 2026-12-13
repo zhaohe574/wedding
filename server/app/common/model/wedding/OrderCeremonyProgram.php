@@ -50,9 +50,22 @@ class OrderCeremonyProgram extends BaseModel
             'acts' => $acts,
             'current_live_scene_no' => (int)($row['current_live_scene_no'] ?? 0),
             'is_locked_snapshot' => (int)($row['is_locked_snapshot'] ?? 0),
+            'content_hash' => self::computeContentHash($acts),
             'create_time' => (int)($row['create_time'] ?? 0),
             'update_time' => (int)($row['update_time'] ?? 0),
         ];
+    }
+
+    /**
+     * @notes 纯静态指纹计算：对 normalizeActs 结果做确定性 JSON 编码后取 sha256
+     * @param array $acts
+     * @return string
+     */
+    public static function computeContentHash(array $acts): string
+    {
+        $normalized = self::normalizeActs($acts);
+        $json = json_encode($normalized, JSON_UNESCAPED_UNICODE);
+        return hash('sha256', $json === false ? '' : $json);
     }
 
     /**

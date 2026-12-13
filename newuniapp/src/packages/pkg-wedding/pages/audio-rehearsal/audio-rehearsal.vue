@@ -688,13 +688,20 @@ async function submitSign() {
     try {
         const res = await confirmWeddingProgramFinal({
             ...params(),
-            ...(signName.value.trim() ? { confirmed_by_name: signName.value.trim() } : {})
+            ...(signName.value.trim() ? { confirmed_by_name: signName.value.trim() } : {}),
+            expected_version_no: Number(program.value?.version_no || 0),
+            expected_content_hash: program.value?.content_hash || ''
         })
         workspace.value = res.workspace
         program.value = res.program
         signVisible.value = false
         haptic('medium')
         toast.success('终版方案已锁定')
+    } catch (err: any) {
+        // 版本不匹配 / 内容已更新时，关闭签署框并自动重新加载最新流程提示用户核对
+        signVisible.value = false
+        await load()
+        toast.error(String(err?.message || '操作失败'))
     } finally {
         signing.value = false
     }

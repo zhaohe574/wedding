@@ -283,7 +283,9 @@ export interface WeddingWorkspaceDto {
     pad_console_code: string
     pad_console_expire_at: number
     ceremony_status: WeddingCeremonyStatus
+    published_version?: number
     confirmed_version: number
+    live_version?: number
     confirmed_at: number
     confirmed_by_name: string
     memorial_status: WeddingMemorialStatus
@@ -347,6 +349,7 @@ export interface WeddingCeremonyProgramDto {
     acts: WeddingProgramActItem[]
     current_live_scene_no: number
     is_locked_snapshot: 0 | 1
+    content_hash?: string
     create_time: number
     update_time: number
 }

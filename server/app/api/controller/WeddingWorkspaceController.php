@@ -160,7 +160,9 @@ class WeddingWorkspaceController extends BaseApiController
                 $this->shareTokenParam(),
                 $this->userId,
                 (int)$this->request->param('order_id', 0),
-                trim((string)$this->request->param('confirmed_by_name', ''))
+                trim((string)$this->request->param('confirmed_by_name', '')),
+                (int)$this->request->param('expected_version_no', 0),
+                trim((string)$this->request->param('expected_content_hash', ''))
             );
         });
     }
