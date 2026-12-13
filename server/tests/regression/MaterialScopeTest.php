@@ -46,9 +46,10 @@ final class MaterialScopeTest
         $this->assertContains('UploadService::image($cid, $sourceId)', $source, '后台图片上传必须写入解析后的上传者ID');
         $this->assertContains('UploadService::video($cid, $sourceId)', $source, '后台视频上传必须写入解析后的上传者ID');
         $this->assertContains('UploadService::file($cid, $sourceId)', $source, '后台文件上传必须写入解析后的上传者ID');
-        $this->assertSame(3, substr_count($source, 'FileLogic::resolveUploadCateId'), '后台上传必须先解析自动分组');
-        $this->assertSame(3, substr_count($source, 'FileLogic::resolveUploadSourceId'), '后台上传必须先解析上传者ID（公共素材固定为0）');
-        $this->assertSame(3, substr_count($source, "post('scope', FileLogic::SCOPE_MINE)"), '后台上传必须读取素材空间范围参数');
+        $this->assertContains('UploadService::audio($cid, $sourceId', $source, '后台音频上传必须写入解析后的上传者ID');
+        $this->assertSame(4, substr_count($source, 'FileLogic::resolveUploadCateId'), '后台上传必须先解析自动分组');
+        $this->assertSame(4, substr_count($source, 'FileLogic::resolveUploadSourceId'), '后台上传必须先解析上传者ID（公共素材固定为0）');
+        $this->assertSame(4, substr_count($source, "post('scope', FileLogic::SCOPE_MINE)"), '后台上传必须读取素材空间范围参数');
     }
 
     private function testMaterialListsUseVisibleScope(): void
@@ -76,7 +77,7 @@ final class MaterialScopeTest
         $this->assertContains('self::applyVisibleScope($query, $adminId, $adminInfo, self::SCOPE_MINE);', $source, '非管理员素材校验必须显式使用个人空间范围');
         $this->assertContains('无权限操作部分素材', $source, '越权操作必须返回明确错误');
         $this->assertContains('该分组包含无权限操作的素材，无法删除', $source, '删除分组必须拦截包含不可操作素材的分组');
-        $this->assertSame(6, substr_count($controller, '$this->adminId, $this->adminInfo'), '素材操作控制器必须传入当前后台账号上下文');
+        $this->assertSame(7, substr_count($controller, '$this->adminId, $this->adminInfo'), '素材操作控制器必须传入当前后台账号上下文');
     }
 
     private function testFrontendUploadVisibilityUsesStaffBinding(): void

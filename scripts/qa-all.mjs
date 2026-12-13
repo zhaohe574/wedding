@@ -33,6 +33,8 @@ const collectPhpFiles = (dir, files = []) => {
 
 // 跨端契约使用守卫：状态映射唯一事实源（STATUS-001）、金额格式化收敛（FORMAT-001）
 run('node', ['scripts/check-contract-usage.mjs'])
+run('node', ['newuniapp/scripts/check-pages.mjs'])
+run('node', ['newuniapp/scripts/check-staff-guard.mjs'])
 run('node', ['scripts/audit/check-admin-endpoints.mjs', '--strict'])
 run('node', ['scripts/audit/check-admin-permissions.mjs', '--strict'])
 // QA 资产化：把审计期的临时验证脚本沉淀为长期回归项（源码级，不依赖 DB / 构建产物）
@@ -66,7 +68,7 @@ run('npm', ['run', 'schema:check'])
 for (const test of ['SchemaMigrationManifestTest', 'CrontabResilienceTest', 'WeddingProgramVersionStateTest', 'WeddingLiveAdvanceSceneValidationTest', 'MaterialReferenceProtectionTest', 'OrderCompletionPipelineTest', 'WeddingLiveSyncRevisionTest', 'OrderRefundShortTransactionTest', 'TestDbIsolationGuardTest']) {
     run(php, [path.join(root, `server/tests/unit/${test}.php`)])
 }
-run('node', ['--test', 'admin/tests/wedding-workspace-order-guard.test.mjs', 'pc/tests/soundpad-session.test.mjs', 'pc/tests/live-sync-guard.test.mjs', 'newuniapp/tests/booking-preview-guard.test.mjs', 'newuniapp/tests/offline-cockpit-cache.test.mjs'])
+run('node', ['--test', 'admin/tests/wedding-workspace-order-guard.test.mjs', 'pc/tests/soundpad-session.test.mjs', 'pc/tests/live-sync-guard.test.mjs', 'newuniapp/tests/booking-preview-guard.test.mjs', 'newuniapp/tests/offline-cockpit-cache.test.mjs', 'tests/qa/contract_usage_and_guards.test.mjs'])
 
 const phpDirs = [
     path.join(root, 'server/app'),

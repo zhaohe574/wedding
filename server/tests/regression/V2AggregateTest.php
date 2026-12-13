@@ -180,7 +180,6 @@ final class V2AggregateTest
         $statuses = [
             'STATUS_PENDING_CONFIRM',
             'STATUS_PENDING_PAY',
-            'STATUS_IN_SERVICE',
             'STATUS_COMPLETED',
             'STATUS_REVIEWED',
             'STATUS_CANCELLED',
@@ -193,6 +192,14 @@ final class V2AggregateTest
                 "动作矩阵必须显式引用 Order::{$status}"
             );
         }
+
+        // 服务中状态不再由动作矩阵直接引用 Order::STATUS_IN_SERVICE，
+        // 而是消费 OrderLogic::getOrderDetail 下发的 can_user_complete 标志
+        // （该标志由 Order::STATUS_IN_SERVICE && Order::canUserCompleteService() 计算）。
+        $this->assert(
+            str_contains($source, "'confirm_complete' => (int)(\$detail['can_user_complete'] ?? 0) === 1"),
+            '动作矩阵必须通过 can_user_complete 覆盖服务中状态的确认完成按钮'
+        );
 
         foreach (['pay', 'cancel', 'confirm_complete', 'apply_refund', 'delete', 'change_date', 'pause', 'review'] as $key) {
             $this->assert(

@@ -292,7 +292,7 @@ final class PaymentScheduleReliabilityTest
     private function testNotifySourceVerificationEntrypointsExist(): void
     {
         $wechatSource = $this->readSource('app/common/service/pay/WeChatPayService.php');
-        $this->assertContains('$server = $this->app->getServer();', $wechatSource, '微信支付通知必须经过 EasyWeChat server 验签入口');
+        $this->assertContains('$server = $this->getApp()->getServer();', $wechatSource, '微信支付通知必须经过 EasyWeChat server 验签入口');
         $this->assertContains('source_verified', $wechatSource, '微信支付业务上下文必须标记已通过通知来源校验');
         $this->assertNotContains('pay_status === OrderPayment::STATUS_PAID', $wechatSource, '微信已支付重复通知也必须进入 Payment 幂等校验，不可在服务层直接短路');
         $this->assertContains('$message->toArray()', $wechatSource, 'SDK 消息必须通过公开接口读取退款字段');

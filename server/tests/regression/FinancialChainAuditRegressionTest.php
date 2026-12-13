@@ -686,7 +686,7 @@ final class FinancialChainAuditRegressionTest
             '过滤后为空也必须先回滚再报错');
 
         $staffSource = $this->readSource('app/api/logic/StaffCenterLogic.php');
-        $listsBody = $this->extractFunctionBody($staffSource, 'settlementLists');
+        $listsBody = $this->extractFunctionBody($staffSource, 'settlementListsByStaffId');
         $this->assertContains("(int)(\$params['only_due'] ?? 0) === 1", $listsBody,
             '人员端结算列表必须支持 only_due 筛选');
         $this->assertContains("'summary' => self::buildSettlementSummary(\$staffId)", $listsBody,

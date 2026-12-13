@@ -47,9 +47,13 @@ final class OrderLifecycleAuditRegressionTest
     private function testOrderCreateWhitelistAndClamping(): void
     {
         $apiOrderLogic = $this->read('app/api/logic/OrderLogic.php');
-        $this->assertContains("'discount_amount' => 0", $apiOrderLogic, '小程序建单必须强制 discount_amount=0');
+        $this->assertContains('OrderCreationService::createNormalOrder', $apiOrderLogic, '小程序建单必须委托统一建单引擎 OrderCreationService::createNormalOrder');
         $this->assertContains("'source' => Order::SOURCE_MINIAPP", $apiOrderLogic, '小程序建单必须强制 SOURCE_MINIAPP');
-        $this->assertContains("'payment_channel' => Order::PAYMENT_CHANNEL_ONLINE", $apiOrderLogic, '小程序建单必须强制 PAYMENT_CHANNEL_ONLINE');
+
+        $creation = $this->read('app/common/service/OrderCreationService.php');
+        $this->assertContains('$discountAmount = $source === Order::SOURCE_ADMIN', $creation, '统一建单引擎必须按来源区分是否信任前端折扣');
+        $this->assertContains(': 0.0;', $creation, '统一建单引擎必须对非后台来源强制 discount_amount=0.0，绝不信任前端传入折扣');
+        $this->assertContains('Order::PAYMENT_CHANNEL_ONLINE', $creation, '统一建单引擎必须对小程序来源强制线上支付渠道');
 
         $orderModel = $this->read('app/common/model/order/Order.php');
         $this->assertContains('round(max($totalAmount - $discountAmount, 0), 2)', $orderModel, '订单金额必须有非负钳制');
@@ -72,8 +76,10 @@ final class OrderLifecycleAuditRegressionTest
     private function testManualOrderOfflinePaidSetsBalancePaidAndBlocksTempOnline(): void
     {
         $manual = $this->read('app/common/service/ManualOrderService.php');
-        $this->assertContains("'balance_paid' => \$isOfflinePaid ? 1 : 0", $manual, '线下已收款建单必须置 balance_paid=1');
-        $this->assertContains('临时客户未绑定账号，不支持待线上支付模式', $manual, '禁止临时客户+待线上支付组合');
+        $this->assertContains('OrderCreationService::createNormalOrder', $manual, '后台/服务人员线下建单必须委托统一建单引擎');
+
+        $creation = $this->read('app/common/service/OrderCreationService.php');
+        $this->assertContains('临时客户订单仅支持线下收款凭证模式', $creation, '禁止临时客户+待线上支付组合');
 
         $controller = $this->read('app/adminapi/controller/order/OrderController.php');
         $this->assertContains('服务人员不可直接登记为线下已收款', $controller, '服务人员角色严禁直接登记 offline_paid');

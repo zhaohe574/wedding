@@ -27,8 +27,8 @@ export const STAFF_DETAIL_PATH = '/packages/pkg-catalog/pages/staff-detail/staff
 /** 人员详情页的新旧路径（旧包 / 后台历史数据仍可能给出） */
 const STAFF_DETAIL_PATHS = new Set([
     STAFF_DETAIL_PATH,
-    '/pages/staff_detail/staff_detail',
-    '/packages/pages/staff_detail/staff_detail'
+    '/pages/staff_detail/staff_detail', // route-ignore 旧包历史兼容路径
+    '/packages/pages/staff_detail/staff_detail' // route-ignore 旧包历史兼容路径
 ])
 
 /** 微信分享类场景值（含朋友圈单页、长按识别等） */

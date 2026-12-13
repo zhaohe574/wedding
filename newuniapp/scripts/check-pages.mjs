@@ -16,11 +16,44 @@
 
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
 import { dirname, join, resolve, relative } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const ROOT = resolve(__dirname, '..')
 const SRC = join(ROOT, 'src')
+
+/**
+ * 校验源码中引用的一个路由字面量是否有效。
+ *
+ * - 以 `/` 结尾的视为「目录前缀」：只要注册表里存在至少一个以它开头的页面即放行，
+ *   拼错的前缀（如 `/packages/pkg-order/pages/nonexistent/`）依然阻断。
+ * - 其余视为「叶节点页面路径」：必须精确命中注册表。
+ *
+ * @param {string} route
+ * @param {Set<string>|Map<string, unknown>} registeredRoutes
+ * @returns {{ ok: boolean, kind: 'prefix'|'page', reason?: string }}
+ */
+export function validateRouteReference(route, registeredRoutes) {
+    const keys =
+        registeredRoutes instanceof Map ? [...registeredRoutes.keys()] : [...(registeredRoutes || [])]
+
+    if (typeof route === 'string' && route.endsWith('/')) {
+        const hit = keys.some((key) => typeof key === 'string' && key.startsWith(route))
+        if (hit) return { ok: true, kind: 'prefix' }
+        return {
+            ok: false,
+            kind: 'prefix',
+            reason: `没有任何已注册页面以该前缀开头：${route}`
+        }
+    }
+
+    const exists =
+        registeredRoutes instanceof Map
+            ? registeredRoutes.has(route)
+            : Boolean(registeredRoutes && registeredRoutes.has(route))
+    if (exists) return { ok: true, kind: 'page' }
+    return { ok: false, kind: 'page', reason: `页面未注册：${route}` }
+}
 
 /** 去掉 pages.json 里的 // 与 /* *\/ 注释（uni-app 允许注释） */
 function stripJsonComments(text) {
@@ -77,6 +110,7 @@ function stripJsonComments(text) {
     return out
 }
 
+function main() {
 const pagesJsonPath = join(SRC, 'pages.json')
 if (!existsSync(pagesJsonPath)) {
     console.error('找不到 src/pages.json')
@@ -164,6 +198,7 @@ const PATH_RE = /['"`](\/(?:pages|packages)\/[A-Za-z0-9_\-/]+)['"`]/g
 const IGNORE_MARK = 'route-ignore'
 
 const referenced = new Map() // route -> Set(file)
+const referencedPrefixes = new Map() // 以 / 结尾的目录前缀 -> Set(file)
 for (const file of walk(SRC)) {
     const content = readFileSync(file, 'utf8')
     for (const line of content.split(/\r?\n/)) {
@@ -174,15 +209,24 @@ for (const file of walk(SRC)) {
             const route = m[1]
             // 只看像页面路径的（至少 3 段），排除资源目录
             if (route.split('/').filter(Boolean).length < 3) continue
-            if (!referenced.has(route)) referenced.set(route, new Set())
-            referenced.get(route).add(relative(ROOT, file).split('\\').join('/'))
+            const bucket = route.endsWith('/') ? referencedPrefixes : referenced
+            if (!bucket.has(route)) bucket.set(route, new Set())
+            bucket.get(route).add(relative(ROOT, file).split('\\').join('/'))
         }
     }
 }
 
 for (const [route, files] of referenced) {
-    if (!registered.has(route)) {
+    const result = validateRouteReference(route, registered)
+    if (!result.ok) {
         errors.push(`引用了未注册的页面：${route}\n     出现在：${[...files].join(', ')}`)
+    }
+}
+
+for (const [route, files] of referencedPrefixes) {
+    const result = validateRouteReference(route, registered)
+    if (!result.ok) {
+        errors.push(`引用了无效的页面前缀：${route}\n     出现在：${[...files].join(', ')}`)
     }
 }
 
@@ -282,5 +326,12 @@ if (errors.length) {
 
 console.log(
     `页面路由校验通过：注册 ${registered.size} 页 / 引用 ${referenced.size} 个路径` +
+        ` / ${referencedPrefixes.size} 个前缀` +
         (unused.length ? `（${unused.length} 页仅通过 tabBar 或代码拼接进入）` : '')
 )
+}
+
+const isMainModule =
+    Boolean(process.argv[1]) && pathToFileURL(resolve(process.argv[1])).href === import.meta.url
+
+if (isMainModule) main()

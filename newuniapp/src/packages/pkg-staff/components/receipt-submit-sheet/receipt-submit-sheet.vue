@@ -105,6 +105,7 @@
  * 凭证只上传一次（uri 交给服务端），url 仅用于本地预览。
  */
 import { computed, ref, watch } from 'vue'
+import { formatMoney, type MoneyLike } from '@shared/utils/format'
 import { uploadImage } from '@/api/app'
 import { chooseImages } from '@/composables/useChooseImage'
 import { toast } from '@/composables/useToast'
@@ -150,8 +151,7 @@ const submitting = ref(false)
 let submitKey = newStaffSubmitKey('rcpt')
 
 function money(value: unknown): string {
-    const n = Number(value ?? 0)
-    return (Number.isFinite(n) ? n : 0).toFixed(2)
+    return formatMoney(value as MoneyLike)
 }
 
 function pickPhase(value: number): void {

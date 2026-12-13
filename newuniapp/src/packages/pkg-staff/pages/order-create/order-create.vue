@@ -682,6 +682,7 @@
  */
 import { computed, reactive, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
+import { formatMoney, type MoneyLike } from '@shared/utils/format'
 import {
     staffCommercialOrderCreate,
     staffManualOrderCreate,
@@ -815,8 +816,7 @@ function getTodayStr(): string {
 const today = ref(getTodayStr())
 
 function money(value: unknown): string {
-    const n = Number(value ?? 0)
-    return (Number.isFinite(n) ? n : 0).toFixed(2)
+    return formatMoney(value as MoneyLike)
 }
 
 const depositAmount = computed(() => Number(quote.value?.deposit_amount || 0))
@@ -1297,7 +1297,7 @@ async function submitCommercial(): Promise<void> {
             service_address: commercialForm.service_address.trim(),
             contact_name: commercialForm.contact_name.trim(),
             contact_mobile: commercialForm.contact_mobile.trim(),
-            pay_amount: Number(Number(commercialForm.pay_amount).toFixed(2)),
+            pay_amount: Number(formatMoney(commercialForm.pay_amount)),
             commercial_pay_mode: 'pending',
             admin_remark: commercialForm.admin_remark.trim(),
             submit_key: commercialSubmitKey,

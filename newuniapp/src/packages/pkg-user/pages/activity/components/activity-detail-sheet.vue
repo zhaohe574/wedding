@@ -155,9 +155,7 @@
                     <view class="row">
                         <text class="row__k">申请金额</text>
                         <text class="row__v t-num"
-                            >¥{{
-                                Number(item.latest_refund.refund_amount || 0).toFixed(2)
-                            }}</text
+                            >¥{{ formatMoney(item.latest_refund.refund_amount) }}</text
                         >
                     </view>
                     <view
@@ -166,9 +164,7 @@
                     >
                         <text class="row__k">实退金额</text>
                         <text class="row__v t-num"
-                            >¥{{
-                                Number(item.latest_refund.actual_refund_amount).toFixed(2)
-                            }}</text
+                            >¥{{ formatMoney(item.latest_refund.actual_refund_amount) }}</text
                         >
                     </view>
                     <view v-if="item.latest_refund.audit_remark" class="row">
@@ -215,6 +211,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { formatMoney } from '@shared/utils/format'
 import type { ActivityRegistrationVO } from '@/api/types/activity'
 import { toast } from '@/composables/useToast'
 import ActivityQrCanvas from './activity-qr-canvas.vue'

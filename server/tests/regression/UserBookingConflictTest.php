@@ -117,20 +117,25 @@ final class UserBookingConflictTest
     {
         $apiOrder = $this->readSource('app/api/logic/OrderLogic.php');
         $createBody = $this->extractFunctionBody($apiOrder, 'createOrder');
-        $this->assertContains('UserBookingConflictService::acquireForItems', $createBody, '小程序下单必须先获取用户日期锁');
-        $this->assertContains('Order::createOrder', $createBody, '小程序下单必须走订单创建入口');
+        $this->assertContains('OrderCreationService::createNormalOrder', $createBody, '小程序下单必须委托统一建单引擎');
+
+        $creation = $this->readSource('app/common/service/OrderCreationService.php');
+        $this->assertContains('UserBookingConflictService::acquireForItems', $creation, '统一建单引擎必须先获取用户日期锁');
+        $this->assertContains('UserBookingConflictService::lockUserScope($userId)', $creation, '统一建单引擎必须在事务内做用户维度当前读');
+        $this->assertContains("UserBookingConflictService::assertItemsBookable(\$userId, \$selection['selected_items']", $creation, '统一建单引擎必须校验重复预约');
+        $this->assertContains('UserBookingConflictService::releaseLocks($guardLocks)', $creation, '统一建单引擎必须释放用户日期锁');
 
         $order = $this->readSource('app/common/model/order/Order.php');
         $this->assertContains('UserBookingConflictService::lockUserScope($userId)', $order, '订单创建必须在事务内做用户维度当前读');
         $this->assertContains('UserBookingConflictService::assertItemsBookable($userId, $selectedItems', $order, '订单创建必须校验重复预约');
 
         $manual = $this->readSource('app/common/service/ManualOrderService.php');
-        $this->assertContains('UserBookingConflictService::lockUserScope($userId)', $manual, '后台/服务人员录单必须做用户维度当前读');
+        $this->assertContains('UserBookingConflictService::lockUserScope($targetUserId)', $manual, '后台/服务人员录单必须做用户维度当前读');
         $this->assertContains('UserBookingConflictService::acquireForItems', $manual, '后台/服务人员录单必须获取用户日期锁');
         $this->assertContains('UserBookingConflictService::assertItemsBookable', $manual, '后台/服务人员录单必须校验重复预约');
 
         $staffManual = $this->readSource('app/common/service/StaffManualOrderService.php');
-        $this->assertContains('UserBookingConflictService::acquireForItems', $staffManual, '服务人员录单的外层事务必须持有用户日期锁');
+        $this->assertContains('OrderCreationService::createNormalOrder', $staffManual, '服务人员录单必须委托统一建单引擎持有用户日期锁');
 
         $adminOrder = $this->readSource('app/adminapi/logic/order/OrderLogic.php');
         $addBody = $this->extractFunctionBody($adminOrder, 'add');
@@ -169,8 +174,8 @@ final class UserBookingConflictTest
 
     private function testLockCoversCommit(): void
     {
-        $apiOrder = $this->readSource('app/api/logic/OrderLogic.php');
-        $createBody = $this->extractFunctionBody($apiOrder, 'createOrder');
+        $creation = $this->readSource('app/common/service/OrderCreationService.php');
+        $createBody = $this->extractFunctionBody($creation, 'createNormalOrder');
         $acquirePos = strpos($createBody, 'UserBookingConflictService::acquireForItems');
         $commitPos = strpos($createBody, 'Db::commit()');
         $releasePos = strpos($createBody, 'UserBookingConflictService::releaseLocks($guardLocks)');

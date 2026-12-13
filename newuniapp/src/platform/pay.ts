@@ -9,6 +9,7 @@
  * 这里改为弹出本地测试面板，不调用 wx.requestPayment。
  */
 
+import { formatMoney } from '@shared/utils/format'
 import { mockConfirmPay } from '@/api/pay'
 import type { MockPayConfig } from '@/api/types/pay'
 
@@ -33,7 +34,8 @@ function toastMockError(err: any) {
 function requestMockPayment(config: MockPayConfig): Promise<PayResult> {
     return new Promise((resolve) => {
         const amount = Number(config.amount ?? 0)
-        const amountText = Number.isFinite(amount) && amount > 0 ? `¥${amount.toFixed(2)}` : ''
+        const amountText =
+            Number.isFinite(amount) && amount > 0 ? formatMoney(amount, { symbol: '¥' }) : ''
         uni.showActionSheet({
             alertText: ['测试沙箱支付', amountText, config.subject].filter(Boolean).join(' · '),
             itemList: [

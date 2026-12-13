@@ -1,3 +1,4 @@
+import { formatMoney } from '@shared/utils/format'
 import type { StaffPackageRegionPriceItem } from '@/api/staff-center'
 
 export const REGION_LEVEL_PROVINCE = 1 as const
@@ -52,7 +53,7 @@ export function buildRegionGroupKey(item: {
     if (item.region_level === REGION_LEVEL_CITY) {
         return `2:${item.city_code}`
     }
-    return `3:${item.city_code}:${Number(item.price || 0).toFixed(2)}`
+    return `3:${item.city_code}:${formatMoney(item.price || 0)}`
 }
 
 /** 清洗后端或编辑态的 region_prices，口径与 PackageRegionPriceService::normalizeRegionPrices 一致 */
@@ -266,8 +267,7 @@ export function getLevelShortLabel(level: number): string {
 
 export function formatMoneyNum(value: number): string {
     const rounded = Math.round(Number(value || 0) * 100) / 100
-    if (Number.isInteger(rounded)) return String(rounded)
-    return rounded.toFixed(2).replace(/0$/, '')
+    return formatMoney(rounded, { trimZeros: true })
 }
 
 export function formatPriceDiff(price: number, basePrice: number): string {

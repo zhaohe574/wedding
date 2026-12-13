@@ -77,15 +77,15 @@ check('GOV-003', 'PC 全局主题不得回退到脚手架蓝色', () => {
     assertNotIncludes(vars, blue, `PC theme still contains scaffold color ${blue}`)
     assertNotIncludes(app, blue, `PC app loading indicator still contains scaffold color ${blue}`)
   }
-  assertIncludes(vars, '--color-primary: #d8b16a;', 'PC primary color must match enterprise gold')
+  assertIncludes(vars, '--color-primary: #c6a15b;', 'PC primary color must match enterprise gold')
   assertIncludes(vars, '--el-color-primary: var(--color-primary);', 'Element Plus primary color must follow PC theme token')
 })
 
 check('GOV-004', 'PC 首页首屏必须提供展示型联系入口，不新增预约下单链路', () => {
   const page = read('pc', 'pages', 'index.vue')
-  assertIncludes(page, 'enterprise-hero__actions', 'PC hero must expose first-screen action area')
-  assertIncludes(page, 'href="#contact"', 'PC hero action must lead to contact section')
-  assertIncludes(page, '联系顾问', 'PC hero action copy should be contact-oriented')
+  assertIncludes(page, 'pc-hero__qr-card', 'PC hero must expose first-screen display contact entry (scan-to-miniprogram card)')
+  assertIncludes(page, 'openQrDialog', 'PC hero contact entry must open the miniprogram QR dialog')
+  assertIncludes(page, 'MINI PROGRAM', 'PC hero contact entry copy should be miniprogram-oriented')
   assertNotIncludes(page, '/order/', 'PC home must not add order flow route')
   assertNotIncludes(page, '/pay/', 'PC home must not add payment flow route')
 })
@@ -170,7 +170,7 @@ check('GOV-007', 'CRM P1 四条链路必须保持前后端契约闭环', () => {
   assertIncludes(warningModel, 'STATUS_HANDLED = 1', 'loss warning status must include handled')
   assertIncludes(warningLogic, 'InternalNotificationService', '流失预警必须使用验证关联账号的通知入口')
   assertIncludes(warningLogic, 'generateAndPushForCrontab', 'loss warning cron flow must stay available')
-  assertIncludes(warningLogic, 'self::push([], 0, [])', 'loss warning cron flow must push pending warnings')
+  assertIncludes(warningLogic, 'self::push([], 0, [], true)', 'loss warning cron flow must push pending warnings')
 })
 
 check('GOV-008', '移动端反馈治理必须有统一工具且清理 BasePicker 孤儿组件', () => {

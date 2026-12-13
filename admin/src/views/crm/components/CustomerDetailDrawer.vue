@@ -58,7 +58,7 @@
                             <span>跟进 {{ Number(detail.follow_count || 0) }} 次</span>
                             <span>未跟进 {{ Number(detail.days_no_follow || 0) }} 天</span>
                             <span>下次跟进：{{ detail.next_follow_time_text || '未设置' }}</span>
-                            <span>真实订单：{{ Number(detail.real_order_count || 0) }} 笔 / ¥{{ Number(detail.real_total_amount || 0).toFixed(2) }}</span>
+                            <span>真实订单：{{ Number(detail.real_order_count || 0) }} 笔 / ¥{{ formatMoney(detail.real_total_amount) }}</span>
                         </div>
                     </div>
 
@@ -251,8 +251,8 @@
                             <el-table-column label="服务日期" prop="service_date" width="110" />
                             <el-table-column label="总额 / 实付" min-width="130">
                                 <template #default="{ row }">
-                                    ¥{{ Number(row.pay_amount || 0).toFixed(2) }} /
-                                    <span class="text-success">¥{{ Number(row.paid_amount || 0).toFixed(2) }}</span>
+                                    ¥{{ formatMoney(row.pay_amount) }} /
+                                    <span class="text-success">¥{{ formatMoney(row.paid_amount) }}</span>
                                 </template>
                             </el-table-column>
                             <el-table-column label="订单状态" prop="order_status_desc" width="95" />
@@ -321,6 +321,7 @@
 </template>
 
 <script lang="ts" setup>
+import { formatMoney } from '@shared/utils/format'
 import { ElMessage } from 'element-plus'
 
 import { customerDetail } from '@/api/crm/customer'

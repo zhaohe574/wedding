@@ -1,3 +1,4 @@
+import { formatMoney } from '@shared/utils/format'
 import type { ActivityRegistrationVO } from '@/api/types/activity'
 
 export type ActivityBadgeTone =
@@ -190,7 +191,7 @@ export function resolveBannerInfo(
         const amt = Number(r.latest_refund?.refund_amount ?? r.pay_amount ?? 0)
         return {
             tone: 'info',
-            text: amt > 0 ? `退款处理中，预计退回 ¥${amt.toFixed(2)}` : '退款处理中，请留意到账通知'
+            text: amt > 0 ? `退款处理中，预计退回 ${formatMoney(amt, { symbol: '¥' })}` : '退款处理中，请留意到账通知'
         }
     }
     if (status === 5) {
