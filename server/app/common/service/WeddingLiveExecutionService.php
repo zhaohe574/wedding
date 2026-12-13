@@ -126,6 +126,43 @@ class WeddingLiveExecutionService
     // ------------------------------------------------------------------
 
     /**
+     * @notes 校验并定位目标现场环节（sceneNo=0 允许复位，否则必须命中现有环节）
+     * @return array{current_live_scene_no:int,current_scene:?array,next_scene:?array}
+     */
+    public static function resolveValidSceneTarget(array $scenes, int $sceneNo): array
+    {
+        if ($sceneNo < 0) {
+            throw new \RuntimeException('目标环节编号非法');
+        }
+
+        $currentScene = null;
+        $nextScene = null;
+        foreach ($scenes as $scene) {
+            if (!is_array($scene)) {
+                continue;
+            }
+            $no = (int)($scene['scene_no'] ?? 0);
+            if ($no === $sceneNo) {
+                $currentScene = $scene;
+                continue;
+            }
+            if ($no > $sceneNo && ($nextScene === null || $no < (int)$nextScene['scene_no'])) {
+                $nextScene = $scene;
+            }
+        }
+
+        if ($sceneNo > 0 && $currentScene === null) {
+            throw new \RuntimeException('目标环节不存在');
+        }
+
+        return [
+            'current_live_scene_no' => $sceneNo,
+            'current_scene' => $currentScene,
+            'next_scene' => $nextScene,
+        ];
+    }
+
+    /**
      * @notes 推进最新仪式流程的现场环节游标
      * @return array{current_live_scene_no:int,current_scene:?array,next_scene:?array}
      */
@@ -138,32 +175,18 @@ class WeddingLiveExecutionService
             throw new \RuntimeException('仪式流程尚未编排');
         }
 
-        $sceneNo = max(0, $sceneNo);
-        OrderCeremonyProgram::where('id', (int)$program->id)->update([
-            'current_live_scene_no' => $sceneNo,
-            'update_time' => time(),
-        ]);
-
         $programDto = OrderCeremonyProgram::formatRow($program->toArray());
         $scenes = self::flattenScenes($programDto);
 
-        $currentScene = null;
-        $nextScene = null;
-        foreach ($scenes as $scene) {
-            if ((int)$scene['scene_no'] === $sceneNo) {
-                $currentScene = $scene;
-                continue;
-            }
-            if ((int)$scene['scene_no'] > $sceneNo && $nextScene === null) {
-                $nextScene = $scene;
-            }
-        }
+        // 先校验目标环节合法性，不合法直接抛异常，绝不写入数据库
+        $resolved = self::resolveValidSceneTarget($scenes, $sceneNo);
 
-        return [
-            'current_live_scene_no' => $sceneNo,
-            'current_scene' => $currentScene,
-            'next_scene' => $nextScene,
-        ];
+        OrderCeremonyProgram::where('id', (int)$program->id)->update([
+            'current_live_scene_no' => $resolved['current_live_scene_no'],
+            'update_time' => time(),
+        ]);
+
+        return $resolved;
     }
 
     /**

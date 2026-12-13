@@ -62,6 +62,8 @@ let pendingSeekSec: number | null = null
 let rampTimer: ReturnType<typeof setInterval> | null = null
 let rampResolve: (() => void) | null = null
 let endedListener: (() => void) | null = null
+/** 会话代次：reset() 时递增，异步淡出回调据此判断是否已被切场/退场打断 */
+let sessionEpoch = 0
 
 function clampVolume(value: number): number {
     return Math.min(1, Math.max(0, value))
@@ -337,12 +339,14 @@ function swellTo(target = 1.0, durationMs = 800): void {
 }
 
 /** 仅平滑淡出暂停，不切歌且保持音量复位（应急静音 / 主持临时加词 / 无音乐环节） */
-async function fadeOutOnly(durationMs = 1800): Promise<void> {
+async function fadeOutOnly(durationMs = 1800): Promise<boolean> {
+    const epoch = sessionEpoch
     if (!ctx || !state.playing) {
         pause()
-        return
+        return true
     }
     await rampVolume(0, durationMs)
+    if (epoch !== sessionEpoch) return false
     try {
         ctx.pause()
     } catch {
@@ -356,12 +360,15 @@ async function fadeOutOnly(durationMs = 1800): Promise<void> {
     }
     state.volume = DEFAULT_VOLUME
     state.isDucked = false
+    return true
 }
 
 /** 平滑淡出至 0 后暂停，并把音量复位到默认值供下次播放 */
-async function fadeOutAndPause(durationMs = 2800): Promise<void> {
-    if (!ctx) return
+async function fadeOutAndPause(durationMs = 2800): Promise<boolean> {
+    const epoch = sessionEpoch
+    if (!ctx) return true
     await rampVolume(0, durationMs)
+    if (epoch !== sessionEpoch) return false
     try {
         ctx.pause()
     } catch {
@@ -375,6 +382,50 @@ async function fadeOutAndPause(durationMs = 2800): Promise<void> {
     }
     state.volume = DEFAULT_VOLUME
     state.isDucked = false
+    return true
+}
+
+/**
+ * 彻底重置音频会话（切场 / 退场 / 页面卸载时调用）。
+ * 递增会话代次让在途的淡出 Promise 立即返回 false（不再执行后续 pause / 状态覆写），
+ * 并清空 src 杜绝跨场残音。
+ */
+function reset(): void {
+    sessionEpoch += 1
+    // 必须带 resolvePrevious，确保外部 await 不悬挂
+    clearRamp(true)
+    endedListener = null
+    pendingSeekSec = null
+    isReady = false
+
+    if (ctx) {
+        try {
+            ctx.stop()
+        } catch {
+            /* 忽略 */
+        }
+        try {
+            ctx.src = ''
+        } catch {
+            /* 忽略 */
+        }
+        try {
+            ctx.volume = DEFAULT_VOLUME
+        } catch {
+            /* 忽略 */
+        }
+    }
+
+    state.playing = false
+    state.loading = false
+    state.currentUrl = ''
+    state.currentTrackTitle = ''
+    state.currentSceneNo = 0
+    state.currentTime = 0
+    state.duration = 0
+    state.volume = DEFAULT_VOLUME
+    state.isDucked = false
+    state.error = ''
 }
 
 /** 注册单曲自然播放结束回调（用于声音纪念卡整场原声连播） */
@@ -395,6 +446,7 @@ const engine = {
     swellTo,
     fadeOutOnly,
     fadeOutAndPause,
+    reset,
     setOnEnded
 }
 

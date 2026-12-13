@@ -94,7 +94,7 @@
                         :selected-act="selectedAct"
                         :active-scene-no="activeSceneNo"
                         :next-scene-no="nextSceneNo"
-                        :blob-map="blobMap"
+                        :blob-map="deckBlobMap"
                         @update:selected-act="selectedAct = $event"
                         @trigger="playScene"
                     />
@@ -147,6 +147,14 @@ import type {
     WeddingTabooAlertItem
 } from '@shared/contracts'
 import { getApiPrefix, getApiUrl } from '~/utils/env'
+import {
+    buildSoundpadScopePrefix,
+    buildSoundpadTrackCacheKey,
+    countCurrentSessionCachedTracks,
+    countUniqueManifestTracks,
+    isAudioSourceBelongingToSession,
+    resolveStepTargetSceneNo
+} from '~/utils/soundpad-session'
 import SoundpadGate from '~/components/wedding-soundpad/SoundpadGate.vue'
 import SoundpadDeck from '~/components/wedding-soundpad/SoundpadDeck.vue'
 import type { StudioPadScene } from '~/components/wedding-soundpad/SoundpadDeck.vue'
@@ -162,6 +170,7 @@ useHead({
 
 interface PadSnapshot {
     workspace: {
+        id?: number
         groom_name: string
         bride_name: string
         pad_console_code: string
@@ -174,7 +183,7 @@ interface PadSnapshot {
         service_address: string
         order_status_text: string
     }
-    program: { current_live_scene_no?: number } | null
+    program: { current_live_scene_no?: number; version_no?: number } | null
     scenes_flat: StudioPadScene[]
     offline_audio_manifest: Array<{ track_id: number; track_title: string; audio_url: string }>
     materials: { lists: WeddingMaterialPropDto[]; summary: Record<string, number> }
@@ -240,6 +249,23 @@ let wakeSentinel: any = null
 let localMutatedAt = 0
 let timelineWatermark = 0
 let propsWatermark = 0
+let sessionSeq = 0
+let syncInFlight = false
+
+const currentWorkspaceId = computed(() => Number(snapshot.value?.workspace?.id || 0))
+const currentProgramVersion = computed(() => Number(snapshot.value?.program?.version_no || 0))
+const currentSessionAudioUrls = computed(() => {
+    const urls = new Set<string>()
+    for (const item of snapshot.value?.offline_audio_manifest || []) {
+        const url = String(item?.audio_url || '').trim()
+        if (url) urls.add(url)
+    }
+    for (const scene of snapshot.value?.scenes_flat || []) {
+        const url = String(scene?.audio_url || '').trim()
+        if (url) urls.add(url)
+    }
+    return Array.from(urls)
+})
 
 const scenes = computed<StudioPadScene[]>(() => snapshot.value?.scenes_flat || [])
 const criticalProps = computed<WeddingMaterialPropDto[]>(() =>
@@ -263,19 +289,30 @@ const currentScene = computed(
 const nextScene = computed(
     () => scenes.value.find((s) => s.scene_no > activeSceneNo.value) || null
 )
-const prevScene = computed(() => {
-    for (let i = scenes.value.length - 1; i >= 0; i -= 1) {
-        if (scenes.value[i].scene_no < activeSceneNo.value) return scenes.value[i]
-    }
-    return null
-})
 const nextSceneNo = computed(() => nextScene.value?.scene_no || 0)
 
-const totalTracks = computed(() => snapshot.value?.offline_audio_manifest?.length || 0)
-const cachedCount = computed(() => Object.keys(blobMap.value).length)
+const totalTracks = computed(() => countUniqueManifestTracks(snapshot.value?.offline_audio_manifest || []))
+const cachedCount = computed(() =>
+    countCurrentSessionCachedTracks(
+        snapshot.value?.offline_audio_manifest || [],
+        blobMap.value,
+        currentWorkspaceId.value,
+        currentProgramVersion.value
+    )
+)
 const preloadPercent = computed(() =>
     preloadTotal.value ? Math.round((preloadDone.value / preloadTotal.value) * 100) : 0
 )
+
+/** 仅暴露当前场次作用域内的缓存（按原始 audio_url 索引），供 Deck 标记「已预载」 */
+const deckBlobMap = computed(() => {
+    const map: Record<string, string> = {}
+    const prefix = buildSoundpadScopePrefix(currentWorkspaceId.value, currentProgramVersion.value)
+    for (const [key, url] of Object.entries(blobMap.value)) {
+        if (key.startsWith(prefix)) map[key.slice(prefix.length)] = url
+    }
+    return map
+})
 
 function padNo(value: number) {
     return String(Math.max(0, Math.floor(value || 0))).padStart(2, '0')
@@ -345,6 +382,46 @@ async function padRequest<T>(action: string, payload: Record<string, unknown>): 
 
 // ---------------- 门禁与 4s 心跳同步 ----------------
 
+/**
+ * 彻底重置本场音频会话：递增代次、停轮询、停淡出、释放防息屏、
+ * 卸载 audio src、释放全部内存 blob 并归零演播状态。
+ * 任何切场 / 退场 / 卸载都必须先走这里，杜绝上一场残音与缓存串场。
+ */
+function resetAudioSession() {
+    sessionSeq += 1
+    stopLiveSync()
+    stopVuLoop()
+    clearRamp()
+    releaseWakeLock()
+
+    const el = audio.value
+    if (el) {
+        el.pause()
+        el.removeAttribute('src')
+        el.load()
+        el.volume = 1
+    }
+
+    Object.values(blobMap.value).forEach((url) => URL.revokeObjectURL(url))
+    blobMap.value = {}
+
+    audioSource.value = ''
+    pendingSeekSec = null
+    isPlaying.value = false
+    currentSec.value = 0
+    durationSec.value = 0
+    volumePercent.value = 100
+    activeSceneNo.value = 0
+    selectedAct.value = ''
+    preloading.value = false
+    preloadDone.value = 0
+    preloadTotal.value = 0
+    localMutatedAt = 0
+    timelineWatermark = 0
+    propsWatermark = 0
+    syncInFlight = false
+}
+
 async function unlock(fromAutoRestore = false) {
     const code = gateInput.value.trim() || padCode.value
     if (!/^[A-Za-z0-9]{8}$/.test(code)) {
@@ -354,8 +431,14 @@ async function unlock(fromAutoRestore = false) {
     padCode.value = code
     unlocking.value = true
     loadError.value = ''
+
+    // 直接切入新场次时，先彻底清空上一场的音频 / 缓存 / 轮询，绝不残留
+    resetAudioSession()
+    const unlockSeq = sessionSeq
+
     try {
         const result = await padRequest<PadSnapshot>('padSnapshot', { pad_code: code })
+        if (unlockSeq !== sessionSeq) return
         snapshot.value = result
         const live = Number(result.program?.current_live_scene_no) || 0
         const first = result.scenes_flat?.[0]?.scene_no || 0
@@ -376,6 +459,7 @@ async function unlock(fromAutoRestore = false) {
             'success'
         )
     } catch (error) {
+        if (unlockSeq !== sessionSeq) return
         if (fromAutoRestore) {
             clearPadSession()
             gateInput.value = ''
@@ -384,34 +468,39 @@ async function unlock(fromAutoRestore = false) {
         } else {
             loadError.value = error instanceof Error ? error.message : '场控口令无效或已过期'
         }
+        snapshot.value = null
         mode.value = 'locked'
     } finally {
-        unlocking.value = false
+        if (unlockSeq === sessionSeq) unlocking.value = false
     }
 }
 
 function backToGate() {
-    stopLiveSync()
-    releaseWakeLock()
-    pauseAudio()
+    resetAudioSession()
     clearPadSession()
     mode.value = 'locked'
     snapshot.value = null
     padCode.value = ''
     gateInput.value = ''
+    loadError.value = ''
 }
 
 function startLiveSync() {
     stopLiveSync()
+    const runSeq = sessionSeq
+    const codeSnapshot = padCode.value
     syncTimer = window.setInterval(async () => {
         if (mode.value !== 'ready' || !padCode.value || document.hidden) return
+        if (syncInFlight) return
         if (Date.now() - localMutatedAt < 1500) return
+        syncInFlight = true
         try {
             const state = await padRequest<WeddingLiveStateDto>('padLiveState', {
-                pad_code: padCode.value,
+                pad_code: codeSnapshot,
                 since_timeline_at: timelineWatermark,
                 since_props_at: propsWatermark
             })
+            if (runSeq !== sessionSeq || padCode.value !== codeSnapshot || mode.value !== 'ready') return
             syncStatus.value = 'live'
             if (Date.now() - localMutatedAt < 1500) return
             const remoteScene = Number(state.current_live_scene_no || 0)
@@ -425,7 +514,9 @@ function startLiveSync() {
                 snapshot.value.materials.lists = state.materials.lists
             }
         } catch {
-            syncStatus.value = 'offline'
+            if (runSeq === sessionSeq) syncStatus.value = 'offline'
+        } finally {
+            if (runSeq === sessionSeq) syncInFlight = false
         }
     }, 4000)
 }
@@ -535,12 +626,8 @@ function clearRamp() {
     }
 }
 
-function pauseAudio() {
-    clearRamp()
-    audio.value?.pause()
-}
-
 async function playScene(scene: StudioPadScene) {
+    const runSeq = sessionSeq
     localMutatedAt = Date.now()
     activeSceneNo.value = scene.scene_no
     reportAdvance(scene.scene_no)
@@ -549,6 +636,7 @@ async function playScene(scene: StudioPadScene) {
     if (!scene.audio_url) {
         if (isPlaying.value) {
             rampVolume(0, 1.2, () => {
+                if (runSeq !== sessionSeq || mode.value !== 'ready') return
                 const el = audio.value
                 if (el) {
                     el.pause()
@@ -569,12 +657,17 @@ async function playScene(scene: StudioPadScene) {
         void audioCtx.resume().catch(() => undefined)
     }
 
-    const blobSrc = blobMap.value[scene.audio_url]
+    const cacheKey = buildSoundpadTrackCacheKey(
+        currentWorkspaceId.value,
+        currentProgramVersion.value,
+        scene.audio_url
+    )
+    const blobSrc = blobMap.value[cacheKey]
     const source = blobSrc || scene.audio_url
     tryBindAnalyser(el, Boolean(blobSrc))
 
-    if (audioSource.value !== scene.audio_url) {
-        audioSource.value = scene.audio_url
+    if (audioSource.value !== cacheKey) {
+        audioSource.value = cacheKey
         pendingSeekSec = scene.cue_sec || scene.start_sec || 0
         el.src = source
     } else if (pendingSeekSec === null) {
@@ -588,6 +681,7 @@ async function playScene(scene: StudioPadScene) {
     try {
         await el.play()
     } catch {
+        if (runSeq !== sessionSeq) return
         showNotice('浏览器拦截自动播放，请点击播放键确认', 'error')
     }
 }
@@ -600,8 +694,25 @@ async function togglePlay() {
         el.pause()
         return
     }
-    if (!audioSource.value && currentScene.value) {
-        await playScene(currentScene.value)
+    if (
+        !audioSource.value ||
+        !isAudioSourceBelongingToSession(
+            audioSource.value,
+            currentWorkspaceId.value,
+            currentProgramVersion.value,
+            currentSessionAudioUrls.value
+        )
+    ) {
+        if (currentScene.value) {
+            await playScene(currentScene.value)
+            return
+        }
+        const firstWithAudio = scenes.value.find((s) => Boolean(s.audio_url))
+        if (firstWithAudio) {
+            await playScene(firstWithAudio)
+            return
+        }
+        showNotice('当前无可播放曲目', 'error')
         return
     }
     if (audioCtx && audioCtx.state === 'suspended') {
@@ -635,8 +746,9 @@ function replayCurrentCue() {
 
 function reportAdvance(sceneNo: number) {
     if (!padCode.value) return
+    const runSeq = sessionSeq
     void padRequest('padAdvanceScene', { pad_code: padCode.value, scene_no: sceneNo }).catch(() => {
-        syncStatus.value = 'offline'
+        if (runSeq === sessionSeq) syncStatus.value = 'offline'
     })
 }
 
@@ -674,7 +786,9 @@ function pushClimax() {
 function fadeOutOnly() {
     const el = audio.value
     if (!el) return
+    const runSeq = sessionSeq
     rampVolume(0, 1.8, () => {
+        if (runSeq !== sessionSeq || mode.value !== 'ready') return
         el.pause()
         el.volume = 1
         volumePercent.value = 100
@@ -684,58 +798,85 @@ function fadeOutOnly() {
 function fadeOutNext() {
     const el = audio.value
     if (!el) return
+    const runSeq = sessionSeq
     rampVolume(0, 2.8, () => {
+        if (runSeq !== sessionSeq || mode.value !== 'ready') return
         el.pause()
         el.volume = 1
         volumePercent.value = 100
-        if (nextScene.value) void playScene(nextScene.value)
+        const next = nextScene.value
+        if (next) void playScene(next)
         else showNotice('已是最后一环', 'info')
     })
 }
 
 function movePrev() {
-    if (!prevScene.value) return
+    const targetSceneNo = resolveStepTargetSceneNo(scenes.value, activeSceneNo.value, 'prev')
+    if (targetSceneNo === null) return
     localMutatedAt = Date.now()
-    activeSceneNo.value = prevScene.value.scene_no
-    reportAdvance(prevScene.value.scene_no)
+    activeSceneNo.value = targetSceneNo
+    reportAdvance(targetSceneNo)
 }
 
 function moveNext() {
-    if (!nextScene.value) return
+    const targetSceneNo = resolveStepTargetSceneNo(scenes.value, activeSceneNo.value, 'next')
+    if (targetSceneNo === null) return
     localMutatedAt = Date.now()
-    activeSceneNo.value = nextScene.value.scene_no
-    reportAdvance(nextScene.value.scene_no)
+    activeSceneNo.value = targetSceneNo
+    reportAdvance(targetSceneNo)
 }
 
 // ---------------- 内存预载 ----------------
 
 async function preloadAll() {
+    const runSeq = sessionSeq
+    const wsId = currentWorkspaceId.value
+    const verNo = currentProgramVersion.value
     const manifest = snapshot.value?.offline_audio_manifest || []
-    preloadTotal.value = manifest.length
-    preloadDone.value = Object.keys(blobMap.value).filter((u) =>
-        manifest.some((i) => i.audio_url === u)
-    ).length
+
+    const uniqueItems: Array<{ audio_url: string }> = []
+    const seen = new Set<string>()
+    for (const item of manifest) {
+        const url = String(item?.audio_url || '').trim()
+        if (!url || seen.has(url)) continue
+        seen.add(url)
+        uniqueItems.push({ audio_url: url })
+    }
+
+    preloadTotal.value = uniqueItems.length
+    preloadDone.value = countCurrentSessionCachedTracks(manifest, blobMap.value, wsId, verNo)
     preloading.value = true
     let failed = 0
     try {
-        for (const item of manifest) {
-            if (!item.audio_url || blobMap.value[item.audio_url]) continue
+        for (const item of uniqueItems) {
+            const cacheKey = buildSoundpadTrackCacheKey(wsId, verNo, item.audio_url)
+            if (blobMap.value[cacheKey]) continue
             try {
                 const res = await fetch(item.audio_url)
+                if (runSeq !== sessionSeq) return
                 if (!res.ok) throw new Error('HTTP error')
                 const blob = await res.blob()
-                blobMap.value[item.audio_url] = URL.createObjectURL(blob)
+                if (runSeq !== sessionSeq) return
+                const blobUrl = URL.createObjectURL(blob)
+                if (runSeq !== sessionSeq) {
+                    URL.revokeObjectURL(blobUrl)
+                    return
+                }
+                blobMap.value[cacheKey] = blobUrl
             } catch {
+                if (runSeq !== sessionSeq) return
                 failed += 1
             }
+            if (runSeq !== sessionSeq) return
             preloadDone.value += 1
         }
+        if (runSeq !== sessionSeq) return
         showNotice(
             failed > 0 ? `内存预载完成，${failed} 首回退在线流` : '本场全部音轨已零延迟预载到内存',
             failed > 0 ? 'info' : 'success'
         )
     } finally {
-        preloading.value = false
+        if (runSeq === sessionSeq) preloading.value = false
     }
 }
 
@@ -914,22 +1055,15 @@ onUnmounted(() => {
     window.removeEventListener('keydown', handleKeydown)
     document.removeEventListener('fullscreenchange', onFullscreenChange)
     document.removeEventListener('visibilitychange', onVisibilityChange)
-    stopLiveSync()
-    stopVuLoop()
-    clearRamp()
-    releaseWakeLock()
+    resetAudioSession()
     if (noticeTimer !== null) window.clearTimeout(noticeTimer)
     if (audio.value) {
-        audio.value.pause()
-        audio.value.removeAttribute('src')
         audio.value = null
     }
     if (audioCtx) {
         void audioCtx.close().catch(() => undefined)
         audioCtx = null
     }
-    Object.values(blobMap.value).forEach((url) => URL.revokeObjectURL(url))
-    blobMap.value = {}
 })
 </script>
 

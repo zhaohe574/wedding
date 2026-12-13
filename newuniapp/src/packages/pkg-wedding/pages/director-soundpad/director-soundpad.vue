@@ -301,6 +301,9 @@ const downloadInfo = ref<OfflineAudioProgress>({ done: 0, total: 0, percent: 0, 
 const propVisible = ref(false)
 const propBusyId = ref(0)
 
+/** 会话代次：切场 / 退场 / 卸载时递增，异步返回后据此丢弃过期结果 */
+let sessionGen = 0
+
 const sync = useLiveSync({
     intervalMs: 4000,
     fetchState: ({ timelineAt, propsAt }) => {
@@ -406,6 +409,8 @@ function toggleKeepScreen() {
 async function load() {
     if (mode.value === 'staff' && orderId.value <= 0) return
     if (mode.value === 'pad' && !/^[A-Za-z0-9]{8}$/.test(padCode.value)) return
+    const loadGen = ++sessionGen
+    const prevWorkspaceId = workspaceId.value
     loading.value = true
     loadError.value = ''
     try {
@@ -413,6 +418,11 @@ async function load() {
             mode.value === 'pad'
                 ? await getWeddingPadSnapshot({ pad_code: padCode.value })
                 : await getWeddingLiveCockpit({ order_id: orderId.value })
+        if (loadGen !== sessionGen) return
+        // 进入新场次或切场：统一清空全局单例音频引擎，杜绝彩排页或上一场残音
+        if (Number(data.workspace?.id || 0) !== prevWorkspaceId) {
+            engine.reset()
+        }
         cockpit.value = data
         liveSceneNo.value = Number(data.program?.current_live_scene_no || 0)
         refreshCacheStats()
@@ -424,10 +434,11 @@ async function load() {
         }
         sync.start(false)
     } catch (err: any) {
+        if (loadGen !== sessionGen) return
         cockpit.value = null
         loadError.value = String(err?.message || '加载失败，请重试')
     } finally {
-        loading.value = false
+        if (loadGen === sessionGen) loading.value = false
     }
 }
 
@@ -447,8 +458,11 @@ async function unlock() {
 }
 
 function backToGate() {
+    sessionGen += 1
+    engine.reset()
     sync.stop()
-    engine.pause()
+    liveSceneNo.value = 0
+    fading.value = false
     mode.value = 'locked'
     cockpit.value = null
     padInput.value = ''
@@ -527,13 +541,15 @@ async function fadeToNext() {
     if (fading.value) return
     fading.value = true
     haptic('medium')
+    const gen = sessionGen
     try {
-        await engine.fadeOutAndPause(2800)
+        const finished = await engine.fadeOutAndPause(2800)
+        if (!finished || gen !== sessionGen || mode.value === 'locked') return
         const next = nextScene.value
         if (next) playScene(next)
         else toast.info('已是最后一环')
     } finally {
-        fading.value = false
+        if (gen === sessionGen) fading.value = false
     }
 }
 
@@ -666,9 +682,10 @@ onHide(() => {
 })
 
 onUnload(() => {
+    sessionGen += 1
+    engine.reset()
     sync.stop()
     screenKeep.disable()
-    engine.pause()
 })
 </script>
 
