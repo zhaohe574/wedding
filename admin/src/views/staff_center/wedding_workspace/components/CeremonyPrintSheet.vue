@@ -9,8 +9,26 @@
     >
         <template #header>
             <div class="dialog-head print-hide">
-                <span class="dialog-head__title">仪式流程单</span>
-                <el-button type="primary" size="small" @click="handlePrint">
+                <div class="dialog-head__left">
+                    <span class="dialog-head__title">婚礼执行三合一打印单</span>
+                    <div class="dialog-head__checks">
+                        <el-checkbox v-model="showProgram" size="small">
+                            仪式流程与声光电 ({{ sceneCount }})
+                        </el-checkbox>
+                        <el-checkbox v-model="showTimeline" size="small">
+                            全天执行时间轴 ({{ printableTimeline.length }})
+                        </el-checkbox>
+                        <el-checkbox v-model="showProps" size="small">
+                            贵重道具点收归还签字表 ({{ printableProps.length }})
+                        </el-checkbox>
+                    </div>
+                </div>
+                <el-button
+                    type="primary"
+                    size="small"
+                    :disabled="!showProgram && !showTimeline && !showProps"
+                    @click="handlePrint"
+                >
                     打印 / 导出 PDF
                 </el-button>
             </div>
@@ -71,7 +89,7 @@
                 </span>
             </section>
 
-            <section class="sheet-program">
+            <section v-if="showProgram" class="sheet-program">
                 <div class="sheet-program__title">
                     {{ program?.title || '仪式流程' }}
                 </div>
@@ -128,6 +146,122 @@
                 </table>
             </section>
 
+            <section v-if="showTimeline" class="sheet-section">
+                <div class="sheet-program__title">全天执行时间轴</div>
+                <table class="sheet-table sheet-table--timeline">
+                    <thead>
+                        <tr>
+                            <th class="col-time">执行时间</th>
+                            <th class="col-tl-title">环节与地点</th>
+                            <th class="col-roles">执行角色</th>
+                            <th class="col-contact">对接联系人</th>
+                            <th class="col-check">完成打钩</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <template v-for="(node, index) in printableTimeline" :key="node.id || index">
+                            <tr v-if="showDayHeader(index)" class="day-row">
+                                <td :colspan="5">{{ timelineDayLabel(node) }}</td>
+                            </tr>
+                            <tr class="scene-row">
+                                <td class="col-time">
+                                    <div class="time-main">{{ node.effective_time || node.base_time || '—' }}</div>
+                                    <div v-if="hasMultiDayTimeline" class="time-day">
+                                        {{ formatWeddingDayShort(node.day_offset) }}
+                                    </div>
+                                    <div v-if="node.delay_offset_min" class="time-delay">
+                                        {{ node.delay_offset_min > 0 ? `+${node.delay_offset_min}` : node.delay_offset_min }}分
+                                    </div>
+                                </td>
+                                <td class="col-tl-title">
+                                    <div class="scene-title">
+                                        {{ node.title || '—' }}
+                                        <span v-if="partySideLabel(node.party_side)" class="side-badge">
+                                            {{ partySideLabel(node.party_side) }}
+                                        </span>
+                                    </div>
+                                    <div v-if="node.location_name || node.address" class="scene-sub">
+                                        {{ [node.location_name, node.address].filter(Boolean).join(' · ') }}
+                                    </div>
+                                </td>
+                                <td class="col-roles">{{ formatTimelineRoles(node.visible_roles) }}</td>
+                                <td class="col-contact">{{ formatContacts(node.contacts) }}</td>
+                                <td class="col-check">
+                                    <span class="check-box">{{ node.is_done ? '☑' : '☐' }}</span>
+                                </td>
+                            </tr>
+                        </template>
+                        <tr v-if="!printableTimeline.length">
+                            <td :colspan="5" class="empty-row">尚未配置全天执行时间轴</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </section>
+
+            <section v-if="showProps" class="sheet-section">
+                <div class="sheet-program__title">贵重道具点收与归还签字表</div>
+                <table class="sheet-table sheet-table--props">
+                    <thead>
+                        <tr>
+                            <th class="col-prop-name">贵重道具名称</th>
+                            <th class="col-prop-qty">数量 / 来源</th>
+                            <th class="col-prop-keeper">保管人及电话</th>
+                            <th class="col-prop-status">当前状态</th>
+                            <th class="col-prop-sign">督导点收签字 / 时间</th>
+                            <th class="col-prop-sign">宴后归还签字 / 时间</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr
+                            v-for="prop in printableProps"
+                            :key="prop.id"
+                            class="scene-row"
+                        >
+                            <td class="col-prop-name">
+                                <div class="scene-title">{{ prop.item_name || '—' }}</div>
+                                <div v-if="prop.remark" class="scene-sub">{{ prop.remark }}</div>
+                            </td>
+                            <td class="col-prop-qty">
+                                <div>{{ prop.quantity_text || '1份' }} · {{ sourcePartyLabel(prop.source_party) }}</div>
+                                <div
+                                    v-if="ownerSideLabel(prop.owner_side) || bringStageLabel(prop.bring_stage)"
+                                    class="prop-flags"
+                                >
+                                    <span v-if="ownerSideLabel(prop.owner_side)" class="side-badge">
+                                        {{ ownerSideLabel(prop.owner_side) }}
+                                    </span>
+                                    <span v-if="bringStageLabel(prop.bring_stage)" class="side-badge">
+                                        {{ bringStageLabel(prop.bring_stage) }}
+                                    </span>
+                                </div>
+                            </td>
+                            <td class="col-prop-keeper">
+                                {{ prop.keeper_name || '待指定' }}
+                                <div v-if="prop.keeper_mobile" class="scene-sub">
+                                    {{ prop.keeper_mobile }}
+                                </div>
+                            </td>
+                            <td class="col-prop-status">
+                                {{ handoverLabel(prop.handover_status) }}
+                            </td>
+                            <td class="col-prop-sign">
+                                <div class="sign-line" />
+                            </td>
+                            <td class="col-prop-sign">
+                                <div class="sign-line">
+                                    <span v-if="prop.returned_to_name" class="scene-sub">
+                                        {{ prop.returned_to_name }}
+                                    </span>
+                                </div>
+                            </td>
+                        </tr>
+                        <tr v-if="!printableProps.length">
+                            <td :colspan="6" class="empty-row">当前暂无标记为贵重道具的物资</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </section>
+
             <footer class="sheet-foot">
                 <span>
                     共 {{ program?.summary?.act_count || printableActs.length }} 幕 ·
@@ -143,16 +277,28 @@
 <script setup lang="ts">
 import {
     WEDDING_ACT_LABEL,
-    WEDDING_CEREMONY_STATUS_LABEL
+    WEDDING_CEREMONY_STATUS_LABEL,
+    WEDDING_CREW_ROLE_LABEL,
+    WEDDING_KIN_ROLE_LABEL,
+    WEDDING_PROP_HANDOVER_LABEL
 } from '@shared/contracts'
 import type {
     WeddingCeremonyProgramDto,
     WeddingCeremonyStatus,
+    WeddingDayTimelineNodeDto,
     WeddingDirectorCue,
+    WeddingMaterialPropDto,
     WeddingProgramActItem,
     WeddingWorkspaceDto
 } from '@shared/contracts'
-import { computed } from 'vue'
+import {
+    WEDDING_BRING_STAGE_LABEL,
+    WEDDING_OWNER_SIDE_LABEL,
+    WEDDING_PARTY_SIDE_LABEL,
+    formatWeddingDayLabel,
+    formatWeddingDayShort
+} from '@shared/utils/wedding-day'
+import { computed, ref } from 'vue'
 
 const props = defineProps<{
     modelValue: boolean
@@ -160,9 +306,15 @@ const props = defineProps<{
     orderSummary: Record<string, any> | null
     program: WeddingCeremonyProgramDto | null
     acts: WeddingProgramActItem[]
+    timelineNodes?: WeddingDayTimelineNodeDto[]
+    criticalProps?: WeddingMaterialPropDto[]
 }>()
 
 const emit = defineEmits<{ (event: 'update:modelValue', value: boolean): void }>()
+
+const showProgram = ref(true)
+const showTimeline = ref(true)
+const showProps = ref(true)
 
 const visible = computed({
     get: () => props.modelValue,
@@ -170,6 +322,45 @@ const visible = computed({
 })
 
 const printableActs = computed(() => props.acts || [])
+const printableTimeline = computed(() =>
+    [...(props.timelineNodes || [])].sort((a, b) => {
+        const dayA = Number(a.day_offset) || 0
+        const dayB = Number(b.day_offset) || 0
+        if (dayA !== dayB) return dayA - dayB
+        return String(a.effective_time || a.base_time || '').localeCompare(
+            String(b.effective_time || b.base_time || '')
+        )
+    })
+)
+const printableProps = computed(() => props.criticalProps || [])
+
+const hasMultiDayTimeline = computed(
+    () => new Set(printableTimeline.value.map((node) => Number(node.day_offset) || 0)).size > 1
+)
+
+const showDayHeader = (index: number) => {
+    if (!hasMultiDayTimeline.value) return false
+    const current = Number(printableTimeline.value[index]?.day_offset) || 0
+    if (index === 0) return true
+    const previous = Number(printableTimeline.value[index - 1]?.day_offset) || 0
+    return current !== previous
+}
+
+const timelineDayLabel = (node: WeddingDayTimelineNodeDto) =>
+    formatWeddingDayLabel(String(props.orderSummary?.service_date || ''), Number(node.day_offset) || 0)
+
+const partySideLabel = (side?: string) => {
+    if (side === 'groom' || side === 'bride') return WEDDING_PARTY_SIDE_LABEL[side]
+    return ''
+}
+
+const ownerSideLabel = (side?: string) => {
+    if (side === 'groom' || side === 'bride') return WEDDING_OWNER_SIDE_LABEL[side]
+    return ''
+}
+
+const bringStageLabel = (stage?: string) =>
+    stage === 'pre_hotel' ? WEDDING_BRING_STAGE_LABEL.pre_hotel : ''
 
 const tabooAlerts = computed(() => props.workspace?.taboo_alerts || [])
 
@@ -198,6 +389,35 @@ const formatSec = (sec: number) => {
 
 const actLabel = (code: string) => (WEDDING_ACT_LABEL as Record<string, string>)[code] || code
 
+const ROLE_LABELS: Record<string, string> = {
+    ...WEDDING_CREW_ROLE_LABEL,
+    ...WEDDING_KIN_ROLE_LABEL
+}
+
+const formatTimelineRoles = (roles: string[] | undefined) => {
+    if (!roles?.length) return '全员'
+    return roles.map((r) => ROLE_LABELS[r] || r).join(' / ')
+}
+
+const formatContacts = (
+    contacts: Array<{ name: string; mobile?: string }> | undefined
+) => {
+    if (!contacts?.length) return '—'
+    return contacts
+        .map((c) => [c.name, c.mobile].filter(Boolean).join(' '))
+        .filter(Boolean)
+        .join('；')
+}
+
+const sourcePartyLabel = (party: string) => {
+    if (party === 'couple') return '新人自备'
+    if (party === 'hotel') return '酒店提供'
+    return '团队携带'
+}
+
+const handoverLabel = (status: string) =>
+    (WEDDING_PROP_HANDOVER_LABEL as Record<string, string>)[status] || status
+
 const directorText = (cue: WeddingDirectorCue | undefined) => {
     if (!cue) return '—'
     const tips = [
@@ -219,12 +439,28 @@ const handlePrint = () => {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+}
+
+.dialog-head__left {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
 }
 
 .dialog-head__title {
     font-size: 15px;
     font-weight: 600;
     color: var(--el-text-color-primary);
+}
+
+.dialog-head__checks {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
 }
 
 .ceremony-print-sheet {
@@ -445,6 +681,110 @@ const handlePrint = () => {
     padding: 24px;
     color: #8c7a5c;
     text-align: center;
+}
+
+.sheet-section {
+    margin-top: 22px;
+    page-break-inside: avoid;
+}
+
+.col-time {
+    width: 72px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+
+.time-main {
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.time-delay {
+    font-size: 10px;
+    color: #9e3d33;
+}
+
+.time-day {
+    font-size: 9px;
+    letter-spacing: 0.08em;
+    color: #8c6f3c;
+}
+
+.day-row td {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.18em;
+    color: #7d6740;
+    background: #f4ecdc;
+}
+
+.side-badge {
+    display: inline-block;
+    padding: 0 5px;
+    margin-left: 4px;
+    font-size: 9px;
+    font-weight: 500;
+    letter-spacing: 0.06em;
+    color: #5c5142;
+    background: #efe7d6;
+    border: 1px solid #d9cebb;
+}
+
+.prop-flags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+    margin-top: 2px;
+}
+
+.col-tl-title {
+    width: 30%;
+}
+
+.col-roles {
+    width: 24%;
+}
+
+.col-contact {
+    width: 24%;
+}
+
+.col-check {
+    width: 58px;
+    text-align: center;
+}
+
+.check-box {
+    font-size: 14px;
+    color: #4b4034;
+}
+
+.col-prop-name {
+    width: 20%;
+}
+
+.col-prop-qty {
+    width: 14%;
+}
+
+.col-prop-keeper {
+    width: 18%;
+}
+
+.col-prop-status {
+    width: 12%;
+    text-align: center;
+}
+
+.col-prop-sign {
+    width: 18%;
+}
+
+.sign-line {
+    min-height: 26px;
+    border-bottom: 1px dashed #b9975a;
+    display: flex;
+    align-items: flex-end;
 }
 
 .sheet-foot {

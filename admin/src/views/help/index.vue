@@ -10,7 +10,7 @@
                 class="help-search"
                 size="large"
                 clearable
-                placeholder="搜索常见问题、后台配置项或功能关键词（如：地区价、线下录单、长图）"
+                placeholder="搜索常见问题、后台配置项或功能关键词（如：地区价、军火库、场控码、作战舱、纪念卡）"
             >
                 <template #prefix>
                     <icon name="el-icon-Search" :size="16" />

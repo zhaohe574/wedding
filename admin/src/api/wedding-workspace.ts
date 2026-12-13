@@ -155,6 +155,7 @@ export interface WeddingWorkspaceMetaPayload {
     bride_pinyin?: string
     groom_parents?: string
     bride_parents?: string
+    rehearsal_cover_url?: string
     vip_titles?: WeddingVipTitleItem[]
     taboo_alerts?: WeddingTabooAlertItem[]
     extra_collaborators?: WeddingCollaboratorItem[]
@@ -304,6 +305,17 @@ export function weddingWorkspaceShiftTimeline(params: {
 }) {
     return request.post<WeddingTimelineShiftResult>({
         url: '/ops.weddingWorkspace/shiftTimeline',
+        params
+    })
+}
+
+// 一键归零时间轴顺延偏移
+export function weddingWorkspaceResetTimelineDelay(params: {
+    order_id: number
+    from_node_id?: number
+}) {
+    return request.post<{ affected_count: number; timeline: WeddingDayTimelineNodeDto[] }>({
+        url: '/ops.weddingWorkspace/resetTimelineDelay',
         params
     })
 }

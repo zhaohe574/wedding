@@ -2,13 +2,25 @@
     <div class="arsenal">
         <div class="arsenal__header">
             <div class="arsenal__stats">
-                <div v-for="item in statCards" :key="item.label" class="arsenal__stat">
+                <div
+                    v-for="item in statCards"
+                    :key="item.tab"
+                    class="arsenal__stat"
+                    :class="{ 'is-active': activeTab === item.tab }"
+                    @click="activeTab = item.tab"
+                >
                     <span class="arsenal__stat-label">{{ item.label }}</span>
                     <strong class="arsenal__stat-value">{{ item.total }}</strong>
                     <span class="arsenal__stat-hint">{{ item.hint }}</span>
                 </div>
             </div>
             <div class="arsenal__actions">
+                <el-input
+                    v-model="keyword"
+                    clearable
+                    placeholder="搜索曲名 / 积木 / 母版 / 标签"
+                    class="arsenal__search"
+                />
                 <el-select
                     v-if="mode === 'staff'"
                     v-model="trackScope"
@@ -33,33 +45,52 @@
         <el-card shadow="never" class="arsenal__body">
             <el-tabs v-model="activeTab">
                 <el-tab-pane label="配乐曲库" name="tracks">
-                    <el-table v-loading="trackLoading" :data="tracks" row-key="id">
+                    <div class="filter-line">
+                        <el-select
+                            v-model="trackTagFilter"
+                            clearable
+                            filterable
+                            placeholder="按情绪 / 场景标签筛选"
+                            class="arsenal__tag-filter"
+                        >
+                            <el-option
+                                v-for="tag in allTrackTags"
+                                :key="tag"
+                                :label="tag"
+                                :value="tag"
+                            />
+                        </el-select>
+                        <el-button type="primary" @click="openTrackDialog()">+ 新增曲目</el-button>
+                    </div>
+                    <el-table v-loading="trackLoading" :data="filteredTracks" row-key="id">
                         <el-table-column label="曲名" min-width="220">
                             <template #default="{ row }">
                                 <div class="cell-title">{{ row.title }}</div>
                                 <div v-if="row.subtitle" class="cell-sub">{{ row.subtitle }}</div>
                             </template>
                         </el-table-column>
-                        <el-table-column label="来源" width="110">
+                        <el-table-column label="来源" width="108">
                             <template #default="{ row }">
                                 <el-tag :type="row.owner_type === 'platform' ? 'success' : 'info'">
                                     {{ row.owner_type === 'platform' ? '门店公共' : '我的私有' }}
                                 </el-tag>
                             </template>
                         </el-table-column>
-                        <el-table-column label="时长" width="90">
+                        <el-table-column label="时长" width="84">
                             <template #default="{ row }">{{ formatSec(row.duration_sec) }}</template>
                         </el-table-column>
-                        <el-table-column label="Cue 点" min-width="180">
+                        <el-table-column label="Cue 点（点击直跳试听）" min-width="220">
                             <template #default="{ row }">
                                 <div v-if="row.default_cues?.length" class="chip-line">
-                                    <span
+                                    <button
                                         v-for="(cue, index) in row.default_cues.slice(0, 4)"
                                         :key="index"
-                                        class="mini-chip"
+                                        type="button"
+                                        class="mini-chip mini-chip--btn"
+                                        @click="auditionTrack(row, cue.sec, cue.label)"
                                     >
                                         {{ formatSec(cue.sec) }} {{ cue.label }}
-                                    </span>
+                                    </button>
                                 </div>
                                 <span v-else class="cell-sub">未打点</span>
                             </template>
@@ -78,16 +109,18 @@
                                 </div>
                             </template>
                         </el-table-column>
-                        <el-table-column label="试听" width="240">
+                        <el-table-column label="试听" width="110">
                             <template #default="{ row }">
-                                <audio
+                                <el-button
                                     v-if="row.audio_url"
-                                    controls
-                                    loading="lazy"
-                                    preload="none"
-                                    class="row-audio"
-                                    :src="row.audio_url"
-                                />
+                                    size="small"
+                                    :type="previewTrack?.id === row.id && previewPlaying ? 'warning' : 'primary'"
+                                    plain
+                                    @click="auditionTrack(row, row.default_cues?.[0]?.sec || 0, row.default_cues?.[0]?.label || '')"
+                                >
+                                    {{ previewTrack?.id === row.id && previewPlaying ? '播放中' : '试听' }}
+                                </el-button>
+                                <span v-else class="cell-sub">无音频</span>
                             </template>
                         </el-table-column>
                         <el-table-column label="操作" width="180" fixed="right">
@@ -136,7 +169,7 @@
                             </el-radio-button>
                         </el-radio-group>
                     </div>
-                    <el-table v-loading="blockLoading" :data="blocks" row-key="id">
+                    <el-table v-loading="blockLoading" :data="filteredBlocks" row-key="id">
                         <el-table-column label="幕次" width="90">
                             <template #default="{ row }">
                                 <el-tag effect="plain">{{ actLabel(row.act_code) }}</el-tag>
@@ -196,7 +229,7 @@
                 </el-tab-pane>
 
                 <el-tab-pane label="整场仪式组合母版" name="flows">
-                    <el-table v-loading="flowLoading" :data="flows" row-key="id">
+                    <el-table v-loading="flowLoading" :data="filteredFlows" row-key="id">
                         <el-table-column label="母版名称" min-width="220">
                             <template #default="{ row }">
                                 <div class="cell-title">
@@ -307,10 +340,19 @@
             </el-tabs>
         </el-card>
 
+        <GlobalAudioPreviewBar
+            :track="previewTrack"
+            :cue-sec="previewCueSec"
+            :cue-label="previewCueLabel"
+            :play-seq="previewPlaySeq"
+            @close="previewTrack = null"
+            @state-change="({ playing }) => (previewPlaying = playing)"
+        />
+
         <el-dialog
             v-model="trackDialogVisible"
             :title="trackForm.id ? '编辑曲目' : '新增曲目'"
-            width="720px"
+            width="820px"
             destroy-on-close
         >
             <el-form label-width="92px">
@@ -320,12 +362,16 @@
                 <el-form-item label="副标题">
                     <el-input v-model="trackForm.subtitle" placeholder="适用场景或版本说明" />
                 </el-form-item>
-                <el-form-item label="音频">
-                    <AudioCueEditor
+                <el-form-item label="音频与波形">
+                    <WaveformCueEditor
                         v-model:audio-url="trackForm.audio_url"
+                        v-model:audio-file-id="trackForm.audio_file_id"
                         v-model:duration-sec="trackForm.duration_sec"
+                        v-model:waveform-peaks="trackForm.waveform_peaks"
+                        v-model:waveform-status="trackForm.waveform_status"
                         v-model:cues="trackForm.default_cues"
                         :upload-scope="mode === 'staff' ? 'mine' : 'public'"
+                        @parsing-change="handleTrackWaveformState"
                     />
                 </el-form-item>
                 <el-form-item label="封面图">
@@ -354,7 +400,20 @@
             </el-form>
             <template #footer>
                 <el-button @click="trackDialogVisible = false">取消</el-button>
-                <el-button type="primary" :loading="saving" @click="saveTrack">保存</el-button>
+                <el-button
+                    type="primary"
+                    :loading="saving"
+                    :disabled="trackWaveformState.blocking"
+                    @click="saveTrack"
+                >
+                    {{
+                        trackWaveformState.status === 'parsing'
+                            ? '波形解析中…'
+                            : trackWaveformState.status === 'error'
+                              ? '请处理波形'
+                              : '保存'
+                    }}
+                </el-button>
             </template>
         </el-dialog>
 
@@ -497,97 +556,12 @@
                 </el-form-item>
             </el-form>
 
-            <div class="flow-acts">
-                <div
-                    v-for="(act, actIndex) in flowForm.acts_schema"
-                    :key="act.act_code"
-                    class="flow-act"
-                >
-                    <div class="flow-act__head">
-                        <el-tag effect="plain">{{ actLabel(act.act_code) }}</el-tag>
-                        <el-input v-model="act.act_title" placeholder="幕次标题" />
-                    </div>
-                    <div
-                        v-for="(block, blockIndex) in act.audio_blocks"
-                        :key="blockIndex"
-                        class="flow-block-wrap"
-                    >
-                        <div class="flow-block">
-                            <el-select
-                                v-model="block.track_id"
-                                filterable
-                                placeholder="配乐"
-                                class="flow-block__track"
-                            >
-                                <el-option
-                                    v-for="track in tracks"
-                                    :key="track.id"
-                                    :label="track.title"
-                                    :value="track.id"
-                                />
-                            </el-select>
-                            <el-select
-                                v-model="block.block_titles"
-                                multiple
-                                filterable
-                                placeholder="环节积木"
-                                class="flow-block__blocks"
-                            >
-                                <el-option
-                                    v-for="blockOption in blocks"
-                                    :key="blockOption.id"
-                                    :label="blockOption.block_title"
-                                    :value="blockOption.block_title"
-                                />
-                            </el-select>
-                            <el-input-number
-                                v-model="block.cue_sec"
-                                :min="0"
-                                controls-position="right"
-                                class="flow-block__sec"
-                            />
-                            <el-input
-                                v-model="block.cue_button_label"
-                                placeholder="Cue 按钮文案"
-                            />
-                            <el-button
-                                link
-                                type="danger"
-                                @click="act.audio_blocks.splice(blockIndex, 1)"
-                            >
-                                移除
-                            </el-button>
-                        </div>
-                        <div v-if="block.block_titles.length" class="flow-block__order">
-                            <span
-                                v-for="(title, titleIndex) in block.block_titles"
-                                :key="title"
-                                class="mini-chip"
-                            >
-                                {{ titleIndex + 1 }}. {{ title }}
-                                <el-button
-                                    link
-                                    :disabled="titleIndex === 0"
-                                    @click="moveBlockTitle(block, titleIndex, -1)"
-                                >
-                                    ↑
-                                </el-button>
-                                <el-button
-                                    link
-                                    :disabled="titleIndex === block.block_titles.length - 1"
-                                    @click="moveBlockTitle(block, titleIndex, 1)"
-                                >
-                                    ↓
-                                </el-button>
-                            </span>
-                        </div>
-                    </div>
-                    <el-button link type="primary" @click="addFlowBlock(act)">
-                        添加音频块
-                    </el-button>
-                    <span class="flow-act__index">第 {{ actIndex + 1 }} 幕</span>
-                </div>
-            </div>
+            <FlowSchemaBuilder
+                v-model="flowForm.acts_schema"
+                :tracks="tracks"
+                :blocks="blocks"
+                @audition="auditionTrack"
+            />
 
             <template #footer>
                 <el-button @click="flowDialogVisible = false">取消</el-button>
@@ -760,7 +734,9 @@ import {
 } from '@/api/wedding-arsenal'
 import type { WeddingArsenalOverview } from '@/api/wedding-arsenal'
 
-import AudioCueEditor from './AudioCueEditor.vue'
+import FlowSchemaBuilder from './FlowSchemaBuilder.vue'
+import GlobalAudioPreviewBar from './GlobalAudioPreviewBar.vue'
+import WaveformCueEditor from './WaveformCueEditor.vue'
 
 type TrackRow = WeddingMusicTrackDto & { can_edit?: boolean }
 type BlockRow = WeddingCeremonyBlockTplDto & { can_edit?: boolean }
@@ -787,24 +763,82 @@ const importing = ref(false)
 const trackScope = ref<'all' | 'platform' | 'staff'>('all')
 const blockActFilter = ref('')
 const dayPlanTypeFilter = ref<WeddingDayPlanTplType | ''>('')
+const keyword = ref('')
+const trackTagFilter = ref('')
+
+const previewTrack = ref<WeddingMusicTrackDto | null>(null)
+const previewCueSec = ref(0)
+const previewCueLabel = ref('')
+const previewPlaySeq = ref(0)
+const previewPlaying = ref(false)
+
+const auditionTrack = (row: TrackRow, sec = 0, label = '') => {
+    previewTrack.value = row
+    previewCueSec.value = Math.max(0, Number(sec) || 0)
+    previewCueLabel.value = label
+    previewPlaySeq.value += 1
+}
+
+const allTrackTags = computed(() => {
+    const set = new Set<string>()
+    tracks.value.forEach((t) => (t.scene_tags || []).forEach((tag) => tag && set.add(tag)))
+    return Array.from(set)
+})
+
+const filteredTracks = computed(() => {
+    const kw = keyword.value.trim().toLowerCase()
+    return tracks.value.filter((t) => {
+        if (trackTagFilter.value && !(t.scene_tags || []).includes(trackTagFilter.value)) return false
+        if (!kw) return true
+        return (
+            t.title.toLowerCase().includes(kw) ||
+            (t.subtitle || '').toLowerCase().includes(kw) ||
+            (t.scene_tags || []).some((tag) => tag.toLowerCase().includes(kw))
+        )
+    })
+})
+
+const filteredBlocks = computed(() => {
+    const kw = keyword.value.trim().toLowerCase()
+    if (!kw) return blocks.value
+    return blocks.value.filter(
+        (b) =>
+            b.block_title.toLowerCase().includes(kw) ||
+            (b.action_prompt || '').toLowerCase().includes(kw)
+    )
+})
+
+const filteredFlows = computed(() => {
+    const kw = keyword.value.trim().toLowerCase()
+    if (!kw) return flows.value
+    return flows.value.filter(
+        (f) =>
+            f.tpl_name.toLowerCase().includes(kw) ||
+            (f.style_tag || '').toLowerCase().includes(kw)
+    )
+})
 
 const statCards = computed(() => [
     {
+        tab: 'tracks',
         label: '配乐曲库',
         total: overview.value?.tracks.total ?? 0,
         hint: `公共 ${overview.value?.tracks.platform ?? 0} · 私有 ${overview.value?.tracks.staff ?? 0}`
     },
     {
+        tab: 'blocks',
         label: '仪式积木',
         total: overview.value?.blocks.total ?? 0,
         hint: `公共 ${overview.value?.blocks.platform ?? 0} · 私有 ${overview.value?.blocks.staff ?? 0}`
     },
     {
+        tab: 'flows',
         label: '整场母版',
         total: overview.value?.flows.total ?? 0,
         hint: `公共 ${overview.value?.flows.platform ?? 0} · 私有 ${overview.value?.flows.staff ?? 0}`
     },
     {
+        tab: 'dayPlans',
         label: '管家母版',
         total: overview.value?.day_plans.total ?? 0,
         hint: `公共 ${overview.value?.day_plans.platform ?? 0} · 私有 ${overview.value?.day_plans.staff ?? 0}`
@@ -999,7 +1033,10 @@ interface TrackForm {
     title: string
     subtitle: string
     audio_url: string
+    audio_file_id: number
     duration_sec: number
+    waveform_peaks: number[]
+    waveform_status: '' | 'ready' | 'fallback'
     mood_image_url: string
     default_cues: WeddingMusicCue[]
     scene_tags: string[]
@@ -1013,7 +1050,10 @@ const trackForm = reactive<TrackForm>({
     title: '',
     subtitle: '',
     audio_url: '',
+    audio_file_id: 0,
     duration_sec: 0,
+    waveform_peaks: [],
+    waveform_status: '',
     mood_image_url: '',
     default_cues: [],
     scene_tags: [],
@@ -1021,19 +1061,45 @@ const trackForm = reactive<TrackForm>({
     status: 1
 })
 
+const trackWaveformState = reactive<{
+    blocking: boolean
+    status: 'idle' | 'parsing' | 'ready' | 'fallback' | 'error'
+    error: string
+}>({
+    blocking: false,
+    status: 'idle',
+    error: ''
+})
+
+const handleTrackWaveformState = (state: {
+    blocking: boolean
+    status: 'idle' | 'parsing' | 'ready' | 'fallback' | 'error'
+    error?: string
+}) => {
+    trackWaveformState.blocking = state.blocking
+    trackWaveformState.status = state.status
+    trackWaveformState.error = state.error || ''
+}
+
 const resetTrackForm = () => {
     Object.assign(trackForm, {
         id: 0,
         title: '',
         subtitle: '',
         audio_url: '',
+        audio_file_id: 0,
         duration_sec: 0,
+        waveform_peaks: [],
+        waveform_status: '',
         mood_image_url: '',
         default_cues: [],
         scene_tags: [],
         sort: 0,
         status: 1
     })
+    trackWaveformState.blocking = false
+    trackWaveformState.status = 'idle'
+    trackWaveformState.error = ''
 }
 
 const openTrackDialog = (row?: TrackRow) => {
@@ -1044,7 +1110,10 @@ const openTrackDialog = (row?: TrackRow) => {
             title: row.title,
             subtitle: row.subtitle,
             audio_url: row.audio_url,
+            audio_file_id: Number(row.audio_file_id) || 0,
             duration_sec: row.duration_sec,
+            waveform_peaks: [...(row.waveform_peaks || [])],
+            waveform_status: row.waveform_status || '',
             mood_image_url: row.mood_image_url,
             default_cues: (row.default_cues || []).map((cue) => ({ ...cue })),
             scene_tags: [...(row.scene_tags || [])],
@@ -1056,6 +1125,14 @@ const openTrackDialog = (row?: TrackRow) => {
 }
 
 const saveTrack = async () => {
+    if (trackWaveformState.blocking) {
+        ElMessage.warning(
+            trackWaveformState.status === 'error'
+                ? '音频波形解析未通过，请重新解析或改用估算波形后再保存'
+                : '正在解析音频波形，请稍候完成后再保存'
+        )
+        return
+    }
     if (!trackForm.title.trim()) {
         ElMessage.warning('请填写曲目名称')
         return
@@ -1260,18 +1337,6 @@ const openFlowDialog = (row?: WeddingCeremonyFlowTplDto) => {
         })
     }
     flowDialogVisible.value = true
-}
-
-const addFlowBlock = (act: FlowAct) => {
-    act.audio_blocks.push({ track_id: 0, block_titles: [], cue_sec: 0, cue_button_label: '' })
-}
-
-const moveBlockTitle = (block: FlowAudioBlock, index: number, delta: number) => {
-    const target = index + delta
-    if (target < 0 || target >= block.block_titles.length) return
-    const next = [...block.block_titles]
-    ;[next[index], next[target]] = [next[target], next[index]]
-    block.block_titles = next
 }
 
 const saveFlow = async () => {
@@ -1714,5 +1779,42 @@ onMounted(() => {
 
 .day-row__source {
     width: 100%;
+}
+.arsenal__stat {
+    cursor: pointer;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease;
+
+    &.is-active {
+        border-color: #c6a15b;
+        box-shadow: 0 4px 14px rgba(198, 161, 91, 0.14);
+    }
+}
+
+.arsenal__search {
+    width: 240px;
+}
+
+.arsenal__tag-filter {
+    width: 200px;
+}
+
+.mini-chip--btn {
+    border: 1px solid rgba(198, 161, 91, 0.35);
+    background: rgba(198, 161, 91, 0.1);
+    color: #8a6424;
+    cursor: pointer;
+    transition: background 0.15s ease;
+
+    &:hover {
+        background: rgba(198, 161, 91, 0.24);
+    }
+}
+
+.filter-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
 }
 </style>

@@ -55,19 +55,54 @@
                 >
                     {{ delta > 0 ? `+${delta}分` : `${delta}分` }}
                 </el-button>
+                <el-button
+                    v-if="hasAnyDelay"
+                    size="small"
+                    type="warning"
+                    plain
+                    :loading="shifting"
+                    @click="handleResetDelay"
+                >
+                    归零顺延
+                </el-button>
             </div>
         </div>
 
-        <el-empty v-if="!nodes.length" description="暂无时间轴节点" :image-size="72" />
+        <div class="timeline__filter">
+            <span class="timeline__filter-label">视角筛选</span>
+            <el-radio-group v-model="roleFilter" size="small">
+                <el-radio-button label="">全部 ({{ nodes.length }})</el-radio-button>
+                <el-radio-button
+                    v-for="opt in TIMELINE_ROLE_OPTIONS"
+                    :key="opt.value"
+                    :label="opt.value"
+                >
+                    {{ opt.label }}
+                </el-radio-button>
+            </el-radio-group>
+            <span class="timeline__filter-label">归属方</span>
+            <el-radio-group v-model="sideFilter" size="small">
+                <el-radio-button label="all">全部</el-radio-button>
+                <el-radio-button label="groom">{{ WEDDING_PARTY_SIDE_LABEL.groom }}</el-radio-button>
+                <el-radio-button label="bride">{{ WEDDING_PARTY_SIDE_LABEL.bride }}</el-radio-button>
+            </el-radio-group>
+        </div>
+
+        <el-empty v-if="!filteredNodes.length" description="当前筛选无时间轴节点" :image-size="72" />
 
         <div
-            v-for="(node, index) in nodes"
+            v-for="{ node, index } in filteredNodes"
             :key="node.id || `new-${index}`"
             class="node"
             :class="{ 'is-done': node.is_done === 1 }"
         >
             <div class="node__head">
                 <span class="node__time">{{ previewEffectiveTime(node) }}</span>
+                <span v-if="node.day_offset !== 0" class="node__day">
+                    {{ formatWeddingDayShort(node.day_offset) }}
+                </span>
+                <span v-if="node.party_side === 'groom'" class="node__side">男方</span>
+                <span v-else-if="node.party_side === 'bride'" class="node__side">女方</span>
                 <el-tag
                     v-if="node.delay_offset_min"
                     size="small"
@@ -104,6 +139,22 @@
 
             <div class="node__grid">
                 <div class="field">
+                    <span class="field__label">日期</span>
+                    <el-select
+                        v-model="node.day_offset"
+                        class="field__control"
+                        size="small"
+                        @change="sortNodes"
+                    >
+                        <el-option
+                            v-for="option in dayOffsetOptions"
+                            :key="option.value"
+                            :label="option.label"
+                            :value="option.value"
+                        />
+                    </el-select>
+                </div>
+                <div class="field">
                     <span class="field__label">基准时间</span>
                     <el-time-select
                         v-model="node.base_time"
@@ -113,7 +164,19 @@
                         step="00:05"
                         end="23:55"
                         :clearable="false"
+                        @change="sortNodes"
                     />
+                </div>
+                <div class="field">
+                    <span class="field__label">归属方</span>
+                    <el-select v-model="node.party_side" class="field__control" size="small">
+                        <el-option
+                            v-for="(label, value) in WEDDING_PARTY_SIDE_LABEL"
+                            :key="value"
+                            :label="label"
+                            :value="value"
+                        />
+                    </el-select>
                 </div>
                 <div class="field">
                     <span class="field__label">地点</span>
@@ -137,12 +200,13 @@
 
             <div class="node__grid node__grid--coords">
                 <div class="field">
-                    <span class="field__label">纬度</span>
+                    <span class="field__label">纬度（支持粘贴 纬,经）</span>
                     <el-input
                         v-model="node.latitude"
                         class="field__control"
                         size="small"
-                        placeholder="如 31.230416"
+                        placeholder="如 31.230416 或 31.23,121.47"
+                        @change="(val) => handleLatPaste(node, String(val || ''))"
                     />
                 </div>
                 <div class="field">
@@ -197,13 +261,22 @@ import {
 import type {
     WeddingDayPlanTplDto,
     WeddingDayTimelineNodeDto,
+    WeddingPartySide,
     WeddingTimelineRole
 } from '@shared/contracts'
+import {
+    WEDDING_DAY_PRESETS,
+    WEDDING_PARTY_SIDE_LABEL,
+    formatWeddingDayLabel,
+    formatWeddingDayShort,
+    matchesPartySide
+} from '@shared/utils/wedding-day'
 import { ElMessage } from 'element-plus'
 import { computed, ref, watch } from 'vue'
 
 import {
     weddingWorkspaceApplyDayPlanTemplates,
+    weddingWorkspaceResetTimelineDelay,
     weddingWorkspaceSaveTimeline,
     weddingWorkspaceShiftTimeline,
     weddingWorkspaceTimelineLists,
@@ -213,6 +286,8 @@ import {
 interface TimelineNodeEditor {
     id: number
     module_key: string
+    day_offset: number
+    party_side: WeddingPartySide
     base_time: string
     delay_offset_min: number
     effective_time: string
@@ -231,7 +306,15 @@ interface TimelineNodeEditor {
 const props = defineProps<{
     orderId: number
     dayPlanTemplates: WeddingDayPlanTplDto[]
+    serviceDate?: string
 }>()
+
+const emit = defineEmits<{
+    (event: 'change-nodes', nodes: WeddingDayTimelineNodeDto[]): void
+}>()
+
+const roleFilter = ref<WeddingTimelineRole | ''>('')
+const sideFilter = ref<'all' | 'groom' | 'bride'>('all')
 
 const SHIFT_DELTAS = [10, 15, 30, -10]
 
@@ -267,6 +350,8 @@ const toEditors = (list: WeddingDayTimelineNodeDto[]): TimelineNodeEditor[] =>
     list.map((node) => ({
         id: node.id,
         module_key: node.module_key || 'custom',
+        day_offset: Number(node.day_offset) || 0,
+        party_side: node.party_side || 'both',
         base_time: node.base_time || '08:00',
         delay_offset_min: Number(node.delay_offset_min) || 0,
         effective_time: node.effective_time || node.base_time || '08:00',
@@ -357,10 +442,45 @@ const toCoordinate = (text: string): number | null => {
     return Number.isFinite(value) ? value : null
 }
 
+const BASE_DAY_OFFSETS = [-3, -2, -1, 0, 1]
+
+const dayOffsetOptions = computed(() => {
+    const base = BASE_DAY_OFFSETS.map((offset) => {
+        const preset = WEDDING_DAY_PRESETS.find((item) => item.value === offset)
+        return {
+            value: offset,
+            label: `${preset ? preset.label : formatWeddingDayShort(offset)}(${offset})`
+        }
+    })
+    const extras = new Set<number>()
+    nodes.value.forEach((node) => {
+        const offset = Number(node.day_offset) || 0
+        if (!BASE_DAY_OFFSETS.includes(offset)) extras.add(offset)
+    })
+    const extraOptions = Array.from(extras)
+        .sort((a, b) => a - b)
+        .map((offset) => ({
+            value: offset,
+            label: props.serviceDate
+                ? `${formatWeddingDayLabel(props.serviceDate, offset)}(${offset})`
+                : `${formatWeddingDayShort(offset)}(${offset})`
+        }))
+    return [...base, ...extraOptions]
+})
+
+const sortNodes = () => {
+    nodes.value = [...nodes.value].sort((a, b) => {
+        if (a.day_offset !== b.day_offset) return a.day_offset - b.day_offset
+        return previewEffectiveTime(a).localeCompare(previewEffectiveTime(b))
+    })
+}
+
 const buildPayload = () =>
     nodes.value.map((node, index) => ({
         id: node.id,
         module_key: node.module_key,
+        day_offset: node.day_offset,
+        party_side: node.party_side,
         base_time: node.base_time,
         delay_offset_min: node.delay_offset_min,
         title: node.title,
@@ -378,6 +498,8 @@ const addNode = () => {
     nodes.value.push({
         id: 0,
         module_key: 'custom',
+        day_offset: 0,
+        party_side: 'both',
         base_time: '08:00',
         delay_offset_min: 0,
         effective_time: '08:00',
@@ -392,6 +514,7 @@ const addNode = () => {
         is_done: 0,
         sort: nodes.value.length * 10
     })
+    sortNodes()
 }
 
 const moveNode = (index: number, delta: number) => {
@@ -466,6 +589,80 @@ const handleShift = async (delta: number) => {
         })
         applyNodes(result.timeline || [])
         ElMessage.success(`已顺延 ${result.affected_count} 个节点`)
+    } catch {
+        // 请求层已提示错误
+    } finally {
+        shifting.value = false
+    }
+}
+
+const hasAnyDelay = computed(() =>
+    nodes.value.some((n) => n.is_done !== 1 && Number(n.delay_offset_min || 0) !== 0)
+)
+
+const filteredNodes = computed(() =>
+    nodes.value
+        .map((node, index) => ({ node, index }))
+        .filter(({ node }) =>
+            roleFilter.value ? (node.visible_roles || []).includes(roleFilter.value) : true
+        )
+        .filter(({ node }) => matchesPartySide(node.party_side, sideFilter.value))
+)
+
+const emitPreviewNodes = () => {
+    const sorted = [...nodes.value].sort((a, b) => {
+        if (a.day_offset !== b.day_offset) return a.day_offset - b.day_offset
+        return previewEffectiveTime(a).localeCompare(previewEffectiveTime(b))
+    })
+    emit(
+        'change-nodes',
+        sorted.map((node, idx) => ({
+            id: node.id,
+            workspace_id: 0,
+            module_key: node.module_key,
+            day_offset: node.day_offset,
+            party_side: node.party_side,
+            base_time: node.base_time,
+            delay_offset_min: node.delay_offset_min,
+            effective_time: previewEffectiveTime(node),
+            title: node.title,
+            location_name: node.location_name,
+            address: node.address,
+            latitude: toCoordinate(node.latitude),
+            longitude: toCoordinate(node.longitude),
+            visible_roles: [...node.visible_roles],
+            role_tips: { ...node.role_tips },
+            contacts: node.contacts,
+            is_done: node.is_done,
+            done_time: 0,
+            sort: (idx + 1) * 10
+        }))
+    )
+}
+
+watch(nodes, () => emitPreviewNodes(), { deep: true })
+
+const handleLatPaste = (node: TimelineNodeEditor, raw: string) => {
+    const parts = raw
+        .split(/[,，\s]+/)
+        .map((p) => p.trim())
+        .filter(Boolean)
+    if (parts.length === 2 && !Number.isNaN(Number(parts[0])) && !Number.isNaN(Number(parts[1]))) {
+        node.latitude = parts[0]
+        node.longitude = parts[1]
+    }
+}
+
+const handleResetDelay = async () => {
+    if (!props.orderId || !nodes.value.length) return
+    shifting.value = true
+    try {
+        const result = await weddingWorkspaceResetTimelineDelay({
+            order_id: props.orderId,
+            from_node_id: shiftFromNodeId.value
+        })
+        applyNodes(result.timeline || [])
+        ElMessage.success(`已归零 ${result.affected_count} 个节点顺延`)
     } catch {
         // 请求层已提示错误
     } finally {
@@ -560,13 +757,31 @@ const handleToggleDone = async (node: TimelineNodeEditor, done: boolean) => {
     font-variant-numeric: tabular-nums;
 }
 
+.node__day {
+    flex: none;
+    padding: 1px 7px;
+    font-size: 11px;
+    color: #8a6424;
+    background: #faf3e4;
+    border-radius: 999px;
+}
+
+.node__side {
+    flex: none;
+    padding: 1px 7px;
+    font-size: 11px;
+    color: #48644b;
+    background: #eef4ee;
+    border-radius: 999px;
+}
+
 .node__title {
     flex: 1;
 }
 
 .node__grid {
     display: grid;
-    grid-template-columns: 120px 1fr 1.4fr;
+    grid-template-columns: 150px 120px 100px 1fr 1.4fr;
     gap: 8px;
     margin-bottom: 6px;
 }
@@ -610,5 +825,16 @@ const handleToggleDone = async (node: TimelineNodeEditor, done: boolean) => {
     min-width: 60px;
     font-size: 12px;
     color: var(--el-text-color-secondary);
+}
+.timeline__filter {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.timeline__filter-label {
+    font-size: 12px;
+    color: #667085;
 }
 </style>

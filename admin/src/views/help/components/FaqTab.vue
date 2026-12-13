@@ -91,7 +91,8 @@ const topicOptions: Array<{ value: TopicFilter; label: string }> = [
     { value: 'account', label: '账号与权限' },
     { value: 'profile', label: '资料与展示' },
     { value: 'package', label: '套餐与定价' },
-    { value: 'schedule', label: '档期与订单' }
+    { value: 'schedule', label: '档期与订单' },
+    { value: 'wedding', label: '备婚与场控' }
 ]
 
 const platform = ref<PlatformFilter>('all')

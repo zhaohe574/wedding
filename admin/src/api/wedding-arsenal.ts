@@ -50,7 +50,10 @@ export interface WeddingTrackPayload {
     title: string
     subtitle?: string
     audio_url: string
+    audio_file_id?: number
     duration_sec?: number
+    waveform_peaks?: number[]
+    waveform_status?: '' | 'ready' | 'fallback'
     mood_image_url?: string
     default_cues?: WeddingMusicCue[]
     scene_tags?: string[]

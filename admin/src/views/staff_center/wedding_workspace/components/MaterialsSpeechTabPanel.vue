@@ -10,6 +10,7 @@
                     <el-tag v-if="summary?.critical_count" size="small" effect="plain" type="warning">
                         贵重道具 {{ summary.critical_count }}
                     </el-tag>
+                    <el-checkbox v-model="onlyCritical" size="small">仅看贵重道具</el-checkbox>
                 </div>
                 <div class="ms__ops">
                     <el-select
@@ -48,21 +49,31 @@
                 </div>
             </div>
 
-            <div v-if="!materials.length" class="ms__empty">暂无物资，可从物资包导入或手动新增</div>
+            <div v-if="!filteredMaterials.length" class="ms__empty">暂无匹配物资，可从物资包导入或手动新增</div>
 
             <div
-                v-for="(item, index) in materials"
+                v-for="{ item, index } in filteredMaterials"
                 :key="item.id || `new-material-${index}`"
                 class="material"
                 :class="{ 'is-critical': item.is_critical_prop === 1 }"
             >
                 <div class="material__main">
-                    <el-input
+                    <el-select
                         v-model="item.category"
                         class="material__category"
                         size="small"
+                        filterable
+                        allow-create
+                        default-first-option
                         placeholder="分类"
-                    />
+                    >
+                        <el-option
+                            v-for="option in WEDDING_MATERIAL_CATEGORY_PRESETS"
+                            :key="option"
+                            :label="option"
+                            :value="option"
+                        />
+                    </el-select>
                     <el-input
                         v-model="item.item_name"
                         class="material__name"
@@ -108,6 +119,39 @@
                     <el-tag size="small" effect="plain" :type="handoverTagType(item.handover_status)">
                         {{ handoverText(item.handover_status) }}
                     </el-tag>
+                    <el-select v-model="item.owner_side" class="material__owner" size="small">
+                        <el-option
+                            v-for="(label, value) in WEDDING_OWNER_SIDE_LABEL"
+                            :key="value"
+                            :label="label"
+                            :value="value"
+                        />
+                    </el-select>
+                    <el-select v-model="item.bring_stage" class="material__stage" size="small">
+                        <el-option
+                            v-for="(label, value) in WEDDING_BRING_STAGE_LABEL"
+                            :key="value"
+                            :label="label"
+                            :value="value"
+                        />
+                    </el-select>
+                    <el-select
+                        v-model="item.timeline_node_id"
+                        class="material__node"
+                        size="small"
+                        clearable
+                        filterable
+                        placeholder="关联时间轴节点"
+                        @clear="item.timeline_node_id = 0"
+                    >
+                        <el-option :value="0" label="不关联节点" />
+                        <el-option
+                            v-for="node in timelineNodeOptions"
+                            :key="node.id"
+                            :label="timelineNodeLabel(node)"
+                            :value="node.id"
+                        />
+                    </el-select>
                     <el-input
                         v-model="item.remark"
                         class="material__remark"
@@ -121,6 +165,14 @@
         <section class="ms__section">
             <div class="ms__head">
                 <span class="ms__title">新人誓言与父母致辞提报箱</span>
+                <el-button
+                    size="small"
+                    plain
+                    :disabled="!speeches.some((s) => Boolean(s.content_text))"
+                    @click="copyAllSpeeches"
+                >
+                    一键复制全部致辞
+                </el-button>
             </div>
 
             <div class="speech-grid">
@@ -146,6 +198,9 @@
                         >
                             {{ updatedByLabel(slot.updated_by_role) }}
                         </el-tag>
+                        <span v-if="readingDuration(slot.content_text)" class="speech__dur">
+                            {{ readingDuration(slot.content_text) }}
+                        </span>
                         <el-button
                             link
                             type="primary"
@@ -184,11 +239,21 @@ import {
 } from '@shared/contracts'
 import type {
     WeddingDayPlanTplDto,
+    WeddingDayTimelineNodeDto,
+    WeddingMaterialBringStage,
+    WeddingMaterialOwnerSide,
     WeddingMaterialPropDto,
     WeddingMaterialSourceParty,
     WeddingPropHandoverStatus,
     WeddingSpeechRole
 } from '@shared/contracts'
+import {
+    WEDDING_BRING_STAGE_LABEL,
+    WEDDING_MATERIAL_CATEGORY_PRESETS,
+    WEDDING_OWNER_SIDE_LABEL,
+    formatMaterialCategory,
+    formatWeddingDayShort
+} from '@shared/utils/wedding-day'
 import { ElMessage } from 'element-plus'
 import { computed, ref, watch } from 'vue'
 import useClipboard from 'vue-clipboard3'
@@ -207,6 +272,9 @@ interface MaterialEditor {
     item_name: string
     quantity_text: string
     source_party: WeddingMaterialSourceParty
+    owner_side: WeddingMaterialOwnerSide
+    bring_stage: WeddingMaterialBringStage
+    timeline_node_id: number
     is_critical_prop: 0 | 1
     prepare_status: 'todo' | 'ready'
     keeper_name: string
@@ -228,7 +296,16 @@ interface SpeechSlot {
 const props = defineProps<{
     orderId: number
     dayPlanTemplates: WeddingDayPlanTplDto[]
+    timelineNodes?: WeddingDayTimelineNodeDto[]
+    serviceDate?: string
 }>()
+
+const emit = defineEmits<{
+    (event: 'change-materials', items: WeddingMaterialPropDto[]): void
+    (event: 'change-speeches', slots: SpeechSlot[]): void
+}>()
+
+const onlyCritical = ref(false)
 
 const SOURCE_PARTY_OPTIONS: Array<{ value: WeddingMaterialSourceParty; label: string }> = [
     { value: 'couple', label: '新人准备' },
@@ -263,6 +340,13 @@ const materialPacks = computed(() =>
     )
 )
 
+const timelineNodeOptions = computed(() =>
+    (props.timelineNodes || []).filter((node) => Number(node.id) > 0)
+)
+
+const timelineNodeLabel = (node: WeddingDayTimelineNodeDto) =>
+    `${formatWeddingDayShort(node.day_offset)} ${node.effective_time || node.base_time} ${node.title}`
+
 function buildSpeechSlots(list: WeddingSpeechSubmissionSlot[]): SpeechSlot[] {
     return SPEECH_ROLE_ORDER.map((role) => {
         const matched = list.find((item) => item.speech_role === role)
@@ -281,10 +365,13 @@ function buildSpeechSlots(list: WeddingSpeechSubmissionSlot[]): SpeechSlot[] {
 const toMaterialEditors = (list: WeddingMaterialPropDto[]): MaterialEditor[] =>
     list.map((item) => ({
         id: item.id,
-        category: item.category || 'ceremony',
+        category: formatMaterialCategory(item.category, '仪式道具'),
         item_name: item.item_name || '',
         quantity_text: item.quantity_text || '',
         source_party: item.source_party || 'couple',
+        owner_side: item.owner_side || 'both',
+        bring_stage: item.bring_stage || 'wedding_day',
+        timeline_node_id: Number(item.timeline_node_id) || 0,
         is_critical_prop: item.is_critical_prop === 1 ? 1 : 0,
         prepare_status: item.prepare_status === 'ready' ? 'ready' : 'todo',
         keeper_name: item.keeper_name || '',
@@ -355,10 +442,13 @@ const updatedByLabel = (role: string) => (role === 'staff' ? '服务人员录入
 const addMaterial = () => {
     materials.value.push({
         id: 0,
-        category: 'ceremony',
+        category: '仪式道具',
         item_name: '',
         quantity_text: '1份',
         source_party: 'couple',
+        owner_side: 'both',
+        bring_stage: 'wedding_day',
+        timeline_node_id: 0,
         is_critical_prop: 0,
         prepare_status: 'todo',
         keeper_name: '',
@@ -403,6 +493,9 @@ const handleSaveMaterials = async () => {
                 item_name: item.item_name,
                 quantity_text: item.quantity_text,
                 source_party: item.source_party,
+                owner_side: item.owner_side,
+                bring_stage: item.bring_stage,
+                timeline_node_id: item.timeline_node_id,
                 is_critical_prop: item.is_critical_prop,
                 prepare_status: item.prepare_status,
                 keeper_name: item.keeper_name,
@@ -418,6 +511,68 @@ const handleSaveMaterials = async () => {
         // 请求层已提示错误
     } finally {
         savingMaterials.value = false
+    }
+}
+
+const filteredMaterials = computed(() =>
+    materials.value
+        .map((item, index) => ({ item, index }))
+        .filter(({ item }) => (!onlyCritical.value ? true : Number(item.is_critical_prop) === 1))
+)
+
+const emitSnapshots = () => {
+    emit(
+        'change-materials',
+        materials.value.map((m, idx) => ({
+            id: m.id,
+            workspace_id: 0,
+            category: m.category,
+            item_name: m.item_name,
+            quantity_text: m.quantity_text,
+            source_party: m.source_party,
+            owner_side: m.owner_side,
+            bring_stage: m.bring_stage,
+            timeline_node_id: m.timeline_node_id,
+            is_critical_prop: m.is_critical_prop,
+            prepare_status: m.prepare_status,
+            keeper_name: m.keeper_name,
+            keeper_mobile: m.keeper_mobile,
+            handover_status: m.handover_status,
+            received_by_staff_id: 0,
+            received_at: 0,
+            returned_to_name: '',
+            returned_at: 0,
+            remark: m.remark,
+            sort: (idx + 1) * 10
+        }))
+    )
+    emit('change-speeches', speeches.value.map((s) => ({ ...s })))
+}
+
+watch([materials, speeches], () => emitSnapshots(), { deep: true })
+
+const readingDuration = (text: string) => {
+    const len = String(text || '').replace(/\s+/g, '').length
+    if (len < 15) return ''
+    const totalSec = Math.max(10, Math.round((len / 180) * 60))
+    const m = Math.floor(totalSec / 60)
+    const s = totalSec % 60
+    return m > 0 ? `约 ${m}分${s}秒` : `约 ${s}秒`
+}
+
+const copyAllSpeeches = async () => {
+    const blocks = speeches.value
+        .filter((s) => s.content_text.trim())
+        .map(
+            (s) =>
+                `【${s.role_label}${s.speaker_name ? ` · ${s.speaker_name}` : ''}】\n${s.content_text.trim()}`
+        )
+    if (!blocks.length) return
+    try {
+        await toClipboard(blocks.join('\n\n'))
+        ElMessage.success(`已复制 ${blocks.length} 份致辞`)
+    } catch {
+        ElMessage.warning('复制失败，请手动选择')
     }
 }
 
@@ -519,6 +674,18 @@ const copySpeech = async (slot: SpeechSlot) => {
     width: 110px;
 }
 
+.material__owner {
+    width: 96px;
+}
+
+.material__stage {
+    width: 118px;
+}
+
+.material__node {
+    width: 200px;
+}
+
 .material__critical-label {
     font-size: 12px;
     color: var(--el-text-color-secondary);
@@ -608,5 +775,12 @@ const copySpeech = async (slot: SpeechSlot) => {
     .speech-grid {
         grid-template-columns: 1fr;
     }
+}
+.speech__dur {
+    font-size: 11px;
+    color: #8a6424;
+    background: #faf6ee;
+    padding: 1px 7px;
+    border-radius: 999px;
 }
 </style>

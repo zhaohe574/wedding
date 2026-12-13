@@ -11,10 +11,15 @@
         <div v-if="type == 'video'">
             <el-dialog v-model="visible" width="740px" title="视频预览" :before-close="handleClose">
                 <div class="aspect-video overflow-hidden">
-                    <video class="size-full" controls>
+                    <video ref="videoPlayerRef" class="size-full" controls>
                         <source :src="url" type="video/mp4" />
                     </video>
                 </div>
+            </el-dialog>
+        </div>
+        <div v-if="type == 'audio'">
+            <el-dialog v-model="visible" width="520px" title="音频试听" :before-close="handleClose">
+                <audio ref="audioPlayerRef" class="w-full" controls :src="url" />
             </el-dialog>
         </div>
     </div>
@@ -39,7 +44,8 @@ const emit = defineEmits<{
     (event: 'update:modelValue', value: boolean): void
 }>()
 
-const playerRef = shallowRef()
+const videoPlayerRef = ref<HTMLVideoElement>()
+const audioPlayerRef = ref<HTMLAudioElement>()
 
 const visible = computed({
     get() {
@@ -63,12 +69,12 @@ watch(
         if (value) {
             nextTick(() => {
                 previewLists.value = [props.url]
-                playerRef.value?.play()
             })
         } else {
             nextTick(() => {
                 previewLists.value = []
-                playerRef.value?.pause()
+                videoPlayerRef.value?.pause()
+                audioPlayerRef.value?.pause()
             })
         }
     }

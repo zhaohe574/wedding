@@ -1,77 +1,45 @@
 <template>
     <div class="workspace">
-        <div class="workspace__bar">
-            <div class="workspace__selector">
-                <el-select
-                    v-model="selectedOrderId"
-                    class="workspace__order-select"
-                    filterable
-                    remote
-                    clearable
-                    :remote-method="handleOrderSearch"
-                    :loading="orderSearching"
-                    placeholder="搜索订单号 / 联系人 / 地址"
-                    @change="handleOrderChange"
-                >
-                    <el-option
-                        v-for="row in orderOptions"
-                        :key="row.order_id"
-                        :label="orderOptionLabel(row)"
-                        :value="row.order_id"
-                    />
-                </el-select>
-                <div v-if="detail" class="workspace__badges">
-                    <el-tag size="small" effect="plain">
-                        {{ detail.order.order_status_text }}
-                    </el-tag>
-                    <el-tag size="small" effect="plain">
-                        V{{ detail.program?.version_no || 0 }}
-                    </el-tag>
-                    <el-tag size="small" :type="ceremonyTagType">
-                        {{ ceremonyStatusText }}
-                    </el-tag>
-                </div>
-            </div>
-
-            <div v-if="detail" class="workspace__actions">
-                <el-select
-                    v-model="selectedFlowId"
-                    class="workspace__flow-select"
-                    filterable
-                    clearable
-                    placeholder="选择整场母版"
-                >
-                    <el-option
-                        v-for="flow in flows"
-                        :key="flow.id"
-                        :label="flow.style_tag ? `${flow.tpl_name} · ${flow.style_tag}` : flow.tpl_name"
-                        :value="flow.id"
-                    />
-                </el-select>
-                <el-button
-                    type="primary"
-                    :loading="applying"
-                    :disabled="!selectedFlowId"
-                    @click="handleApplyFlow"
-                >
-                    60 秒套用母版
-                </el-button>
-                <el-button :loading="savingProgram" @click="handleSaveProgram">保存草稿</el-button>
-                <el-button type="success" :loading="publishing" @click="handlePublish">
-                    发布给新人
-                </el-button>
-                <el-button plain @click="openPadDialog">场控音控码</el-button>
-                <el-button plain @click="openTemplateDialog">反存为母版</el-button>
-                <el-button plain @click="openMemorialDialog">声音纪念卡</el-button>
-                <el-button plain @click="printVisible = true">导出 A4 流程单</el-button>
-            </div>
-        </div>
+        <WorkspaceHeaderBar
+            :selected-order-id="selectedOrderId"
+            :order-options="orderOptions"
+            :order-searching="orderSearching"
+            :order-option-label="orderOptionLabel"
+            :on-order-search="handleOrderSearch"
+            :has-detail="Boolean(detail)"
+            :order-status-text="detail?.order.order_status_text || ''"
+            :version-no="detail?.program?.version_no || 0"
+            :ceremony-status-text="ceremonyStatusText"
+            :ceremony-tag-type="ceremonyTagType"
+            :dirty="programDirty"
+            :meta-collapsed="metaCollapsed"
+            :selected-flow-id="selectedFlowId"
+            :flows="flows"
+            :applying="applying"
+            :saving-program="savingProgram"
+            :publishing="publishing"
+            @update:selected-order-id="(v) => { selectedOrderId = v; handleOrderChange(v) }"
+            @update:selected-flow-id="(v) => (selectedFlowId = v)"
+            @toggle-meta="metaCollapsed = !metaCollapsed"
+            @apply-flow="handleApplyFlow"
+            @save-program="handleSaveProgram"
+            @publish="handlePublish"
+            @open-pad="openPadDialog"
+            @open-print="printVisible = true"
+            @open-memorial="openMemorialDialog"
+            @open-template="openTemplateDialog"
+        />
 
         <el-empty v-if="!detail && !loading" description="选择订单开始装配" />
 
-        <div v-else v-loading="loading" class="workspace__grid">
-            <!-- 左栏：新人信息与避讳红线 -->
-            <el-card shadow="never" class="panel panel--meta">
+        <div
+            v-else
+            v-loading="loading"
+            class="workspace__grid"
+            :class="{ 'is-meta-collapsed': metaCollapsed }"
+        >
+            <!-- 左栏：新人信息与避讳红线（支持折叠释放编排宽屏） -->
+            <el-card v-if="!metaCollapsed" shadow="never" class="panel panel--meta">
                 <template #header>
                     <div class="panel__header">
                         <span class="panel__title">新人信息</span>
@@ -109,6 +77,9 @@
                     </el-form-item>
                     <el-form-item label="女方父母">
                         <el-input v-model="metaForm.bride_parents" placeholder="父母姓名" />
+                    </el-form-item>
+                    <el-form-item label="彩排封面图">
+                        <material-picker v-model="metaForm.rehearsal_cover_url" :limit="1" />
                     </el-form-item>
                 </el-form>
 
@@ -251,6 +222,18 @@
 
                 <el-tabs v-model="activeTab" class="program-tabs">
                     <el-tab-pane label="仪式与听觉彩排" name="program">
+                        <div class="program-toolbar">
+                            <el-button size="small" plain @click="setAllScenesExpanded(true)">
+                                全部展开
+                            </el-button>
+                            <el-button size="small" plain @click="setAllScenesExpanded(false)">
+                                全部折叠
+                            </el-button>
+                            <el-checkbox v-model="onlyCommentedScenes" size="small">
+                                仅看新人批注 ({{ commentedSceneCount }})
+                            </el-checkbox>
+                        </div>
+
                         <div v-for="(act, actIndex) in acts" :key="act.act_code" class="act">
                             <div class="act__head">
                                 <el-tag effect="plain">{{ actLabel(act.act_code) }}</el-tag>
@@ -337,135 +320,24 @@
                                 </div>
 
                                 <div class="block__scenes">
-                                    <div
-                                        v-for="(scene, sceneIndex) in block.scenes"
+                                    <SceneAccordionCard
+                                        v-for="(scene, sceneIndex) in block.scenes.filter((s) =>
+                                            onlyCommentedScenes ? Boolean(s.couple_comment) : true
+                                        )"
                                         :key="scene.scene_no"
-                                        class="scene-editor"
-                                        :class="{
-                                            'is-flagged':
-                                                Boolean(scene.couple_comment) ||
-                                                scene.confirm_status !== 'pending'
-                                        }"
-                                    >
-                                        <div class="scene-editor__head">
-                                            <span class="scene-editor__no">{{ scene.scene_no }}</span>
-                                            <el-input
-                                                v-model="scene.title"
-                                                size="small"
-                                                class="scene-editor__title"
-                                                placeholder="环节标题"
-                                            />
-                                            <el-button
-                                                link
-                                                :disabled="sceneIndex === 0"
-                                                @click="moveScene(block, sceneIndex, -1)"
-                                            >
-                                                ↑
-                                            </el-button>
-                                            <el-button
-                                                link
-                                                :disabled="sceneIndex === block.scenes.length - 1"
-                                                @click="moveScene(block, sceneIndex, 1)"
-                                            >
-                                                ↓
-                                            </el-button>
-                                            <el-button
-                                                link
-                                                type="danger"
-                                                @click="block.scenes.splice(sceneIndex, 1)"
-                                            >
-                                                删除
-                                            </el-button>
-                                        </div>
+                                        :scene="scene"
+                                        :index="block.scenes.indexOf(scene)"
+                                        :total="block.scenes.length"
+                                        :expanded="Boolean(expandedScenes[scene.scene_no])"
+                                        :track-cues="trackCuesFor(block.track_id)"
+                                        :template-variables="templateVariables"
+                                        @toggle="expandedScenes[scene.scene_no] = !expandedScenes[scene.scene_no]"
+                                        @move="(delta) => moveScene(block, block.scenes.indexOf(scene), delta)"
+                                        @remove="block.scenes.splice(block.scenes.indexOf(scene), 1)"
+                                    />
 
-                                        <div v-if="scene.couple_comment" class="scene-editor__comment">
-                                            新人批注：{{ scene.couple_comment }}
-                                        </div>
-                                        <div
-                                            v-else-if="scene.confirm_status !== 'pending'"
-                                            class="scene-editor__confirm"
-                                        >
-                                            新人已处理：{{ sceneConfirmLabel(scene.confirm_status) }}
-                                        </div>
-
-                                        <el-input
-                                            v-model="scene.action_prompt"
-                                            type="textarea"
-                                            :rows="2"
-                                            size="small"
-                                            placeholder="动作提示"
-                                        />
-
-                                        <div class="scene-editor__cue">
-                                            <el-input-number
-                                                v-model="scene.cue_sec"
-                                                :min="0"
-                                                :controls="false"
-                                                size="small"
-                                                class="scene-editor__sec"
-                                            />
-                                            <el-input
-                                                v-model="scene.cue_button_label"
-                                                size="small"
-                                                placeholder="Cue 芯片文案，如 父亲托付"
-                                            />
-                                        </div>
-
-                                        <material-picker v-model="scene.mood_image_url" :limit="1" />
-
-                                        <div class="scene-editor__mc">
-                                            <el-input
-                                                v-model="scene.mc_design"
-                                                type="textarea"
-                                                :rows="3"
-                                                placeholder="主持文案设计"
-                                            />
-                                            <el-select
-                                                :model-value="''"
-                                                size="small"
-                                                class="scene-editor__vars"
-                                                placeholder="插入变量"
-                                                @change="(value) => appendVariable(scene, String(value))"
-                                            >
-                                                <el-option
-                                                    v-for="variable in templateVariables"
-                                                    :key="variable"
-                                                    :label="variable.replace(/[{}]/g, '')"
-                                                    :value="variable"
-                                                />
-                                            </el-select>
-                                        </div>
-
-                                        <div class="scene-editor__director">
-                                            <el-input
-                                                v-model="scene.director_cue.standby_tip"
-                                                size="small"
-                                                placeholder="候场"
-                                            />
-                                            <el-input
-                                                v-model="scene.director_cue.light_tip"
-                                                size="small"
-                                                placeholder="灯光"
-                                            />
-                                            <el-input
-                                                v-model="scene.director_cue.mic_tip"
-                                                size="small"
-                                                placeholder="麦克风"
-                                            />
-                                            <el-select
-                                                v-model="scene.director_cue.prop_tags"
-                                                size="small"
-                                                multiple
-                                                filterable
-                                                allow-create
-                                                default-first-option
-                                                placeholder="道具标签"
-                                            />
-                                        </div>
-                                    </div>
-
-                                    <el-button link type="primary" @click="addScene(block)">
-                                        新增空白场景
+                                    <el-button link type="primary" @click="addSceneAndExpand(block)">
+                                        + 新增空白场景
                                     </el-button>
                                 </div>
                             </div>
@@ -475,24 +347,35 @@
                         <TimelineTabPanel
                             :order-id="Number(selectedOrderId) || 0"
                             :day-plan-templates="dayPlanTemplates"
+                            :service-date="detail?.order?.service_date || ''"
+                            @change-nodes="(list) => (previewTimelineNodes = list)"
                         />
                     </el-tab-pane>
                     <el-tab-pane label="物资与致辞" name="materials">
                         <MaterialsSpeechTabPanel
                             :order-id="Number(selectedOrderId) || 0"
                             :day-plan-templates="dayPlanTemplates"
+                            :timeline-nodes="previewTimelineNodes"
+                            :service-date="detail?.order?.service_date || ''"
+                            @change-materials="(list) => (previewMaterials = list)"
+                            @change-speeches="(list) => (previewSpeeches = list)"
                         />
                     </el-tab-pane>
                 </el-tabs>
             </el-card>
 
-            <!-- 右栏：实时手机黑金预览 -->
+            <!-- 右栏：随 Tab 智能切换的实时手机预览（听觉彩排 / 4 类亲友卡 / 物资致辞） -->
             <div class="workspace__preview">
-                <PhoneRehearsalPreview
+                <SmartDevicePreview
+                    :active-tab="activeTab"
                     :workspace="detail?.workspace || null"
                     :order-summary="orderSummary"
                     :acts="acts"
                     :program-title="programTitle"
+                    :rehearsal-cover-url="metaForm.rehearsal_cover_url"
+                    :timeline-nodes="previewTimelineNodes"
+                    :materials="previewMaterials"
+                    :speeches="previewSpeeches"
                 />
             </div>
         </div>
@@ -510,6 +393,13 @@
                 <div class="publish-panel__row">
                     <code class="publish-panel__code">{{ publishSharePath }}</code>
                     <el-button size="small" @click="copyText(publishSharePath, '路径已复制')">
+                        一键复制
+                    </el-button>
+                </div>
+                <div class="publish-panel__label">新人电脑版备婚链接</div>
+                <div class="publish-panel__row">
+                    <code class="publish-panel__code">{{ publishPcPrepUrl }}</code>
+                    <el-button size="small" @click="copyText(publishPcPrepUrl, '电脑版链接已复制')">
                         一键复制
                     </el-button>
                 </div>
@@ -632,6 +522,8 @@
             :order-summary="orderSummary"
             :program="detail?.program || null"
             :acts="acts"
+            :timeline-nodes="previewTimelineNodes"
+            :critical-props="previewCriticalProps"
         />
     </div>
 </template>
@@ -653,7 +545,9 @@ import type {
     WeddingCollaboratorItem,
     WeddingCrewRole,
     WeddingDayPlanTplDto,
+    WeddingDayTimelineNodeDto,
     WeddingDirectorCue,
+    WeddingMaterialPropDto,
     WeddingMemorialStatus,
     WeddingMusicTrackDto,
     WeddingProgramActItem,
@@ -663,7 +557,7 @@ import type {
     WeddingVipTitleItem
 } from '@shared/contracts'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import useClipboard from 'vue-clipboard3'
 
@@ -691,8 +585,10 @@ import type {
 
 import CeremonyPrintSheet from './components/CeremonyPrintSheet.vue'
 import MaterialsSpeechTabPanel from './components/MaterialsSpeechTabPanel.vue'
-import PhoneRehearsalPreview from './components/PhoneRehearsalPreview.vue'
+import SceneAccordionCard from './components/SceneAccordionCard.vue'
+import SmartDevicePreview from './components/SmartDevicePreview.vue'
 import TimelineTabPanel from './components/TimelineTabPanel.vue'
+import WorkspaceHeaderBar from './components/WorkspaceHeaderBar.vue'
 
 interface AudioBlockEditor extends WeddingProgramAudioBlock {
     candidate_track_ids: number[]
@@ -711,6 +607,7 @@ interface MetaForm {
     bride_pinyin: string
     groom_parents: string
     bride_parents: string
+    rehearsal_cover_url: string
 }
 
 const ACT_CODES: WeddingActCode[] = ['act1', 'act2', 'act3', 'act4']
@@ -746,10 +643,75 @@ const selectedFlowId = ref<number | undefined>(undefined)
 const activeTab = ref('program')
 const programTitle = ref('')
 const acts = ref<ActEditor[]>(buildActs(null))
+const metaCollapsed = ref(false)
+const programDirty = ref(false)
+const suppressDirty = ref(false)
+const onlyCommentedScenes = ref(false)
+const expandedScenes = reactive<Record<number, boolean>>({})
+const previewTimelineNodes = ref<WeddingDayTimelineNodeDto[]>([])
+const previewMaterials = ref<WeddingMaterialPropDto[]>([])
+const previewSpeeches = ref<Array<{ speech_role: string; role_label: string; speaker_name?: string; submitted?: boolean }>>([])
+const previewCriticalProps = computed(() =>
+    previewMaterials.value.filter((m) => Number(m.is_critical_prop) === 1)
+)
+const commentedSceneCount = computed(() =>
+    acts.value.reduce(
+        (sum, act) =>
+            sum +
+            act.audio_blocks.reduce(
+                (bSum, blk) => bSum + blk.scenes.filter((s) => Boolean(s.couple_comment)).length,
+                0
+            ),
+        0
+    )
+)
+
+const trackCuesFor = (trackId: number) =>
+    tracks.value.find((t) => t.id === trackId)?.default_cues || []
+
+const setAllScenesExpanded = (open: boolean) => {
+    acts.value.forEach((act) =>
+        act.audio_blocks.forEach((blk) =>
+            blk.scenes.forEach((sc) => {
+                expandedScenes[sc.scene_no] = open
+            })
+        )
+    )
+}
+
+const addSceneAndExpand = (block: AudioBlockEditor) => {
+    addScene(block)
+    const last = block.scenes[block.scenes.length - 1]
+    if (last) expandedScenes[last.scene_no] = true
+}
+
+watch(
+    [acts, programTitle],
+    () => {
+        if (!suppressDirty.value && detail.value) {
+            programDirty.value = true
+        }
+    },
+    { deep: true }
+)
+
+const handleSaveShortcut = (event: KeyboardEvent) => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+        if (!detail.value || activeTab.value !== 'program') return
+        event.preventDefault()
+        void handleSaveProgram()
+    }
+}
+
 const printVisible = ref(false)
 const publishVisible = ref(false)
 const publishToken = ref('')
 const publishSharePath = ref('')
+const publishPcPrepUrl = computed(() =>
+    publishToken.value
+        ? `${window.location.origin}/pc/wedding-prep?token=${encodeURIComponent(publishToken.value)}`
+        : ''
+)
 
 const padDialogVisible = ref(false)
 const padGenerating = ref(false)
@@ -778,7 +740,8 @@ const metaForm = reactive<MetaForm>({
     bride_name: '',
     bride_pinyin: '',
     groom_parents: '',
-    bride_parents: ''
+    bride_parents: '',
+    rehearsal_cover_url: ''
 })
 
 const tabooAlerts = ref<WeddingTabooAlertItem[]>([])
@@ -886,7 +849,16 @@ function normalizeScene(scene: WeddingProgramSceneItem): WeddingProgramSceneItem
     }
 }
 
+const resetProgramDirty = () => {
+    suppressDirty.value = true
+    programDirty.value = false
+    void nextTick(() => {
+        suppressDirty.value = false
+    })
+}
+
 const applyDetail = (result: WeddingWorkspaceDetailResult) => {
+    suppressDirty.value = true
     detail.value = result
     const workspace = result.workspace
     metaForm.groom_name = workspace.groom_name || ''
@@ -895,6 +867,7 @@ const applyDetail = (result: WeddingWorkspaceDetailResult) => {
     metaForm.bride_pinyin = workspace.bride_pinyin || ''
     metaForm.groom_parents = workspace.groom_parents || ''
     metaForm.bride_parents = workspace.bride_parents || ''
+    metaForm.rehearsal_cover_url = workspace.rehearsal_cover_url || ''
     tabooAlerts.value = (workspace.taboo_alerts || []).map((item) => ({ ...item }))
     vipTitles.value = (workspace.vip_titles || []).map((item) => ({ ...item }))
     extraCollaborators.value = (workspace.extra_collaborators || []).map((item) => ({
@@ -903,6 +876,7 @@ const applyDetail = (result: WeddingWorkspaceDetailResult) => {
     programTitle.value = result.program?.title || '仪式流程'
     acts.value = buildActs(result.program?.acts || null)
     ensureOrderOption(result)
+    resetProgramDirty()
 }
 
 const ensureOrderOption = (result: WeddingWorkspaceDetailResult) => {
@@ -941,9 +915,11 @@ const updateWorkspace = (workspace: WeddingWorkspaceDetailResult['workspace']) =
 
 const applyProgram = (program: WeddingCeremonyProgramDto) => {
     if (!detail.value) return
+    suppressDirty.value = true
     detail.value.program = program
     programTitle.value = program.title || '仪式流程'
     acts.value = buildActs(program.acts || null)
+    resetProgramDirty()
 }
 
 // ---------------- 订单与详情 ----------------
@@ -1499,6 +1475,7 @@ const handlePublishMemorial = async () => {
 }
 
 onMounted(async () => {
+    window.addEventListener('keydown', handleSaveShortcut)
     const queryOrderId = Number(route.query.order_id || 0)
     await loadOrderOptions()
     if (queryOrderId > 0) {
@@ -1508,6 +1485,10 @@ onMounted(async () => {
     if (orderOptions.value.length) {
         await loadWorkspace(orderOptions.value[0].order_id)
     }
+})
+
+onUnmounted(() => {
+    window.removeEventListener('keydown', handleSaveShortcut)
 })
 </script>
 
@@ -1997,5 +1978,15 @@ onMounted(async () => {
     .workspace__preview {
         grid-column: auto;
     }
+}
+.workspace__grid.is-meta-collapsed {
+    grid-template-columns: minmax(0, 1fr) 340px;
+}
+
+.program-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
 }
 </style>

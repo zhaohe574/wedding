@@ -34,6 +34,10 @@ const tabsMap = [
         name: '视频'
     },
     {
+        type: 'audio',
+        name: '音频'
+    },
+    {
         type: 'file',
         name: '文件'
     }

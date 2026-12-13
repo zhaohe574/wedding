@@ -71,6 +71,7 @@
                     <el-option label="全部类型" :value="0" />
                     <el-option label="图片" :value="10" />
                     <el-option label="视频" :value="20" />
+                    <el-option label="音频" :value="40" />
                     <el-option label="文件" :value="30" />
                 </el-select>
                 <el-select v-model="query.reference_state" class="filter-reference" @change="resetPage">
@@ -111,6 +112,11 @@
                                 preview-teleported
                             />
                             <video v-else-if="row.type === 20 && row.exists" :src="row.url" muted />
+                            <icon
+                                v-else-if="row.type === 40"
+                                name="el-icon-Headset"
+                                size="24"
+                            />
                             <icon v-else name="el-icon-Document" size="24" />
                         </div>
                     </template>

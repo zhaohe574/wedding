@@ -13,6 +13,7 @@
             :on-success="handleSuccess"
             :on-exceed="handleExceed"
             :on-error="handleError"
+            :before-upload="handleBeforeUpload"
             :accept="getAccept"
         >
             <slot />
@@ -33,6 +34,12 @@
                         <div class="flex-1">
                             <el-progress :percentage="parseInt(item.percentage)" />
                         </div>
+                        <div
+                            v-if="type === 'audio' && parseInt(item.percentage) >= 100"
+                            class="audio-decoding-tip"
+                        >
+                            波形解析中…
+                        </div>
                     </div>
                 </template>
             </div>
@@ -44,11 +51,17 @@
 import type { ElUpload } from 'element-plus'
 import { computed, defineComponent, ref, shallowRef } from 'vue'
 
+import { fileSaveAudioMeta } from '@/api/file'
 import config from '@/config'
 import { RequestCodeEnum } from '@/enums/requestEnums'
 import useAppStore from '@/stores/modules/app'
 import useUserStore from '@/stores/modules/user'
+import { decodeAudioFromFile, type DecodedAudioWaveform } from '@/utils/audio-waveform'
 import feedback from '@/utils/feedback'
+
+type AudioDecodeResult =
+    | { ok: true; data: DecodedAudioWaveform }
+    | { ok: false; error: string }
 
 export default defineComponent({
     components: {},
@@ -79,12 +92,12 @@ export default defineComponent({
             default: false
         }
     },
-    emits: ['change', 'error', 'success', 'allSuccess'],
+    emits: ['change', 'error', 'success', 'allSuccess', 'audio-busy'],
     setup(props, { emit }) {
         const userStore = useUserStore()
         const appStore = useAppStore()
         const uploadRefs = shallowRef<InstanceType<typeof ElUpload>>()
-        const action = ref(`${config.baseUrl}${config.urlPrefix}/upload/${props.type}`)
+        const action = computed(() => `${config.baseUrl}${config.urlPrefix}/upload/${props.type}`)
         const headers = computed(() => ({
             token: userStore.token,
             version: appStore.config.version
@@ -92,11 +105,85 @@ export default defineComponent({
         const visible = ref(false)
         const fileList = ref<any[]>([])
 
+        // 本地音频波形解码与 HTTP 上传并行：File -> 解码 Promise
+        const audioDecodeMap = new WeakMap<File, Promise<AudioDecodeResult>>()
+        // 已计入繁忙数的文件，避免重复递减
+        const audioBusyFiles = new WeakSet<File>()
+        let audioBusyCount = 0
+
+        const syncAudioBusy = (delta: number) => {
+            audioBusyCount = Math.max(0, audioBusyCount + delta)
+            emit('audio-busy', audioBusyCount > 0)
+        }
+
+        const markAudioBusy = (rawFile?: File) => {
+            if (!rawFile || audioBusyFiles.has(rawFile)) return
+            audioBusyFiles.add(rawFile)
+            syncAudioBusy(1)
+        }
+
+        const releaseAudioBusy = (rawFile?: File) => {
+            if (!rawFile || !audioBusyFiles.has(rawFile)) return
+            audioBusyFiles.delete(rawFile)
+            syncAudioBusy(-1)
+        }
+
+        const handleBeforeUpload = (rawFile: File) => {
+            if (props.type !== 'audio') {
+                return true
+            }
+            audioDecodeMap.set(
+                rawFile,
+                decodeAudioFromFile(rawFile)
+                    .then((data) => ({ ok: true as const, data }))
+                    .catch((error) => ({
+                        ok: false as const,
+                        error: error?.message || '波形解析失败'
+                    }))
+            )
+            markAudioBusy(rawFile)
+            return true
+        }
+
+        const attachAudioMeta = async (response: any, rawFile?: File) => {
+            const pending = rawFile ? audioDecodeMap.get(rawFile) : undefined
+            if (!pending || !rawFile) return
+            audioDecodeMap.delete(rawFile)
+            if (response.code != RequestCodeEnum.SUCCESS || !response.data?.id) return
+            const result = await pending
+            if (result.ok) {
+                const decoded = result.data
+                response.data.duration_sec = decoded.durationSec
+                response.data.waveform_peaks = decoded.peaks
+                response.data.waveform_status = 'ready'
+                try {
+                    await fileSaveAudioMeta({
+                        id: Number(response.data.id),
+                        duration_sec: decoded.durationSec,
+                        waveform_peaks: decoded.peaks,
+                        waveform_status: 'ready'
+                    })
+                } catch {
+                    // 素材元数据保存失败不阻断上传结果与本地波形
+                }
+            } else {
+                response.data.waveform_decode_error = result.error
+            }
+        }
+
         const handleProgress = () => {
             visible.value = true
         }
         let uploadLen = 0
-        const handleSuccess = (response: any, file: any) => {
+        const handleSuccess = async (response: any, file: any) => {
+            if (props.type === 'audio') {
+                const rawFile = file?.raw as File | undefined
+                try {
+                    await attachAudioMeta(response, rawFile)
+                } finally {
+                    releaseAudioBusy(rawFile)
+                }
+            }
             uploadLen++
             if (uploadLen == fileList.value.length) {
                 uploadLen = 0
@@ -112,6 +199,9 @@ export default defineComponent({
             }
         }
         const handleError = (event: any, file: any) => {
+            if (props.type === 'audio') {
+                releaseAudioBusy(file?.raw as File | undefined)
+            }
             uploadLen++
             if (uploadLen == fileList.value.length) {
                 uploadLen = 0
@@ -138,6 +228,8 @@ export default defineComponent({
                     return '.jpg,.png,.gif,.jpeg,.ico'
                 case 'video':
                     return '.wmv,.avi,.mpg,.mpeg,.3gp,.mov,.mp4,.flv,.rmvb,.mkv'
+                case 'audio':
+                    return '.mp3,.m4a,.wav,.aac,.ogg,audio/*'
                 default:
                     return '*'
             }
@@ -149,6 +241,7 @@ export default defineComponent({
             visible,
             fileList,
             getAccept,
+            handleBeforeUpload,
             handleProgress,
             handleSuccess,
             handleError,
@@ -159,4 +252,8 @@ export default defineComponent({
 })
 </script>
 
-<style lang="scss"></style>
+<style lang="scss" scoped>
+.audio-decoding-tip {
+    @apply text-xs text-tx-secondary mt-1;
+}
+</style>

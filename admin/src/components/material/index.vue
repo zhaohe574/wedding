@@ -160,6 +160,19 @@
                         >
                             <el-button type="primary">本地上传</el-button>
                         </upload>
+                        <upload
+                            v-if="canUploadInScope && type == 'audio'"
+                            class="mr-3"
+                            :data="{ cid: uploadCateId, scope: uploadScope }"
+                            :type="type"
+                            :show-progress="true"
+                            @audio-busy="(busy) => (audioUploading = busy)"
+                            @allSuccess="refresh"
+                        >
+                            <el-button type="primary" :loading="audioUploading">
+                                {{ audioUploading ? '上传解析中...' : '本地上传' }}
+                            </el-button>
+                        </upload>
                         <el-button
                             v-if="mode == 'page' && !isReadonlyScope"
                             :disabled="!select.length"
@@ -276,6 +289,9 @@
                                         :uri="item.url"
                                         :file-size="fileSize"
                                         :type="type"
+                                        :duration-sec="item.duration_sec"
+                                        :waveform-peaks="item.waveform_peaks"
+                                        :waveform-status="item.waveform_status"
                                         @click="selectFile(item)"
                                     >
                                         <div class="item-selected" v-if="isSelect(item.id)">
@@ -308,16 +324,24 @@
                                     </popover-input>
 
                                     <el-button
-                                        v-if="item.type === 10 || item.type === 20"
+                                        v-if="
+                                            item.type === 10 ||
+                                            item.type === 20 ||
+                                            item.type === 40
+                                        "
                                         type="primary"
                                         link
                                         @click="handlePreview(item.url)"
                                     >
-                                        查看
+                                        {{ item.type === 40 ? '试听' : '查看' }}
                                     </el-button>
 
                                     <el-button
-                                        v-if="item.type === 10 || item.type === 20"
+                                        v-if="
+                                            item.type === 10 ||
+                                            item.type === 20 ||
+                                            item.type === 40
+                                        "
                                         type="primary"
                                         link
                                         @click="textCopy(item.url)"
@@ -355,9 +379,16 @@
                                 />
                             </template>
                         </el-table-column>
-                        <el-table-column label="图片" width="100">
+                        <el-table-column :label="previewColumnLabel" width="100">
                             <template #default="{ row }">
-                                <file-item :uri="row.url" file-size="50px" :type="type"></file-item>
+                                <file-item
+                                    :uri="row.url"
+                                    file-size="50px"
+                                    :type="type"
+                                    :duration-sec="row.duration_sec"
+                                    :waveform-peaks="row.waveform_peaks"
+                                    :waveform-status="row.waveform_status"
+                                ></file-item>
                             </template>
                         </el-table-column>
                         <el-table-column label="名称" min-width="100" show-overflow-tooltip>
@@ -365,6 +396,34 @@
                                 <el-link @click.stop="handlePreview(row.url)" :underline="false">
                                     {{ row.name }}
                                 </el-link>
+                            </template>
+                        </el-table-column>
+                        <el-table-column
+                            v-if="type === 'audio'"
+                            label="时长"
+                            width="90"
+                        >
+                            <template #default="{ row }">
+                                {{ formatAudioDuration(row.duration_sec) }}
+                            </template>
+                        </el-table-column>
+                        <el-table-column v-if="type === 'audio'" label="波形" width="96">
+                            <template #default="{ row }">
+                                <el-tag
+                                    v-if="row.waveform_status === 'ready'"
+                                    type="success"
+                                    size="small"
+                                >
+                                    已解析
+                                </el-tag>
+                                <el-tag
+                                    v-else-if="row.waveform_status === 'fallback'"
+                                    type="warning"
+                                    size="small"
+                                >
+                                    估算
+                                </el-tag>
+                                <el-tag v-else type="info" size="small">未解析</el-tag>
                             </template>
                         </el-table-column>
                         <el-table-column
@@ -398,7 +457,7 @@
                                         link
                                         @click.stop="handlePreview(row.url)"
                                     >
-                                        查看
+                                        {{ type === 'audio' ? '试听' : '查看' }}
                                     </el-button>
                                 </div>
                                 <div
@@ -517,6 +576,8 @@ import FileItem from './file.vue'
 import { useCate, useFile } from './hook'
 import Preview from './preview.vue'
 
+import { formatAudioDuration } from '@/utils/audio-waveform'
+
 const props = defineProps({
     fileSize: {
         type: String,
@@ -547,6 +608,8 @@ const typeValue = computed<number>(() => {
             return 10
         case 'video':
             return 20
+        case 'audio':
+            return 40
         case 'file':
             return 30
         default:
@@ -567,6 +630,20 @@ const options = [
 const visible: Ref<boolean> = inject('visible', ref<boolean>(false))!
 const previewUrl = ref('')
 const showPreview = ref(false)
+const audioUploading = ref(false)
+
+const previewColumnLabel = computed(() => {
+    switch (props.type) {
+        case 'audio':
+            return '音频'
+        case 'video':
+            return '视频'
+        case 'file':
+            return '文件'
+        default:
+            return '图片'
+    }
+})
 
 // 素材空间：我的素材 / 公共素材 / 全部素材（全部仅管理员可见）
 const scope = ref<'mine' | 'public' | 'all'>('mine')

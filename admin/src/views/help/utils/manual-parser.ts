@@ -7,7 +7,7 @@
  */
 
 export type ManualPlatform = 'backend' | 'frontend'
-export type FaqTopic = 'account' | 'profile' | 'package' | 'schedule'
+export type FaqTopic = 'account' | 'profile' | 'package' | 'schedule' | 'wedding'
 
 export interface ManualMeta {
     id: string
@@ -88,6 +88,28 @@ interface ListLine {
 
 const TOPIC_GROUPS: Array<{ topic: FaqTopic; topicLabel: string; keywords: string[] }> = [
     {
+        topic: 'wedding',
+        topicLabel: '备婚与场控',
+        keywords: [
+            '军火库',
+            '母版',
+            '装配',
+            '彩排',
+            '作战舱',
+            '音控',
+            '场控',
+            '顺延',
+            '亲友卡',
+            '纪念卡',
+            '备婚',
+            '贵重道具',
+            'Cue',
+            '督导',
+            '顶岗',
+            '时间轴'
+        ]
+    },
+    {
         topic: 'account',
         topicLabel: '账号与权限',
         keywords: ['账号', '工作台', '微信通知', '团队管理', '队长', '服务分类']
@@ -119,6 +141,11 @@ const FAQ_ANCHOR_PRESETS: Record<string, string> = {
     'backend:Q6': '4.2 履约订单与线下建单',
     'backend:Q7': '4.4 新人问卷（配置题目与自动推送）',
     'backend:Q8': '5. 团队管理（仅团队队长可见）',
+    'backend:Q9': '4.8 婚礼军火库（配乐打 Cue、仪式积木与组合母版）',
+    'backend:Q10': '4.9 婚礼方案装配台（60 秒装配、听觉彩排发布与全天时间轴）',
+    'backend:Q11': '4.10 PC 端独立免登现场音控台（8 位场控口令与防爆破保护）',
+    'backend:Q12': '4.10 PC 端独立免登现场音控台（8 位场控口令与防爆破保护）',
+    'backend:Q13': '4.9 婚礼方案装配台（60 秒装配、听觉彩排发布与全天时间轴）',
     'frontend:Q1': '1.1 从「我的」进入服务人员工作台',
     'frontend:Q2': '1.2 绑定微信服务号（强烈建议首日开启）',
     'frontend:Q3': '3.3 我的档期与线下录单（建单即预占档期）',
@@ -126,7 +153,12 @@ const FAQ_ANCHOR_PRESETS: Record<string, string> = {
     'frontend:Q5': '5.1 我的资料与编辑资料',
     'frontend:Q6': '3.2 我的订单与服务订单详情',
     'frontend:Q7': '5.1 我的资料与编辑资料',
-    'frontend:Q8': '4.3 团队成员（队长/队员分权视图）'
+    'frontend:Q8': '4.3 团队成员（队长/队员分权视图）',
+    'frontend:Q9': '3.6 督导离线音控台（断网零缓冲播音与 PC 端联动）',
+    'frontend:Q10': '3.5 婚礼当日现场作战舱（主持暗场 / 管家调度 / 督导场控）',
+    'frontend:Q11': '3.5 婚礼当日现场作战舱（主持暗场 / 管家调度 / 督导场控）',
+    'frontend:Q12': '3.7 听觉彩排、新人备婚空间、4 类亲友卡与声音纪念卡',
+    'frontend:Q13': '3.7 听觉彩排、新人备婚空间、4 类亲友卡与声音纪念卡'
 }
 
 /** 预设标题失配时按主题兜底，保证 relatedAnchor 一定命中真实章节 */
@@ -143,6 +175,11 @@ const TOPIC_FALLBACK_HEADINGS: Record<ManualPlatform, Record<FaqTopic, string[]>
             '3.2 服务展示（文案、长图详情、风格标签、轮播图）',
             '3.3 我的作品',
             '3.4 我的证书'
+        ],
+        wedding: [
+            '4.8 婚礼军火库（配乐打 Cue、仪式积木与组合母版）',
+            '4.9 婚礼方案装配台（60 秒装配、听觉彩排发布与全天时间轴）',
+            '4.10 PC 端独立免登现场音控台（8 位场控口令与防爆破保护）'
         ]
     },
     frontend: {
@@ -153,7 +190,12 @@ const TOPIC_FALLBACK_HEADINGS: Record<ManualPlatform, Record<FaqTopic, string[]>
         ],
         package: ['5.2 我的套餐与地区定价'],
         schedule: ['3.2 我的订单与服务订单详情', '3.3 我的档期与线下录单（建单即预占档期）'],
-        profile: ['5.1 我的资料与编辑资料', '5.4 我的作品与我的证书', '5.5 我的动态与发布动态']
+        profile: ['5.1 我的资料与编辑资料', '5.4 我的作品与我的证书', '5.5 我的动态与发布动态'],
+        wedding: [
+            '3.5 婚礼当日现场作战舱（主持暗场 / 管家调度 / 督导场控）',
+            '3.6 督导离线音控台（断网零缓冲播音与 PC 端联动）',
+            '3.7 听觉彩排、新人备婚空间、4 类亲友卡与声音纪念卡'
+        ]
     }
 }
 
@@ -717,7 +759,7 @@ function resolveEffectType(mode: string): 'instant' | 'review' | 'conditional' {
     if (mode.includes('需审核') || mode.includes('视全局审核开关')) {
         return 'review'
     }
-    if (mode.includes('发布新版')) {
+    if (mode.includes('发布新版') || mode.includes('发布给新人') || mode.includes('点亮')) {
         return 'conditional'
     }
     return 'instant'

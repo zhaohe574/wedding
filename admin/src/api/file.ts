@@ -41,6 +41,16 @@ export function fileRename(params: { id: number; name: string }) {
     return request.post({ url: '/file/rename', params })
 }
 
+// 保存音频素材波形与时长
+export function fileSaveAudioMeta(params: {
+    id: number
+    duration_sec?: number
+    waveform_peaks: number[]
+    waveform_status: 'ready' | 'fallback'
+}) {
+    return request.post({ url: '/file/saveAudioMeta', params })
+}
+
 // 素材清理统计
 export function materialCleanupSummary(params?: Record<string, any>) {
     return request.get({ url: '/content.materialCleanup/summary', params })

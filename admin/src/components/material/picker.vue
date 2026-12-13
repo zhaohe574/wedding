@@ -152,7 +152,7 @@ export default defineComponent({
         }
     },
 
-    emits: ['change', 'update:modelValue'],
+    emits: ['change', 'update:modelValue', 'select-items'],
     setup(props, { emit }) {
         const popupRef = ref<InstanceType<typeof Popup>>()
         const materialRef = ref<InstanceType<typeof Material>>()
@@ -170,6 +170,10 @@ export default defineComponent({
                     return '图片'
                 case 'video':
                     return '视频'
+                case 'audio':
+                    return '音频'
+                case 'file':
+                    return '文件'
                 default:
                     return ''
             }
@@ -198,6 +202,7 @@ export default defineComponent({
                 } else {
                     fileList.value = [...fileList.value, ...selectUri]
                 }
+                emit('select-items', [...select.value])
                 handleChange()
             },
             1000,
