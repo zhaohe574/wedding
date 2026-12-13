@@ -1,5 +1,7 @@
 import { ref } from 'vue'
-import type { WeddingLiveStateDto } from '@shared/contracts'
+import type { WeddingLiveStateDto, WeddingLiveVersionsDto } from '@shared/contracts'
+import { createLiveSyncGuard } from '@shared/utils/live-sync-guard'
+import type { LiveSyncWatermarks } from '@shared/utils/live-sync-guard'
 
 export type LiveSyncStatus = 'idle' | 'live' | 'syncing' | 'offline'
 
@@ -8,8 +10,8 @@ export interface UseLiveSyncOptions {
     intervalMs?: number
     /** 本地刚主动写入后的静默防抖期（毫秒），避免旧回包回写覆盖本地乐观更新 */
     localGraceMs?: number
-    /** 执行一次心跳拉取 */
-    fetchState: (watermarks: { timelineAt: number; propsAt: number }) => Promise<WeddingLiveStateDto | null>
+    /** 执行一次心跳拉取（透传 5 个水位，完全向后兼容只解构 timelineAt / propsAt 的调用方） */
+    fetchState: (watermarks: LiveSyncWatermarks) => Promise<WeddingLiveStateDto | null>
     /** 收到新状态回调 */
     onState: (state: WeddingLiveStateDto) => void
 }
@@ -19,7 +21,9 @@ export interface UseLiveSyncOptions {
  *
  * - 切后台/离页自动停止，不耗电不漏定时器；
  * - 网络闪断切入 offline 指示，不弹窗打断现场操作，网络恢复自动回到 live；
- * - 本地刚推进游标/核销道具时调用 markLocalMutation() 进入短防抖保护。
+ * - 本地刚推进游标/核销道具时调用 markLocalMutation() 进入短防抖保护；
+ * - 水位由单调修订号守卫托管：先成功执行 onState 再推进水位，
+ *   回调抛错不推进（下次心跳自动补同步），乱序旧包 / 切场旧请求一律拒收。
  */
 export function useLiveSync(options: UseLiveSyncOptions) {
     const intervalMs = Math.max(2000, Number(options.intervalMs || 4000))
@@ -28,16 +32,26 @@ export function useLiveSync(options: UseLiveSyncOptions) {
     const status = ref<LiveSyncStatus>('idle')
     const lastSyncedAt = ref(0)
 
+    const guard = createLiveSyncGuard()
+
     let timer: ReturnType<typeof setInterval> | null = null
     let inFlight = false
     let active = false
     let localMutatedAt = 0
-    let timelineWatermark = 0
-    let propsWatermark = 0
 
+    /** 新快照 / 切场必用：清空旧场次高水位并递增 epoch，使在途旧请求失效 */
+    function resetWatermarks(versions?: Partial<WeddingLiveVersionsDto> | null) {
+        guard.seedFromVersions(versions || null)
+    }
+
+    /** 向后兼容：仅推进时间戳水位 */
     function setWatermarks(timelineAt: number, propsAt: number) {
-        if (timelineAt > timelineWatermark) timelineWatermark = timelineAt
-        if (propsAt > propsWatermark) propsWatermark = propsAt
+        const current = guard.getWatermarks()
+        guard.reset({
+            ...current,
+            timelineAt: Math.max(current.timelineAt, Number(timelineAt) || 0),
+            propsAt: Math.max(current.propsAt, Number(propsAt) || 0)
+        })
     }
 
     function markLocalMutation() {
@@ -51,15 +65,13 @@ export function useLiveSync(options: UseLiveSyncOptions) {
         inFlight = true
         if (status.value === 'idle') status.value = 'syncing'
         try {
-            const data = await options.fetchState({
-                timelineAt: timelineWatermark,
-                propsAt: propsWatermark
-            })
+            const ticket = guard.beginRequest()
+            const data = await options.fetchState(guard.getWatermarks())
             if (!active) return
             if (data) {
                 if (Date.now() - localMutatedAt >= localGraceMs) {
-                    setWatermarks(Number(data.timeline_updated_at || 0), Number(data.props_updated_at || 0))
-                    options.onState(data)
+                    // 严格先成功执行 onState，再推进水位
+                    guard.applyResponse(ticket, data, options.onState)
                 }
                 lastSyncedAt.value = Date.now()
                 status.value = 'live'
@@ -92,6 +104,7 @@ export function useLiveSync(options: UseLiveSyncOptions) {
     return {
         status,
         lastSyncedAt,
+        resetWatermarks,
         setWatermarks,
         markLocalMutation,
         tick,

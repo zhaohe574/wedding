@@ -205,6 +205,9 @@ export function getWeddingLiveCockpit(params: { order_id: number }) {
 /** @endpoint wedding_live.liveState */
 export function getWeddingLiveState(params: {
     order_id: number
+    since_program_rev?: number
+    since_timeline_rev?: number
+    since_props_rev?: number
     since_timeline_at?: number
     since_props_at?: number
 }) {
@@ -322,6 +325,9 @@ export function getWeddingPadSnapshot(params: { pad_code: string }) {
 /** @endpoint wedding_live.padLiveState */
 export function getWeddingPadLiveState(params: {
     pad_code: string
+    since_program_rev?: number
+    since_timeline_rev?: number
+    since_props_rev?: number
     since_timeline_at?: number
     since_props_at?: number
 }) {

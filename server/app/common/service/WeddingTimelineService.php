@@ -11,6 +11,7 @@ use app\common\model\order\Order;
 use app\common\model\wedding\OrderDayTimeline;
 use app\common\model\wedding\OrderMaterialProp;
 use app\common\model\wedding\OrderSpeechSubmission;
+use app\common\model\wedding\OrderWeddingWorkspace;
 use app\common\model\wedding\StaffDayPlanTpl;
 use app\common\model\wedding\StaffMusicTrack;
 
@@ -124,6 +125,7 @@ class WeddingTimelineService
 
         $maxSort = (int)OrderDayTimeline::where('workspace_id', $workspaceId)->max('sort');
         $now = time();
+        $revFields = [];
 
         foreach ($ids as $tplId) {
             $row = $rowMap[$tplId] ?? null;
@@ -184,6 +186,7 @@ class WeddingTimelineService
                         'create_time' => $now,
                         'update_time' => $now,
                     ]);
+                    $revFields['timeline_rev'] = true;
                 }
                 continue;
             }
@@ -224,8 +227,13 @@ class WeddingTimelineService
                         'create_time' => $now,
                         'update_time' => $now,
                     ]);
+                    $revFields['props_rev'] = true;
                 }
             }
+        }
+
+        if (!empty($revFields)) {
+            OrderWeddingWorkspace::bumpRevision($workspaceId, ...array_keys($revFields));
         }
 
         return [
@@ -320,6 +328,12 @@ class WeddingTimelineService
                 ->update(['timeline_node_id' => 0]);
         }
 
+        $revFields = ['timeline_rev'];
+        if (!empty($deletedIds)) {
+            $revFields[] = 'props_rev';
+        }
+        OrderWeddingWorkspace::bumpRevision($workspaceId, ...$revFields);
+
         return ['timeline' => self::listTimeline($workspaceId)];
     }
 
@@ -393,6 +407,8 @@ class WeddingTimelineService
             $affected++;
         }
 
+        OrderWeddingWorkspace::bumpRevision($workspaceId, 'timeline_rev');
+
         return [
             'affected_count' => $affected,
             'delta_minutes' => $deltaMinutes,
@@ -463,6 +479,8 @@ class WeddingTimelineService
             $affected++;
         }
 
+        OrderWeddingWorkspace::bumpRevision($workspaceId, 'timeline_rev');
+
         return [
             'affected_count' => $affected,
             'timeline' => self::listTimeline($workspaceId),
@@ -493,6 +511,7 @@ class WeddingTimelineService
             'done_time' => $isDone === 1 ? time() : 0,
             'update_time' => time(),
         ]);
+        OrderWeddingWorkspace::bumpRevision($workspaceId, 'timeline_rev');
 
         $fresh = OrderDayTimeline::where('id', $nodeId)->find();
 
@@ -601,6 +620,8 @@ class WeddingTimelineService
         $savedRow = OrderDayTimeline::where('id', $savedId)->find();
         $saved = OrderDayTimeline::formatRow($savedRow ? $savedRow->toArray() : []);
 
+        OrderWeddingWorkspace::bumpRevision($workspaceId, 'timeline_rev');
+
         return [
             'node' => [
                 'id' => $saved['id'],
@@ -647,6 +668,8 @@ class WeddingTimelineService
         OrderMaterialProp::where('workspace_id', $workspaceId)
             ->where('timeline_node_id', $nodeId)
             ->update(['timeline_node_id' => 0]);
+
+        OrderWeddingWorkspace::bumpRevision($workspaceId, 'timeline_rev', 'props_rev');
 
         return ['timeline' => self::getCoupleTimeline($shareToken, $userId, $orderId)];
     }
@@ -794,6 +817,8 @@ class WeddingTimelineService
             }
         }
 
+        OrderWeddingWorkspace::bumpRevision($workspaceId, 'props_rev');
+
         return self::listMaterials($workspaceId);
     }
 
@@ -832,6 +857,7 @@ class WeddingTimelineService
         if (!empty($updates)) {
             $updates['update_time'] = time();
             OrderMaterialProp::where('id', $itemId)->update($updates);
+            OrderWeddingWorkspace::bumpRevision($workspaceId, 'props_rev');
         }
 
         $fresh = OrderMaterialProp::where('id', $itemId)->find();
@@ -953,6 +979,8 @@ class WeddingTimelineService
 
         $fresh = OrderMaterialProp::where('id', $savedId)->find();
 
+        OrderWeddingWorkspace::bumpRevision($workspaceId, 'props_rev');
+
         return [
             'item' => OrderMaterialProp::formatRow($fresh ? $fresh->toArray() : []),
             'materials' => self::listMaterials($workspaceId),
@@ -983,6 +1011,8 @@ class WeddingTimelineService
         }
 
         $item->delete();
+
+        OrderWeddingWorkspace::bumpRevision($workspaceId, 'props_rev');
 
         return ['materials' => self::listMaterials($workspaceId)];
     }

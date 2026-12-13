@@ -140,12 +140,14 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import type {
+    WeddingDayTimelineNodeDto,
     WeddingLiveStateDto,
     WeddingLiveVersionsDto,
     WeddingMaterialPropDto,
     WeddingStageBriefDto,
     WeddingTabooAlertItem
 } from '@shared/contracts'
+import { createLiveSyncGuard } from '@shared/utils/live-sync-guard'
 import { getApiPrefix, getApiUrl } from '~/utils/env'
 import {
     buildSoundpadScopePrefix,
@@ -187,6 +189,7 @@ interface PadSnapshot {
     scenes_flat: StudioPadScene[]
     offline_audio_manifest: Array<{ track_id: number; track_title: string; audio_url: string }>
     materials: { lists: WeddingMaterialPropDto[]; summary: Record<string, number> }
+    timeline?: WeddingDayTimelineNodeDto[]
     pad_console: { code: string; expire_at: number; is_active: boolean }
     live_versions?: WeddingLiveVersionsDto
     stage_brief?: WeddingStageBriefDto
@@ -247,10 +250,10 @@ let analyserData: Uint8Array | null = null
 let mediaNodeBound = false
 let wakeSentinel: any = null
 let localMutatedAt = 0
-let timelineWatermark = 0
-let propsWatermark = 0
 let sessionSeq = 0
 let syncInFlight = false
+
+const liveSyncGuard = createLiveSyncGuard()
 
 const currentWorkspaceId = computed(() => Number(snapshot.value?.workspace?.id || 0))
 const currentProgramVersion = computed(() => Number(snapshot.value?.program?.version_no || 0))
@@ -417,8 +420,7 @@ function resetAudioSession() {
     preloadDone.value = 0
     preloadTotal.value = 0
     localMutatedAt = 0
-    timelineWatermark = 0
-    propsWatermark = 0
+    liveSyncGuard.reset()
     syncInFlight = false
 }
 
@@ -443,8 +445,7 @@ async function unlock(fromAutoRestore = false) {
         const live = Number(result.program?.current_live_scene_no) || 0
         const first = result.scenes_flat?.[0]?.scene_no || 0
         activeSceneNo.value = live > 0 ? live : first
-        timelineWatermark = Number(result.live_versions?.timeline_updated_at || 0)
-        propsWatermark = Number(result.live_versions?.props_updated_at || 0)
+        liveSyncGuard.seedFromVersions(result.live_versions)
         syncStatus.value = 'live'
         mode.value = 'ready'
         savePadSession(
@@ -495,24 +496,33 @@ function startLiveSync() {
         if (Date.now() - localMutatedAt < 1500) return
         syncInFlight = true
         try {
+            const ticket = liveSyncGuard.beginRequest()
             const state = await padRequest<WeddingLiveStateDto>('padLiveState', {
                 pad_code: codeSnapshot,
-                since_timeline_at: timelineWatermark,
-                since_props_at: propsWatermark
+                ...liveSyncGuard.getRequestParams()
             })
             if (runSeq !== sessionSeq || padCode.value !== codeSnapshot || mode.value !== 'ready') return
             syncStatus.value = 'live'
             if (Date.now() - localMutatedAt < 1500) return
-            const remoteScene = Number(state.current_live_scene_no || 0)
-            if (remoteScene > 0 && remoteScene !== activeSceneNo.value) {
-                activeSceneNo.value = remoteScene
-            }
-            if (state.props_updated_at > propsWatermark) {
-                propsWatermark = state.props_updated_at
-            }
-            if (state.materials?.lists && snapshot.value) {
-                snapshot.value.materials.lists = state.materials.lists
-            }
+            // 先成功应用状态，再推进水位；乱序旧包 / 切场旧请求一律拒收
+            liveSyncGuard.applyResponse(ticket, state, (nextState) => {
+                const remoteScene = Number(nextState.current_live_scene_no || 0)
+                if (remoteScene > 0 && remoteScene !== activeSceneNo.value) {
+                    activeSceneNo.value = remoteScene
+                }
+                if (nextState.materials && Array.isArray(nextState.materials.lists) && snapshot.value) {
+                    snapshot.value.materials.lists = nextState.materials.lists
+                    if (nextState.materials.summary) {
+                        snapshot.value.materials.summary = {
+                            ...snapshot.value.materials.summary,
+                            ...nextState.materials.summary
+                        }
+                    }
+                }
+                if (Array.isArray(nextState.timeline) && snapshot.value) {
+                    snapshot.value.timeline = nextState.timeline
+                }
+            })
         } catch {
             if (runSeq === sessionSeq) syncStatus.value = 'offline'
         } finally {

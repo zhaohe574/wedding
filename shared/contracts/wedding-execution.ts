@@ -286,6 +286,10 @@ export interface WeddingWorkspaceDto {
     published_version?: number
     confirmed_version: number
     live_version?: number
+    /** 现场单调递增修订号（Batch 8A） */
+    program_rev?: number
+    timeline_rev?: number
+    props_rev?: number
     confirmed_at: number
     confirmed_by_name: string
     memorial_status: WeddingMemorialStatus
@@ -433,6 +437,10 @@ export interface WeddingLiveVersionsDto {
     timeline_updated_at: number
     props_updated_at: number
     server_time: number
+    /** 现场单调递增修订号（Batch 8A） */
+    program_rev?: number
+    timeline_rev?: number
+    props_rev?: number
 }
 
 /** 现场演播舞台简报（用于 PC 音控台监视器） */
@@ -458,6 +466,11 @@ export interface WeddingLiveStateDto {
         returned_count: number
     }
     server_time: number
+    /** 现场单调递增修订号（Batch 8A） */
+    program_rev?: number
+    timeline_rev?: number
+    props_rev?: number
+    program_changed?: boolean
     timeline?: WeddingDayTimelineNodeDto[]
     materials?: {
         lists: WeddingMaterialPropDto[]

@@ -101,12 +101,22 @@ class WeddingLiveExecutionService
         int $staffId,
         bool $isPlatformAdmin = false,
         int $sinceTimelineAt = 0,
-        int $sincePropsAt = 0
+        int $sincePropsAt = 0,
+        ?int $sinceProgramRev = null,
+        ?int $sinceTimelineRev = null,
+        ?int $sincePropsRev = null
     ): array {
         WeddingWorkspaceAccessService::assertStaffCanAccessOrder($staffId, $orderId, $isPlatformAdmin);
         $context = WeddingWorkspaceService::getOrInitWorkspace($orderId, $staffId, $isPlatformAdmin);
 
-        return self::assembleLiveState($context['workspace'], $sinceTimelineAt, $sincePropsAt);
+        return self::assembleLiveState(
+            $context['workspace'],
+            $sinceTimelineAt,
+            $sincePropsAt,
+            $sinceProgramRev,
+            $sinceTimelineRev,
+            $sincePropsRev
+        );
     }
 
     /**
@@ -115,12 +125,22 @@ class WeddingLiveExecutionService
     public static function getLiveStateByPadCode(
         string $padCode,
         int $sinceTimelineAt = 0,
-        int $sincePropsAt = 0
+        int $sincePropsAt = 0,
+        ?int $sinceProgramRev = null,
+        ?int $sinceTimelineRev = null,
+        ?int $sincePropsRev = null
     ): array {
         $workspaceModel = WeddingWorkspaceAccessService::resolveWorkspaceByPadCode($padCode);
         $workspace = OrderWeddingWorkspace::formatRow($workspaceModel->toArray());
 
-        return self::assembleLiveState($workspace, $sinceTimelineAt, $sincePropsAt);
+        return self::assembleLiveState(
+            $workspace,
+            $sinceTimelineAt,
+            $sincePropsAt,
+            $sinceProgramRev,
+            $sinceTimelineRev,
+            $sincePropsRev
+        );
     }
 
     // ------------------------------------------------------------------
@@ -190,6 +210,7 @@ class WeddingLiveExecutionService
             'current_live_scene_no' => $resolved['current_live_scene_no'],
             'update_time' => time(),
         ]);
+        OrderWeddingWorkspace::bumpRevision($workspaceId, 'program_rev');
 
         return $resolved;
     }
@@ -268,6 +289,8 @@ class WeddingLiveExecutionService
         } else {
             throw new \RuntimeException('道具交接动作参数错误');
         }
+
+        OrderWeddingWorkspace::bumpRevision($workspaceId, 'props_rev');
 
         $fresh = OrderMaterialProp::where('id', $propId)->find();
 
@@ -622,6 +645,73 @@ class WeddingLiveExecutionService
     }
 
     // ------------------------------------------------------------------
+    // 现场同步修订号判定（纯静态、无库可单测）
+    // ------------------------------------------------------------------
+
+    /**
+     * @notes 解析现场轻量同步差异判定：按单调修订号（新协议）或旧时间戳（降级）决定是否下发增量区块
+     * @param array $currentRevs 当前修订号 ['program_rev'=>int,'timeline_rev'=>int,'props_rev'=>int]
+     * @param array $sinceRevs 客户端传入修订号（允许 null 表示未传 / 旧客户端，允许 0 表示初始空列表基线）
+     * @param array $currentTimestamps 当前时间戳水位 ['program_updated_at'=>int,'timeline_updated_at'=>int,'props_updated_at'=>int]
+     * @param array $sinceTimestamps 客户端传入时间戳水位
+     * @param bool $useRevisions 是否启用修订号协议（由 hasRevisionColumns 决定）
+     * @return array{send_timeline:bool,send_props:bool,program_changed:bool}
+     */
+    public static function resolveSyncDiffDecision(
+        array $currentRevs,
+        array $sinceRevs,
+        array $currentTimestamps,
+        array $sinceTimestamps,
+        bool $useRevisions
+    ): array {
+        $curProg = max(0, (int)($currentRevs['program_rev'] ?? 0));
+        $curTime = max(0, (int)($currentRevs['timeline_rev'] ?? 0));
+        $curProps = max(0, (int)($currentRevs['props_rev'] ?? 0));
+
+        $sinceProg = isset($sinceRevs['program_rev']) && $sinceRevs['program_rev'] !== null
+            ? (int)$sinceRevs['program_rev'] : null;
+        $sinceTime = isset($sinceRevs['timeline_rev']) && $sinceRevs['timeline_rev'] !== null
+            ? (int)$sinceRevs['timeline_rev'] : null;
+        $sinceProps = isset($sinceRevs['props_rev']) && $sinceRevs['props_rev'] !== null
+            ? (int)$sinceRevs['props_rev'] : null;
+
+        $curProgAt = max(0, (int)($currentTimestamps['program_updated_at'] ?? 0));
+        $curTimeAt = max(0, (int)($currentTimestamps['timeline_updated_at'] ?? 0));
+        $curPropsAt = max(0, (int)($currentTimestamps['props_updated_at'] ?? 0));
+
+        $sinceProgAt = max(0, (int)($sinceTimestamps['program_updated_at'] ?? 0));
+        $sinceTimeAt = max(0, (int)($sinceTimestamps['timeline_updated_at'] ?? 0));
+        $sincePropsAt = max(0, (int)($sinceTimestamps['props_updated_at'] ?? 0));
+
+        // timeline 判定
+        if ($useRevisions && $sinceTime !== null && $sinceTime >= 0) {
+            $sendTimeline = ($curTime !== $sinceTime);
+        } else {
+            $sendTimeline = ($sinceTimeAt > 0 && $curTimeAt > $sinceTimeAt);
+        }
+
+        // props 判定（与 timeline 完全对称）
+        if ($useRevisions && $sinceProps !== null && $sinceProps >= 0) {
+            $sendProps = ($curProps !== $sinceProps);
+        } else {
+            $sendProps = ($sincePropsAt > 0 && $curPropsAt > $sincePropsAt);
+        }
+
+        // program_changed 判定
+        if ($useRevisions && $sinceProg !== null && $sinceProg >= 0) {
+            $programChanged = ($curProg !== $sinceProg);
+        } else {
+            $programChanged = ($sinceProgAt > 0 && $curProgAt > $sinceProgAt);
+        }
+
+        return [
+            'send_timeline' => $sendTimeline,
+            'send_props' => $sendProps,
+            'program_changed' => $programChanged,
+        ];
+    }
+
+    // ------------------------------------------------------------------
     // 内部工具
     // ------------------------------------------------------------------
 
@@ -750,6 +840,9 @@ class WeddingLiveExecutionService
         $propsUpdatedAt = (int)(OrderMaterialProp::where('workspace_id', $workspaceId)->max('update_time') ?: 0);
 
         return [
+            'program_rev' => (int)($workspace['program_rev'] ?? 0),
+            'timeline_rev' => (int)($workspace['timeline_rev'] ?? 0),
+            'props_rev' => (int)($workspace['props_rev'] ?? 0),
             'program_updated_at' => $programUpdatedAt,
             'timeline_updated_at' => $timelineUpdatedAt,
             'props_updated_at' => $propsUpdatedAt,
@@ -760,8 +853,14 @@ class WeddingLiveExecutionService
     /**
      * @notes 组装现场轻量同步心跳载荷（按需携带增量区块）
      */
-    private static function assembleLiveState(array $workspace, int $sinceTimelineAt, int $sincePropsAt): array
-    {
+    private static function assembleLiveState(
+        array $workspace,
+        int $sinceTimelineAt,
+        int $sincePropsAt,
+        ?int $sinceProgramRev = null,
+        ?int $sinceTimelineRev = null,
+        ?int $sincePropsRev = null
+    ): array {
         $workspaceId = (int)$workspace['id'];
         $programRow = WeddingWorkspaceService::resolveExecutionProgramRow($workspaceId, $workspace);
         $programDto = $programRow ? OrderCeremonyProgram::formatRow($programRow) : null;
@@ -785,11 +884,39 @@ class WeddingLiveExecutionService
             ->where('handover_status', OrderMaterialProp::HANDOVER_RETURNED)
             ->count();
 
+        $diff = self::resolveSyncDiffDecision(
+            [
+                'program_rev' => (int)$versions['program_rev'],
+                'timeline_rev' => (int)$versions['timeline_rev'],
+                'props_rev' => (int)$versions['props_rev'],
+            ],
+            [
+                'program_rev' => $sinceProgramRev,
+                'timeline_rev' => $sinceTimelineRev,
+                'props_rev' => $sincePropsRev,
+            ],
+            [
+                'program_updated_at' => $versions['program_updated_at'],
+                'timeline_updated_at' => $versions['timeline_updated_at'],
+                'props_updated_at' => $versions['props_updated_at'],
+            ],
+            [
+                'program_updated_at' => 0,
+                'timeline_updated_at' => $sinceTimelineAt,
+                'props_updated_at' => $sincePropsAt,
+            ],
+            OrderWeddingWorkspace::hasRevisionColumns()
+        );
+
         $payload = [
             'current_live_scene_no' => $programDto ? (int)$programDto['current_live_scene_no'] : 0,
             'program_updated_at' => $versions['program_updated_at'],
             'timeline_updated_at' => $versions['timeline_updated_at'],
             'props_updated_at' => $versions['props_updated_at'],
+            'program_rev' => (int)$versions['program_rev'],
+            'timeline_rev' => (int)$versions['timeline_rev'],
+            'props_rev' => (int)$versions['props_rev'],
+            'program_changed' => (bool)$diff['program_changed'],
             'timeline_delay_min' => $undoneDelay,
             'props_summary' => [
                 'critical_count' => $criticalTotal,
@@ -799,10 +926,10 @@ class WeddingLiveExecutionService
             'server_time' => $versions['server_time'],
         ];
 
-        if ($sinceTimelineAt > 0 && $versions['timeline_updated_at'] > $sinceTimelineAt) {
+        if ($diff['send_timeline']) {
             $payload['timeline'] = WeddingTimelineService::listTimeline($workspaceId);
         }
-        if ($sincePropsAt > 0 && $versions['props_updated_at'] > $sincePropsAt) {
+        if ($diff['send_props']) {
             $payload['materials'] = WeddingTimelineService::listMaterials($workspaceId);
         }
 

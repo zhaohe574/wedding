@@ -58,7 +58,10 @@ class WeddingLiveController extends BaseApiController
                 $this->requireStaffId(),
                 false,
                 (int)$this->request->param('since_timeline_at', 0),
-                (int)$this->request->param('since_props_at', 0)
+                (int)$this->request->param('since_props_at', 0),
+                $this->optionalNonNegativeIntParam('since_program_rev'),
+                $this->optionalNonNegativeIntParam('since_timeline_rev'),
+                $this->optionalNonNegativeIntParam('since_props_rev')
             );
         });
     }
@@ -219,7 +222,10 @@ class WeddingLiveController extends BaseApiController
             return WeddingLiveExecutionService::getLiveStateByPadCode(
                 trim((string)$this->request->param('pad_code', '')),
                 (int)$this->request->param('since_timeline_at', 0),
-                (int)$this->request->param('since_props_at', 0)
+                (int)$this->request->param('since_props_at', 0),
+                $this->optionalNonNegativeIntParam('since_program_rev'),
+                $this->optionalNonNegativeIntParam('since_timeline_rev'),
+                $this->optionalNonNegativeIntParam('since_props_rev')
             );
         });
     }
@@ -290,6 +296,21 @@ class WeddingLiveController extends BaseApiController
             throw new \RuntimeException('请先绑定服务人员身份');
         }
         return $staffId;
+    }
+
+    /**
+     * @notes 可选非负整数参数解析：区分「旧客户端未传」与「新客户端显式传 0」
+     * @param string $name 参数名
+     * @return int|null 未传 / 空串返回 null，否则返回 max(0, int)
+     */
+    private function optionalNonNegativeIntParam(string $name): ?int
+    {
+        $raw = $this->request->param($name, null);
+        if ($raw === null || $raw === '' || !is_numeric($raw)) {
+            return null;
+        }
+        $value = (int)$raw;
+        return $value >= 0 ? $value : null;
     }
 
     private function guard(callable $handler)

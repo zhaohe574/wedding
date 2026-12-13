@@ -470,4 +470,12 @@ return [
         'depends_on' => ['20261209_wedding_execution_suite.php'],
         'summary' => '仪式流程四版本语义分离 published_version/live_version',
     ],
+    [
+        'name' => '20261215_wedding_live_sync_revisions.php',
+        'type' => 'php',
+        'category' => 'schema',
+        'in_baseline' => true,
+        'depends_on' => ['20261209_wedding_execution_suite.php', '20261214_wedding_program_version_pointers.php'],
+        'summary' => '婚礼现场多设备单调递增同步修订号 program_rev/timeline_rev/props_rev',
+    ],
 ];

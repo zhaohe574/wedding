@@ -306,10 +306,13 @@ let sessionGen = 0
 
 const sync = useLiveSync({
     intervalMs: 4000,
-    fetchState: ({ timelineAt, propsAt }) => {
+    fetchState: ({ programRev, timelineRev, propsRev, timelineAt, propsAt }) => {
         if (mode.value === 'staff' && orderId.value > 0) {
             return getWeddingLiveState({
                 order_id: orderId.value,
+                since_program_rev: programRev,
+                since_timeline_rev: timelineRev,
+                since_props_rev: propsRev,
                 since_timeline_at: timelineAt,
                 since_props_at: propsAt
             })
@@ -317,6 +320,9 @@ const sync = useLiveSync({
         if (mode.value === 'pad' && padCode.value) {
             return getWeddingPadLiveState({
                 pad_code: padCode.value,
+                since_program_rev: programRev,
+                since_timeline_rev: timelineRev,
+                since_props_rev: propsRev,
                 since_timeline_at: timelineAt,
                 since_props_at: propsAt
             })
@@ -329,11 +335,15 @@ const sync = useLiveSync({
         if (remoteScene !== liveSceneNo.value) {
             liveSceneNo.value = remoteScene
         }
-        if (state.materials?.lists) {
-            cockpit.value.materials = {
-                ...cockpit.value.materials,
-                lists: state.materials.lists
+        if (state.materials && Array.isArray(state.materials.lists)) {
+            const nextMaterials = { ...cockpit.value.materials, lists: state.materials.lists }
+            if (state.materials.summary) {
+                nextMaterials.summary = {
+                    ...nextMaterials.summary,
+                    ...state.materials.summary
+                } as typeof nextMaterials.summary
             }
+            cockpit.value.materials = nextMaterials
         }
     }
 })
@@ -426,12 +436,8 @@ async function load() {
         cockpit.value = data
         liveSceneNo.value = Number(data.program?.current_live_scene_no || 0)
         refreshCacheStats()
-        if (data.live_versions) {
-            sync.setWatermarks(
-                Number(data.live_versions.timeline_updated_at || 0),
-                Number(data.live_versions.props_updated_at || 0)
-            )
-        }
+        // 切场必须归零旧水位，避免上一场高水位污染新场次
+        sync.resetWatermarks(data.live_versions)
         sync.start(false)
     } catch (err: any) {
         if (loadGen !== sessionGen) return

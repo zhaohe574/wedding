@@ -660,7 +660,10 @@ class WeddingWorkspaceService
         $title = trim((string)($flowRow['tpl_name'] ?? '')) ?: '仪式流程';
         $workspaceModel = OrderWeddingWorkspace::where('id', (int)$workspace['id'])->find();
 
-        return self::persistProgram($workspaceModel, $title, $acts, $summary);
+        $result = self::persistProgram($workspaceModel, $title, $acts, $summary);
+        OrderWeddingWorkspace::bumpRevision((int)$workspaceModel->id, 'program_rev');
+
+        return $result;
     }
 
     /**
@@ -686,7 +689,10 @@ class WeddingWorkspaceService
         $acts = OrderCeremonyProgram::normalizeActs((array)($params['acts'] ?? []));
         $summary = OrderCeremonyProgram::buildSummary($acts);
 
-        return self::persistProgram($workspaceModel, $title, $acts, $summary);
+        $result = self::persistProgram($workspaceModel, $title, $acts, $summary);
+        OrderWeddingWorkspace::bumpRevision($workspaceId, 'program_rev');
+
+        return $result;
     }
 
     /**
@@ -724,6 +730,7 @@ class WeddingWorkspaceService
             }
         }
         OrderWeddingWorkspace::where('id', $workspaceId)->update($updates);
+        OrderWeddingWorkspace::bumpRevision($workspaceId, 'program_rev');
 
         $fresh = OrderWeddingWorkspace::where('id', $workspaceId)->find();
 
@@ -912,6 +919,7 @@ class WeddingWorkspaceService
         $acts = OrderCeremonyProgram::normalizeActs($acts);
         $summary = OrderCeremonyProgram::buildSummary($acts);
         self::updateProgramContent((int)$program['id'], $acts, $summary);
+        OrderWeddingWorkspace::bumpRevision($workspaceId, 'program_rev');
 
         $fresh = OrderCeremonyProgram::where('id', (int)$program['id'])->find();
 
@@ -983,6 +991,7 @@ class WeddingWorkspaceService
         }
 
         self::updateProgramContent((int)$program['id'], $acts, null);
+        OrderWeddingWorkspace::bumpRevision((int)$workspaceModel->id, 'program_rev');
         $fresh = OrderCeremonyProgram::where('id', (int)$program['id'])->find();
 
         return [
@@ -1037,6 +1046,7 @@ class WeddingWorkspaceService
 
         if ($updatedCount > 0) {
             self::updateProgramContent((int)$program['id'], $acts, null);
+            OrderWeddingWorkspace::bumpRevision((int)$workspaceModel->id, 'program_rev');
         }
         $fresh = OrderCeremonyProgram::where('id', (int)$program['id'])->find();
 
@@ -1156,6 +1166,7 @@ class WeddingWorkspaceService
                 $workspaceUpdates['live_version'] = $targetVersionNo;
             }
             OrderWeddingWorkspace::where('id', $workspaceId)->update($workspaceUpdates);
+            OrderWeddingWorkspace::bumpRevision($workspaceId, 'program_rev');
 
             // 9. 事务提交后返回最新 workspace 与 program
             $freshWorkspace = OrderWeddingWorkspace::where('id', $workspaceId)->find();

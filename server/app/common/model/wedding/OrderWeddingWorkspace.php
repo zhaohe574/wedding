@@ -34,10 +34,18 @@ class OrderWeddingWorkspace extends BaseModel
     public const MEMORIAL_DRAFT = 'draft';
     public const MEMORIAL_PUBLISHED = 'published';
 
+    // 现场多设备单调递增同步修订号白名单（原子自增）
+    public const REVISION_FIELDS = ['program_rev', 'timeline_rev', 'props_rev'];
+
     /**
      * @var bool|null 进程内静态缓存：是否已存在四版本指针列
      */
     private static ?bool $versionPointerColumnsCache = null;
+
+    /**
+     * @var bool|null 进程内静态缓存：是否已存在同步修订号列
+     */
+    private static ?bool $revisionColumnsCache = null;
 
     /**
      * @notes 探测四版本指针列（published_version / live_version）是否已存在
@@ -59,6 +67,58 @@ class OrderWeddingWorkspace extends BaseModel
         } catch (\Throwable $error) {
             return self::$versionPointerColumnsCache = false;
         }
+    }
+
+    /**
+     * @notes 探测现场同步修订号列（program_rev / timeline_rev / props_rev）是否已存在
+     * 进程内静态缓存 SHOW COLUMNS 结果；异常兜底返回 false，保证未迁移环境平稳降级。
+     */
+    public static function hasRevisionColumns(): bool
+    {
+        if (self::$revisionColumnsCache !== null) {
+            return self::$revisionColumnsCache;
+        }
+
+        try {
+            $prefix = (string)config('database.connections.mysql.prefix', 'la_');
+            $rows = Db::query('SHOW COLUMNS FROM `' . $prefix . 'order_wedding_workspace`');
+            $names = array_column($rows, 'Field');
+            $has = in_array('program_rev', $names, true)
+                && in_array('timeline_rev', $names, true)
+                && in_array('props_rev', $names, true);
+            return self::$revisionColumnsCache = (bool)$has;
+        } catch (\Throwable $error) {
+            return self::$revisionColumnsCache = false;
+        }
+    }
+
+    /**
+     * @notes 原子单调推进现场同步修订号（单条 SQL 自增，绝不「先读后加 1 再写」）
+     * @param int $workspaceId 主舱 ID
+     * @param string ...$fields 待推进的修订号字段（白名单过滤后自增）
+     */
+    public static function bumpRevision(int $workspaceId, string ...$fields): void
+    {
+        if ($workspaceId <= 0 || !self::hasRevisionColumns()) {
+            return;
+        }
+
+        $allowed = [];
+        foreach (array_values(array_unique($fields)) as $field) {
+            if (in_array($field, self::REVISION_FIELDS, true)) {
+                $allowed[] = $field;
+            }
+        }
+        if (empty($allowed)) {
+            return;
+        }
+
+        $updates = ['update_time' => time()];
+        foreach ($allowed as $field) {
+            $updates[$field] = Db::raw("`{$field}` + 1");
+        }
+
+        Db::name('order_wedding_workspace')->where('id', $workspaceId)->update($updates);
     }
 
     /**
@@ -130,6 +190,9 @@ class OrderWeddingWorkspace extends BaseModel
             'published_version' => (int)($row['published_version'] ?? 0),
             'confirmed_version' => (int)($row['confirmed_version'] ?? 0),
             'live_version' => (int)($row['live_version'] ?? 0),
+            'program_rev' => (int)($row['program_rev'] ?? 0),
+            'timeline_rev' => (int)($row['timeline_rev'] ?? 0),
+            'props_rev' => (int)($row['props_rev'] ?? 0),
             'confirmed_at' => (int)($row['confirmed_at'] ?? 0),
             'confirmed_by_name' => (string)($row['confirmed_by_name'] ?? ''),
             'memorial_status' => (string)($row['memorial_status'] ?? self::MEMORIAL_NONE),
