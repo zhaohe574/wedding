@@ -354,7 +354,7 @@ async function handlePhoneCallAction(phone?: unknown, fallbackTab = '/pages/inde
     }
     uni.makePhoneCall({
         phoneNumber: target,
-        fail: () => {}
+        fail: () => undefined
     })
 }
 

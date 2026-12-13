@@ -112,8 +112,8 @@
 <script setup lang="ts">
 import { ElImageViewer } from 'element-plus'
 
-import { escapeHtml, highlightHtml } from '../utils/manual-parser'
 import type { ManualPlatform, ParsedManual, TocItem } from '../utils/manual-parser'
+import { escapeHtml, highlightHtml } from '../utils/manual-parser'
 
 const props = withDefaults(
     defineProps<{

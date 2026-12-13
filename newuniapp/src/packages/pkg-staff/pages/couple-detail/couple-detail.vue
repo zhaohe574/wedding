@@ -811,7 +811,7 @@ function pickStage(value: string): void {
 
 function dialPhone(mobile: string): void {
     if (!mobile) return
-    uni.makePhoneCall({ phoneNumber: mobile, fail: () => {} })
+    uni.makePhoneCall({ phoneNumber: mobile, fail: () => undefined })
 }
 
 function copyText(text: string, msg: string): void {

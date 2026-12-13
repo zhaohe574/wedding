@@ -77,16 +77,15 @@
 </template>
 <script lang="ts" setup name="decorationPc">
 import { ArrowLeft } from '@element-plus/icons-vue'
-
 import {
+    parsePcDecorateWidgets,
     PC_DECORATE_PAGE_ID,
     PC_DECORATE_PAGE_TYPE,
     PC_WIDGET_META,
-    parsePcDecorateWidgets,
     type PcDecorateWidget
 } from '@shared/contracts/pc-decorate'
 
-import { getDecoratePc, getDecoratePages, setDecoratePages } from '@/api/decoration'
+import { getDecoratePages, getDecoratePc, setDecoratePages } from '@/api/decoration'
 import feedback from '@/utils/feedback'
 
 import AttrSetting from './component/pages/attr-setting.vue'

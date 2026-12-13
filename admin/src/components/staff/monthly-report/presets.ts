@@ -3,7 +3,6 @@
 // 与 MonthlyReportRenderer.php（rect 不支持渐变、文本高度防截断、二维码强留规则）
 
 import { posterTextArtPresets } from '../poster-designer-common'
-
 import type {
     CanvasRatioPreset,
     ColorPalette,

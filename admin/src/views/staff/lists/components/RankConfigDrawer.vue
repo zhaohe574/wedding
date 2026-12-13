@@ -211,11 +211,10 @@
 <script lang="ts" setup name="staffRankConfigDrawer">
 import {
     staffRankConfig,
-    staffRankPreview,
-    staffSaveRankConfig,
     type StaffRankPreset,
-    type StaffRankRotationWindowHours
-} from '@/api/staff'
+    staffRankPreview,
+    type StaffRankRotationWindowHours,
+    staffSaveRankConfig} from '@/api/staff'
 import feedback from '@/utils/feedback'
 
 interface CategoryOption {

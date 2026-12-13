@@ -2,19 +2,18 @@
 // 仅依赖 ./types、./presets 与 ../poster-designer-common，不引入组件与副作用
 
 import { wrapPosterText } from '../poster-designer-common'
-
 import {
     BG_SCRIM_LAYER_ID,
     CANVAS_MAX_HEIGHT,
     CANVAS_MAX_WIDTH,
-    COLOR_PALETTES,
-    HERO_ART_PRESETS,
-    QRCODE_MIN_SIZE,
-    RANKING_ESTIMATED_COUNT,
     cloneDesign,
+    COLOR_PALETTES,
     defaultQrcode,
+    HERO_ART_PRESETS,
     normalizeDesign,
     normalizeLayer,
+    QRCODE_MIN_SIZE,
+    RANKING_ESTIMATED_COUNT,
 } from './presets'
 import type {
     CanvasRatioPreset,
@@ -1029,7 +1028,6 @@ export function updateTopStaffLayout(design: DesignConfig, patch: Partial<TopLay
         } else if (patch.showHeroBlock) {
             const columns = Math.max(1, Number(repeater.columns || 1))
             const cardWidth = Number(repeater.card_width || 300)
-            const cardHeight = Number(repeater.card_height || 300)
             const gapX = Number(repeater.gap_x || 0)
             const boxWidth = columns * cardWidth + Math.max(0, columns - 1) * gapX
             next.layers.push(

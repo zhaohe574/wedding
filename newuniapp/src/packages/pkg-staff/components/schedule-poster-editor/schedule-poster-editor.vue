@@ -346,7 +346,13 @@ function unlinkTempFile(filePath: string): void {
     if (!filePath) return
     try {
         const fs = typeof uni.getFileSystemManager === 'function' ? uni.getFileSystemManager() : null
-        fs?.unlink({ filePath, fail: () => {} })
+        fs?.unlink({
+            filePath,
+            fail: () => {
+                // 清理临时文件失败属于降级处理，无需报错
+                return
+            }
+        })
     } catch {
         // 忽略临时文件清理异常
     }

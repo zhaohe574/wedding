@@ -266,6 +266,7 @@
 <script lang="ts" setup name="staffBadgeLists">
 import type { FormInstance } from 'element-plus'
 
+import { categoryAll } from '@/api/service'
 import {
     staffBadgeAdd,
     staffBadgeChangeStatus,
@@ -274,7 +275,6 @@ import {
     staffBadgeLists,
     staffBadgeStyleOptions
 } from '@/api/staff'
-import { categoryAll } from '@/api/service'
 import StaffBadgePill from '@/components/staff-badge-pill/index.vue'
 import { usePaging } from '@/hooks/usePaging'
 import feedback from '@/utils/feedback'

@@ -68,8 +68,8 @@
 
 <script setup lang="ts">
 import { allFaqs } from '../data/manuals'
-import { escapeHtml, highlightHtml } from '../utils/manual-parser'
 import type { FaqTopic, ManualPlatform } from '../utils/manual-parser'
+import { escapeHtml, highlightHtml } from '../utils/manual-parser'
 
 type PlatformFilter = 'all' | ManualPlatform
 type TopicFilter = 'all' | FaqTopic

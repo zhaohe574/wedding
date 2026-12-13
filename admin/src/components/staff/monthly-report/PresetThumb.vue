@@ -71,7 +71,6 @@ import type { CSSProperties } from 'vue'
 import { computed } from 'vue'
 
 import { buildPosterTextPreviewStyle, wrapPosterText } from '../poster-designer-common'
-
 import { defaultCardLayers, normalizeUrl } from './presets'
 import { renderSampleText } from './simple-adapter'
 import type { DesignConfig, DesignLayer } from './types'

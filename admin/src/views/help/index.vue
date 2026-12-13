@@ -50,12 +50,11 @@
 </template>
 
 <script setup lang="ts">
-import { allFaqs, backendManual, frontendManual, impactMappings, latestUpdatedAt } from './data/manuals'
-import type { ManualPlatform, ParsedManual } from './utils/manual-parser'
-
 import FaqTab from './components/FaqTab.vue'
 import ManualReader from './components/ManualReader.vue'
 import MappingTab from './components/MappingTab.vue'
+import { allFaqs, backendManual, frontendManual, impactMappings, latestUpdatedAt } from './data/manuals'
+import type { ManualPlatform, ParsedManual } from './utils/manual-parser'
 
 const TAB_KEYS = ['faq', 'mapping', 'backend', 'frontend'] as const
 type HelpTab = (typeof TAB_KEYS)[number]

@@ -1,5 +1,5 @@
-import backendManualRaw from '@manuals/后台使用说明.md?raw'
 import frontendManualRaw from '@manuals/前台使用说明.md?raw'
+import backendManualRaw from '@manuals/后台使用说明.md?raw'
 
 import { extractFaqs, extractImpactMappings, parseManual } from '../utils/manual-parser'
 

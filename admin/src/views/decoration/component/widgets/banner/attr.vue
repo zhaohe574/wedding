@@ -270,8 +270,6 @@
     </el-form>
 </template>
 <script lang="ts" setup>
-import type { PropType } from 'vue'
-
 import {
     clampInt,
     HOME_HERO_HEIGHT_DEFAULT,
@@ -281,12 +279,13 @@ import {
     HOME_HERO_PRIMARY_WIDTHS,
     HOME_HERO_TITLE_FONT_SIZE_MAX,
     HOME_HERO_TITLE_FONT_SIZE_MIN,
+    type HomeHeroPrimarySize,
+    type HomeHeroPrimaryWidth,
     normalizeHomeHeroPrimarySize,
     normalizeHomeHeroPrimaryWidth,
-    normalizeHomeHeroTitleFontSize,
-    type HomeHeroPrimarySize,
-    type HomeHeroPrimaryWidth
-} from '@shared/contracts/decorate'
+    normalizeHomeHeroTitleFontSize} from '@shared/contracts/decorate'
+import type { PropType } from 'vue'
+
 import type options from './options'
 
 type OptionsType = ReturnType<typeof options>

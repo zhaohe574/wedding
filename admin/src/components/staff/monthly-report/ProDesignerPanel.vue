@@ -977,21 +977,21 @@ import { computed, ref, watch } from 'vue'
 import MaterialPicker from '@/components/material/picker.vue'
 
 import {
-    type PosterLayerAlignAction,
     posterAlignShortcutActions,
+    type PosterLayerAlignAction,
     posterTextAlignActions,
     posterTextArtPresets,
 } from '../poster-designer-common'
 import {
-    MONTHLY_CARD_FIELDS,
-    MONTHLY_DYNAMIC_FIELDS,
-    QRCODE_MIN_SIZE,
     cloneDesign,
     defaultLine,
     defaultRect,
     defaultText,
+    MONTHLY_CARD_FIELDS,
+    MONTHLY_DYNAMIC_FIELDS,
     normalizeCardLayer,
     normalizeUrl,
+    QRCODE_MIN_SIZE,
     uid,
 } from './presets'
 import { getFriendlyLayerLabel, getLayerTypeLabel } from './simple-adapter'

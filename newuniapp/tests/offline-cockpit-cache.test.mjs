@@ -29,7 +29,7 @@ function createMemoryStorage() {
 }
 
 /** 可控时钟 */
-function createClock(start = 1_760_000_000_000) {
+function createClock(start = 1760000000000) {
     let now = start
     return {
         now: () => now,

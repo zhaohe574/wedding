@@ -433,7 +433,7 @@ function handleCopyCustom(item: StaffCopyTemplateCustom): void {
         success: () => {
             toast.success('已复制话术到剪贴板')
             item.use_count = Number(item.use_count || 0) + 1
-            void markStaffCopyTemplateUsed({ id: item.id }).catch(() => {})
+            void markStaffCopyTemplateUsed({ id: item.id }).catch(() => undefined)
         }
     })
 }
@@ -445,7 +445,7 @@ function handleCopyPreset(item: StaffCopyTemplatePreset): void {
         success: () => {
             toast.success('已复制话术到剪贴板')
             if (Number(item.id) > 0) {
-                void markStaffCopyTemplateUsed({ id: item.id }).catch(() => {})
+                void markStaffCopyTemplateUsed({ id: item.id }).catch(() => undefined)
             }
         }
     })

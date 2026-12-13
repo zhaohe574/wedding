@@ -446,6 +446,10 @@ function getOpenOfficialAccountFns(): {
     openProfile?: (opts: Record<string, any>) => void
     openChat?: (opts: Record<string, any>) => void
 } {
+    let result: {
+        openProfile?: (opts: Record<string, any>) => void
+        openChat?: (opts: Record<string, any>) => void
+    } = {}
     // #ifdef MP-WEIXIN
     const wxGlobal = typeof wx !== 'undefined' ? wx : (globalThis as any)?.wx
     const uniApi = uni as any
@@ -461,11 +465,9 @@ function getOpenOfficialAccountFns(): {
             : typeof uniApi?.openOfficialAccountChat === 'function'
               ? uniApi.openOfficialAccountChat.bind(uniApi)
               : undefined
-    return { openProfile, openChat }
+    result = { openProfile, openChat }
     // #endif
-    // #ifndef MP-WEIXIN
-    return {}
-    // #endif
+    return result
 }
 
 /** 用户主动取消不是失败：不提示、不兜底复制 */

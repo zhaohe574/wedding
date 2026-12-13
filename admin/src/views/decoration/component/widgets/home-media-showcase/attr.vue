@@ -164,10 +164,6 @@
 </template>
 
 <script lang="ts" setup>
-import { cloneDeep } from 'lodash-es'
-import type { PropType } from 'vue'
-import Draggable from 'vuedraggable'
-
 import {
     HOME_MEDIA_SHOWCASE_HEIGHT_DEFAULT,
     HOME_MEDIA_SHOWCASE_HEIGHT_MAX,
@@ -177,6 +173,9 @@ import {
     HOME_MEDIA_SHOWCASE_MAX_ITEMS,
     HOME_MEDIA_SHOWCASE_TYPES
 } from '@shared/contracts/decorate'
+import { cloneDeep } from 'lodash-es'
+import type { PropType } from 'vue'
+import Draggable from 'vuedraggable'
 
 import type options from './options'
 

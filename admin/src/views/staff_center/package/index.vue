@@ -204,8 +204,8 @@ import PackageRegionPriceSummary from '@/components/service/package-region-price
 import feedback from '@/utils/feedback'
 
 import StaffProfileHeader from '../profile/components/StaffProfileHeader.vue'
-import { useStaffCenterProfile } from '../profile/use-staff-center-profile'
 import type { StaffPackageItem } from '../profile/use-staff-center-profile'
+import { useStaffCenterProfile } from '../profile/use-staff-center-profile'
 
 type StaffAddonRow = {
     id: number

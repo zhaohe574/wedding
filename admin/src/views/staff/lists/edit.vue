@@ -1014,16 +1014,16 @@ const loadAdminOptions = async (visible: boolean) => {
     if (visible) bindingAdminOptions.value = await bindingRequest.get({ url: '/auth.admin/all' })
 }
 import { QuestionFilled, VideoPlay } from '@element-plus/icons-vue'
+import { formatMoney } from '@shared/utils/format'
 import { ElMessage } from 'element-plus'
 
-import { formatMoney } from '@shared/utils/format'
 import { categoryTree, styleTagAll } from '@/api/service'
 import AddonFormDrawer from '@/components/service/addon-form-drawer.vue'
 import PackageFormDrawer from '@/components/service/package-form-drawer.vue'
 import PackageRegionPriceSummary from '@/components/service/package-region-price-summary.vue'
-import StaffBadgePill from '@/components/staff-badge-pill/index.vue'
 import LongDetailEditor from '@/components/staff/long-detail-editor.vue'
 import ScheduleConfirmLetterDesigner from '@/components/staff/schedule-confirm-letter-designer.vue'
+import StaffBadgePill from '@/components/staff-badge-pill/index.vue'
 import { useDictOptions } from '@/hooks/useDictOptions'
 import useMultipleTabs from '@/hooks/useMultipleTabs'
 import { getRoutePath } from '@/router'

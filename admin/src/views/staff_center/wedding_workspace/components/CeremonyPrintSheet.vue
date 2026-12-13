@@ -275,13 +275,6 @@
 </template>
 
 <script setup lang="ts">
-import {
-    WEDDING_ACT_LABEL,
-    WEDDING_CEREMONY_STATUS_LABEL,
-    WEDDING_CREW_ROLE_LABEL,
-    WEDDING_KIN_ROLE_LABEL,
-    WEDDING_PROP_HANDOVER_LABEL
-} from '@shared/contracts'
 import type {
     WeddingCeremonyProgramDto,
     WeddingCeremonyStatus,
@@ -292,12 +285,18 @@ import type {
     WeddingWorkspaceDto
 } from '@shared/contracts'
 import {
+    WEDDING_ACT_LABEL,
+    WEDDING_CEREMONY_STATUS_LABEL,
+    WEDDING_CREW_ROLE_LABEL,
+    WEDDING_KIN_ROLE_LABEL,
+    WEDDING_PROP_HANDOVER_LABEL
+} from '@shared/contracts'
+import {
+    formatWeddingDayLabel,
+    formatWeddingDayShort,
     WEDDING_BRING_STAGE_LABEL,
     WEDDING_OWNER_SIDE_LABEL,
-    WEDDING_PARTY_SIDE_LABEL,
-    formatWeddingDayLabel,
-    formatWeddingDayShort
-} from '@shared/utils/wedding-day'
+    WEDDING_PARTY_SIDE_LABEL} from '@shared/utils/wedding-day'
 import { computed, ref } from 'vue'
 
 const props = defineProps<{

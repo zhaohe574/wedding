@@ -1,6 +1,7 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
+
 import type { Plugin, ResolvedConfig } from 'vite'
 
 const MIME_MAP: Record<string, string> = {

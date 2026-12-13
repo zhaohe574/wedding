@@ -3,18 +3,20 @@
 本文约定婚庆服务预约系统（`server/`，ThinkPHP 8.1.4 多应用，表前缀 `la_`）的数据库变更流程。
 `server/app/common/service/RequestContextService.php` 等代码中的注释引用本文，说明「可选落表」时的做法。
 
-## 1. 两条数据来源，必须双向同步
+## 1. 三处一致（迁移脚本 + `like.sql` + `migrations_manifest.php`）
 
 | 来源 | 用途 | 位置 |
 | --- | --- | --- |
 | 安装 SQL | 全新部署时一次性建库建表、写入初始菜单与权限 | `server/public/install/db/like.sql` |
 | 迁移脚本 | 存量环境升级（可重复执行） | `server/database/migrations/*.php` |
+| 迁移清单 | 声明全部有效迁移及其依赖拓扑顺序 | `server/database/migrations_manifest.php` |
 
-**硬性要求**：任何新增表 / 新增后台菜单权限，必须**同时**改这两处。
+**硬性要求**：任何新增表 / 列 / 索引 / 后台菜单权限，必须**同时**登记这三处，并通过 `npm run schema:check` 零库校验逐表逐列一致。
 
 - 只改安装 SQL：存量环境升级后功能不可用（表不存在 / 菜单 403）。
 - 只改迁移脚本：全新安装后功能不可用（同上）。
-- 迁移脚本头部需写明「与 `like.sql` 保持同步」的注释，便于后续维护者发现关联。
+- 未登记进 `migrations_manifest.php`：`schema:migrate` 不会执行，`schema:check` 会报结构差异。
+- 迁移脚本头部需写明「与 `like.sql`、`migrations_manifest.php` 保持同步」的注释，便于后续维护者发现关联。
 
 现有样例：`server/database/migrations/20260922_mnp_subscribe_notification_init.php`
 （微信小程序订阅消息模板表 + 发送日志表），其表结构、默认场景数据与后台菜单
@@ -71,19 +73,48 @@ php server/think admin_menu:sync --rollback=20261108B2
 `component` 字段必须与 `admin/src/views` 下的相对路径完全一致：前端 `loadRouteView` 用的是
 `includes()` 模糊匹配，写错不会报错，只会渲染空白页。`admin_menu:check` 会校验「恰好命中一个文件」。
 
-## 3. 上线流程
+## 2.2 统一迁移台账与执行命令（`schema:migrate`）
+
+- 权威清单：`server/database/migrations_manifest.php`，按依赖拓扑顺序管理全部有效迁移（含 `in_baseline` 标记）。
+- 执行台账表：`la_schema_migrations`；全新安装器 `installModel::registerBaselineMigrations()` 自动登记全部基线项。
+- 统一命令：
 
 ```bash
-# 1) 预检（只读）
-php server/database/migrations/<脚本名>.php
+php server/think schema:migrate --status         # 只读查看已执行/待执行项
+php server/think schema:migrate                  # 默认 dry-run 预检
+php server/think schema:migrate --apply          # 顺序幂等执行未登记迁移
+php server/think schema:migrate --mark-baseline  # 存量已手工跑过历史脚本的环境补登台账
+```
 
-# 2) 备份（生产必做）
+- 零库结构差异守卫：`npm run schema:check`（`scripts/audit/check-schema-parity.mjs`，逐表逐列比对 `like.sql`、`migrations_manifest.php` 与 `migrations/*.php`）。
+
+## 3. 上线流程
+
+优先使用统一迁移命令：
+
+```bash
+# 1) 查看台账状态（只读）
+php server/think schema:migrate --status
+
+# 2) 预检（只读 dry-run）
+php server/think schema:migrate
+
+# 3) 备份（生产必做）
 mysqldump --single-transaction --routines -u<user> -p <db> > backup_$(date +%Y%m%d%H%M).sql
 
-# 3) 执行
-php server/database/migrations/<脚本名>.php --apply
+# 4) 顺序幂等执行 + 结构/调度校验
+php server/think schema:migrate --apply
+npm run schema:check
+php server/think crontab:health
+# 后台菜单同步（如本次涉及菜单）
+php server/think admin_menu:sync --apply
+```
 
-# 4) 校验：表存在 + 后台菜单可见 + 接口不 403
+仍需保留单脚本手工预检方式（排查单个历史脚本时）：
+
+```bash
+php server/database/migrations/<脚本名>.php
+php server/database/migrations/<脚本名>.php --apply
 mysql -u<user> -p -e "SHOW TABLES LIKE 'la_wechat_mnp%'" <db>
 ```
 

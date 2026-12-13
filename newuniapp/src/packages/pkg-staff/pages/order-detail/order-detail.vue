@@ -985,7 +985,7 @@ const letterOutdated = computed(() => Number(latestLetter.value?.is_outdated || 
 function dialContactMobile() {
     const mobile = String(order.value.contact_mobile || '').trim()
     if (!mobile) return
-    uni.makePhoneCall({ phoneNumber: mobile, fail: () => {} })
+    uni.makePhoneCall({ phoneNumber: mobile, fail: () => undefined })
 }
 
 async function fetchLetterHistory() {
@@ -1402,7 +1402,7 @@ const fulfillAction = computed(() => {
             successText: '已开始履约'
         }
     }
-    if (Boolean(order.value.can_staff_complete)) {
+    if (order.value.can_staff_complete) {
         return {
             key: 'complete' as const,
             label: '完成服务',

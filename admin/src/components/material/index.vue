@@ -572,11 +572,11 @@
 import { ElMessage } from 'element-plus'
 import type { Ref } from 'vue'
 
+import { formatAudioDuration } from '@/utils/audio-waveform'
+
 import FileItem from './file.vue'
 import { useCate, useFile } from './hook'
 import Preview from './preview.vue'
-
-import { formatAudioDuration } from '@/utils/audio-waveform'
 
 const props = defineProps({
     fileSize: {

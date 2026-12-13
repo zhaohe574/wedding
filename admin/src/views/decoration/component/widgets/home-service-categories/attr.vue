@@ -164,10 +164,6 @@
 </template>
 
 <script lang="ts" setup>
-import { cloneDeep } from 'lodash-es'
-import type { PropType } from 'vue'
-import Draggable from 'vuedraggable'
-
 import {
     HOME_SERVICE_CATEGORIES_DEFAULTS,
     HOME_SERVICE_CATEGORIES_LAYOUTS,
@@ -178,9 +174,11 @@ import {
     HOME_SERVICE_CATEGORY_SIZES,
     HOME_SERVICE_CATEGORY_TEXT_ALIGNS,
     HOME_SERVICE_CATEGORY_TEXT_POSITIONS,
-    normalizeHomeServiceCategoryItemHeight,
-    type HomeServiceCategoryItem
-} from '@shared/contracts/decorate'
+    type HomeServiceCategoryItem,
+    normalizeHomeServiceCategoryItemHeight} from '@shared/contracts/decorate'
+import { cloneDeep } from 'lodash-es'
+import type { PropType } from 'vue'
+import Draggable from 'vuedraggable'
 
 import type options from './options'
 

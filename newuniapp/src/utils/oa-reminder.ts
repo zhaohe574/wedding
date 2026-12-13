@@ -206,7 +206,7 @@ export async function remindBeforeOaAction(): Promise<boolean> {
                 /* 本地缓存写入失败不影响本次「今天不再提醒」 */
             }
             // 本机已即时生效，跨设备保存失败不延迟当前业务
-            void skipOaReminderToday().catch(() => {})
+            void skipOaReminderToday().catch(() => undefined)
 
             // 首页/登录页会在返回后立即跳转，必须先让用户确认关闭提示再放行
             const tipChoice = await new Promise<OaReminderChoice>((resolve) => {

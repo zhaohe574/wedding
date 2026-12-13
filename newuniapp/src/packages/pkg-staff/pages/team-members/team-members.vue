@@ -412,7 +412,7 @@ function toggleScheduleExpand(staffId: number): void {
 
 function dialPhone(mobile: string): void {
     if (!mobile) return
-    uni.makePhoneCall({ phoneNumber: mobile, fail: () => {} })
+    uni.makePhoneCall({ phoneNumber: mobile, fail: () => undefined })
 }
 
 function handleToggleStatus(m: StaffTeamMemberItem): void {

@@ -435,17 +435,17 @@ import { computed, nextTick, ref, watch } from 'vue'
 
 import MaterialPicker from '@/components/material/picker.vue'
 
-import PresetThumb from './PresetThumb.vue'
 import {
     CANVAS_RATIO_PRESETS,
+    cloneDesign,
     COLOR_PALETTES,
+    defaultDesign,
     HERO_ART_PRESETS,
     MONTHLY_DYNAMIC_FIELDS,
-    STYLE_PRESETS,
-    cloneDesign,
-    defaultDesign,
     normalizeDesign,
+    STYLE_PRESETS,
 } from './presets'
+import PresetThumb from './PresetThumb.vue'
 import {
     applyCanvasRatio,
     applyColorPalette,

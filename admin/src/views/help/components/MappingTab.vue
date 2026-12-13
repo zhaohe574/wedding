@@ -64,8 +64,8 @@
 
 <script setup lang="ts">
 import { adminManagedNoteHtml, impactMappings } from '../data/manuals'
-import { escapeHtml, highlightHtml } from '../utils/manual-parser'
 import type { ImpactMappingRow } from '../utils/manual-parser'
+import { escapeHtml, highlightHtml } from '../utils/manual-parser'
 
 type EffectFilter = 'all' | ImpactMappingRow['effectType']
 

@@ -101,8 +101,6 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import MaterialPicker from '@/components/material/picker.vue'
 
 import DesignerCanvas from './monthly-report/DesignerCanvas.vue'
-import ProDesignerPanel from './monthly-report/ProDesignerPanel.vue'
-import SimpleDesignerPanel from './monthly-report/SimpleDesignerPanel.vue'
 import {
     cloneDesign,
     defaultLine,
@@ -114,10 +112,12 @@ import {
     normalizeUrl,
     uid,
 } from './monthly-report/presets'
+import ProDesignerPanel from './monthly-report/ProDesignerPanel.vue'
+import SimpleDesignerPanel from './monthly-report/SimpleDesignerPanel.vue'
 import type {
     DesignConfig,
-    DesignLayer,
     DesignerMode,
+    DesignLayer,
     DynamicFieldOption,
     LayerGeometryPayload,
     MonthlyReportTemplateType,

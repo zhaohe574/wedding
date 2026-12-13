@@ -178,16 +178,16 @@
 </template>
 
 <script setup lang="ts">
-import {
-    WEDDING_ACT_LABEL,
-    WEDDING_CEREMONY_STATUS_LABEL
-} from '@shared/contracts'
 import type {
     WeddingCeremonyStatus,
     WeddingProgramActItem,
     WeddingProgramAudioBlock,
     WeddingProgramSceneItem,
     WeddingWorkspaceDto
+} from '@shared/contracts'
+import {
+    WEDDING_ACT_LABEL,
+    WEDDING_CEREMONY_STATUS_LABEL
 } from '@shared/contracts'
 import { formatDate, parseDateValue } from '@shared/utils/format'
 import { computed, ref } from 'vue'

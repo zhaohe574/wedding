@@ -172,13 +172,13 @@
 </template>
 
 <script setup lang="ts">
-import { WEDDING_ACT_LABEL } from '@shared/contracts'
 import type {
     WeddingActCode,
     WeddingCeremonyBlockTplDto,
     WeddingMusicCue,
     WeddingMusicTrackDto
 } from '@shared/contracts'
+import { WEDDING_ACT_LABEL } from '@shared/contracts'
 
 export interface FlowSchemaAudioBlock {
     track_id: number

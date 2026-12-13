@@ -183,8 +183,8 @@
 </template>
 
 <script setup lang="ts">
-import type { WeddingMusicCue } from '@shared/contracts'
 import { Loading } from '@element-plus/icons-vue'
+import type { WeddingMusicCue } from '@shared/contracts'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 
 import { fileSaveAudioMeta } from '@/api/file'

@@ -37,13 +37,12 @@
 </template>
 
 <script lang="ts" setup>
-import type { PropType } from 'vue'
-
 import {
     HOME_MEDIA_SHOWCASE_HEIGHT_DEFAULT,
     isHomeMediaShowcaseItemValid,
     normalizeHomeMediaShowcaseItem
 } from '@shared/contracts/decorate'
+import type { PropType } from 'vue'
 
 import DecorationImg from '../../decoration-img.vue'
 import type options from './options'

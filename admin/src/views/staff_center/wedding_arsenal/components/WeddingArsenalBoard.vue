@@ -695,11 +695,6 @@
 </template>
 
 <script setup lang="ts">
-import {
-    WEDDING_ACT_LABEL,
-    WEDDING_SPEECH_ROLE_LABEL,
-    WEDDING_TEMPLATE_VARIABLES
-} from '@shared/contracts'
 import type {
     WeddingActCode,
     WeddingCeremonyBlockTplDto,
@@ -712,9 +707,15 @@ import type {
     WeddingOwnerType,
     WeddingSpeechRole
 } from '@shared/contracts'
+import {
+    WEDDING_ACT_LABEL,
+    WEDDING_SPEECH_ROLE_LABEL,
+    WEDDING_TEMPLATE_VARIABLES
+} from '@shared/contracts'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, onMounted, reactive, ref } from 'vue'
 
+import type { WeddingArsenalOverview } from '@/api/wedding-arsenal'
 import {
     weddingArsenalCloneToStaff,
     weddingArsenalImportDefaults,
@@ -732,7 +733,6 @@ import {
     weddingTrackLists,
     weddingTrackSave
 } from '@/api/wedding-arsenal'
-import type { WeddingArsenalOverview } from '@/api/wedding-arsenal'
 
 import FlowSchemaBuilder from './FlowSchemaBuilder.vue'
 import GlobalAudioPreviewBar from './GlobalAudioPreviewBar.vue'

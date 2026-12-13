@@ -22,14 +22,14 @@
     </div>
 </template>
 <script lang="ts" setup>
-import type { PropType } from 'vue'
-
-import DecorationImg from '../../decoration-img.vue'
 import {
     HOME_HERO_FALLBACK,
     HOME_HERO_HEIGHT_DEFAULT,
     resolveHomeHeroHeight
 } from '@shared/contracts/decorate'
+import type { PropType } from 'vue'
+
+import DecorationImg from '../../decoration-img.vue'
 import type options from './options'
 
 type OptionsType = ReturnType<typeof options>

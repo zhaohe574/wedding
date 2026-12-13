@@ -104,8 +104,8 @@
  * 下半屏内嵌海报字体资源设置（单量月报、档期确认函共用）。
  */
 import { getOrderConfirmLetterConfig, setOrderConfirmLetterConfig } from '@/api/setting/orderConfirmLetter'
-import OrderConfirmLetterSetting from '@/views/setting/order_confirm_letter/index.vue'
 import feedback from '@/utils/feedback'
+import OrderConfirmLetterSetting from '@/views/setting/order_confirm_letter/index.vue'
 
 const qrcodeImage = ref('')
 const saving = ref(false)

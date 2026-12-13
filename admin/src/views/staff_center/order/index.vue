@@ -600,8 +600,8 @@
 
 <script setup lang="ts" name="staffCenterOrder">
 import { formatMoney } from '@shared/utils/format'
-import { ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
+import { ElMessageBox } from 'element-plus'
 import { computed, onActivated, onDeactivated, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 

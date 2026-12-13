@@ -438,7 +438,7 @@ function openCoupleDetail(item: StaffFollowupReminderItem): void {
 
 function dialPhone(mobile: string): void {
     if (!mobile) return
-    uni.makePhoneCall({ phoneNumber: mobile, fail: () => {} })
+    uni.makePhoneCall({ phoneNumber: mobile, fail: () => undefined })
 }
 
 function onPrimary(): void {

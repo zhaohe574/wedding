@@ -298,15 +298,15 @@
  *   3. 锚点不跳转、扫码不弹窗、协议链接不可点（预览不产生业务行为）。
  */
 import { Lock } from '@element-plus/icons-vue'
-import { computed, type CSSProperties } from 'vue'
-
-import useAppStore from '@/stores/modules/app'
 import type {
     PcGalleryContent,
     PcHeroContent,
     PcMiniProgramContent,
     PcWidgetName
 } from '@shared/contracts/pc-decorate'
+import { computed, type CSSProperties } from 'vue'
+
+import useAppStore from '@/stores/modules/app'
 
 import { PC_WIDGET_META, pcPreviewTheme } from '../widgets/pc-shared'
 

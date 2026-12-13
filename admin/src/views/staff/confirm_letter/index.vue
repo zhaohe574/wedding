@@ -349,9 +349,9 @@ import {
     staffScheduleConfirmLetterRecordLists,
     staffScheduleConfirmLetterStaffLists
 } from '@/api/staff'
-import { hasPermission } from '@/utils/perm'
 import { usePaging } from '@/hooks/usePaging'
 import { getMenuPath } from '@/router'
+import { hasPermission } from '@/utils/perm'
 
 import PosterRecordDetailDrawer from './components/PosterRecordDetailDrawer.vue'
 import StaffTemplateDesignerDrawer from './components/StaffTemplateDesignerDrawer.vue'

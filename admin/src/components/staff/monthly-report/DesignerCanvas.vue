@@ -112,7 +112,6 @@ import type { CSSProperties } from 'vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import { buildPosterTextPreviewStyle, wrapPosterText } from '../poster-designer-common'
-
 import {
     defaultCardLayers,
     normalizeUrl,
@@ -121,8 +120,8 @@ import {
 import { getFriendlyLayerLabel, renderSampleText } from './simple-adapter'
 import type {
     DesignConfig,
-    DesignLayer,
     DesignerMode,
+    DesignLayer,
     LayerGeometryPayload,
     MonthlyReportTemplateType,
     SnapGuide,

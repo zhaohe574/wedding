@@ -16,8 +16,8 @@ import TagPage from '@/views/service/tag/index.vue'
 import StaffBadgePage from '@/views/staff/badge/index.vue'
 import CertificatePage from '@/views/staff/certificate/index.vue'
 import ConfirmLetterPage from '@/views/staff/confirm_letter/index.vue'
-import TagReviewPage from '@/views/staff/tag_review/index.vue'
 import CopyTemplatePage from '@/views/staff/copy_template/index.vue'
+import TagReviewPage from '@/views/staff/tag_review/index.vue'
 
 import WorkbenchSwitchTab from './components/WorkbenchSwitchTab.vue'
 

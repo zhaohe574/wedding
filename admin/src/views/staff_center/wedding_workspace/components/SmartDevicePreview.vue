@@ -157,6 +157,7 @@ import type {
 } from '@shared/contracts'
 import { formatWeddingDayLabel, matchesPartySide } from '@shared/utils/wedding-day'
 import { computed, ref, watch } from 'vue'
+
 import PhoneRehearsalPreview from './PhoneRehearsalPreview.vue'
 
 interface PreviewSpeechSlot {
