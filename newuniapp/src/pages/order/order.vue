@@ -105,6 +105,10 @@
 
                     <status-tag :label="statusLabel(item)" :tone="statusTone(item)" size="sm" />
                 </view>
+                <view v-if="item.collection_text" class="card__line">
+                    <tn-icon name="pay" :size="22" />
+                    <text class="card__line-text">{{ item.collection_text }}</text>
+                </view>
 
                 <!-- 死线：只有后端给了剩余秒数才出现 -->
                 <view v-if="deadlineOf(item)" class="card__warn">
@@ -257,6 +261,7 @@ function countOf(key: string) {
 }
 
 function statusLabel(item: any) {
+    if (item.fulfillment_text) return item.fulfillment_text
     const raw = Number(item.order_status)
     const mapped = resolveStatusLabel(ORDER_STATUS_NAME_MAP as any, raw)
     return mapped.known ? mapped.label : item.order_status_desc || mapped.label
@@ -302,6 +307,7 @@ function dateLine(item: any) {
 
 /** 死线：按状态读后端 pay_remain_seconds / confirm_remain_seconds（兜底 countdown_seconds） */
 function deadlineOf(item: any) {
+    if (item.service_completed || item.collection === 'checking') return null
     const status = Number(item.order_status)
     const rawSec =
         status === 1
@@ -335,6 +341,7 @@ function amountOf(item: any) {
     }
     const status = Number(item.order_status)
     const need = Number(item.need_pay_amount ?? 0)
+    if (item.collection === 'deposit_paid') return { label: '已付定金', value: formatMoney(Number(item.paid_amount), { thousand: true }) }
     if (need > 0 && ![6, 8, 9].includes(status)) {
         return { label: '待付', value: formatMoney(need, { thousand: true }) }
     }
@@ -350,7 +357,10 @@ function amountOf(item: any) {
 /** 一张卡只有一个按钮；只有需要用户动手的才用实心 */
 function primaryAction(item: any) {
     const status = Number(item.order_status)
-    if (status === 1) return { text: '去支付', solid: true }
+    if (item.can_pay_now ?? (status === 1 && Number(item.need_pay_amount) > 0)) {
+        const text = item.collection === 'balance' ? '支付尾款' : item.collection === 'deposit' ? '支付定金' : '支付全款'
+        return { text: item.offline_collection_available ? '上传付款凭证' : text, solid: true }
+    }
     return { text: '查看详情', solid: false }
 }
 
@@ -428,8 +438,7 @@ function goDetail(id: number) {
 }
 
 function onAction(item: any) {
-    const status = Number(item.order_status)
-    if (status === 1) {
+    if (primaryAction(item).solid) {
         // 只有「去支付」是资金动作，需要确认落手感；普通查看详情不震
         haptic('medium', 'order-action')
         navigate({

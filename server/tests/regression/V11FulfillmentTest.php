@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 use app\api\logic\StaffCenterLogic;
 use app\api\logic\UserLogic;
+use app\api\logic\V2Logic;
 use app\api\logic\WeddingProgressLogic;
 use app\common\model\order\Order;
 use app\common\model\order\OrderItem;
@@ -76,6 +77,15 @@ $check(Db::name('order_log')->where('order_id', $id)->where('action', 'complete'
 $order = Order::find($id);
 $tracks = Order::tracks($order->getData());
 $check($tracks['service_completed'] && $tracks['can_pay_now'] && !$tracks['can_review'], '尾款阶段动作错误');
+$detail = V2Logic::order($id, $buyer);
+$check($detail['actions']['upload_voucher'] && !$detail['actions']['pay'], '默认线下尾款应上传凭证');
+ConfigService::set('order_payment', 'offline_collection_enabled', 0);
+Order::where('id', $id)->update(['payment_channel' => Order::PAYMENT_CHANNEL_ONLINE]);
+$detail = V2Logic::order($id, $buyer);
+$check($detail['actions']['pay'] && !$detail['actions']['review'] && !$detail['actions']['cancel']
+    && $detail['order']['can_access_wedding'], '详情待尾款操作错误 ' . json_encode($detail['actions'] ?? [], JSON_UNESCAPED_UNICODE));
+$check(!V2Logic::order($id, $other), '他人读取买家订单');
+$check(!Db::name('staff_settlement')->where('order_id', $id)->count(), '待尾款提前结算');
 $order->service_date = date('Y-m-d', strtotime('-1 day'));
 $order->save();
 $check(UserLogic::weddingDate($buyer)['has_order'] && WeddingProgressLogic::summary($buyer) !== null, '待尾款备婚入口丢失');
@@ -85,9 +95,13 @@ Order::applyPaidStateAfterPayment($order, Payment::TYPE_BALANCE);
 $order->paid_amount = 100;
 $order->save();
 OrderCompletionService::handlePostCommit($id);
+$counts = static fn () => [Db::name('staff_settlement')->where('order_id', $id)->count(), Db::name('notification_event')->count()];
+$beforeRetry = $counts();
 $retry = OrderCompletionService::handlePostCommit($id);
+$check($beforeRetry === $counts() && $beforeRetry[0] > 0 && $beforeRetry[1] > 0, '结算或通知数量异常 ' . json_encode($counts()));
 foreach (OrderCompletionService::STEPS as $step) {
     $check(!empty($retry['steps'][$step]['skipped']), '后置动作重复或执行失败：' . json_encode($retry, JSON_UNESCAPED_UNICODE));
 }
 $check(Order::tracks($order->getData())['can_review'], '结清未开放评价');
+$check(V2Logic::order($id, $buyer)['actions']['review'], '已结清完成单详情缺少评价入口');
 echo '第一期履约回归通过，' . $count . ' 项' . PHP_EOL;

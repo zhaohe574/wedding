@@ -1449,6 +1449,14 @@ class OrderLogic extends BaseLogic
                 ];
                 break;
             case Order::STATUS_PENDING_PAY:
+                if (!empty($order['service_completed'])) {
+                    $reviewing = !empty($order['receipt_pending']) || $voucherPending;
+                    return [
+                        'status_summary' => '服务已完成，结清尾款后可评价本单。',
+                        'waiting_for' => $reviewing ? '等待尾款凭证核验' : '待付尾款',
+                        'next_action_text' => $reviewing ? '查看审核进度' : ($paymentChannel === Order::PAYMENT_CHANNEL_OFFLINE ? '上传尾款凭证' : '支付尾款'),
+                    ];
+                }
                 if ($voucherPending) {
                     $guide = [
                         'status_summary' => '线下付款凭证审核中，审核结果会直接同步到当前订单。',
@@ -1475,7 +1483,7 @@ class OrderLogic extends BaseLogic
                 break;
             case Order::STATUS_PAID:
                 $guide = [
-                    'status_summary' => '订单已完成支付，当前档期与服务安排已锁定。',
+                    'status_summary' => '订单首款已到账，当前档期与服务安排已锁定。',
                     'waiting_for' => '等待服务日期到来或后台开工',
                     'next_action_text' => '服务开始后自动进入执行中'
                 ];
@@ -1484,7 +1492,7 @@ class OrderLogic extends BaseLogic
                 $guide = [
                     'status_summary' => '当前服务执行中，平台会持续同步履约进度。',
                     'waiting_for' => $canUserComplete ? '等待你确认服务完成' : '等待服务人员或后台推进',
-                    'next_action_text' => $canUserComplete ? '确认完成后可进入评价流程' : '如需调整服务，可在更多操作中发起申请'
+                    'next_action_text' => $canUserComplete ? '核对本单交接和尾款' : '如需调整服务，可在更多操作中发起申请'
                 ];
                 break;
             case Order::STATUS_COMPLETED:

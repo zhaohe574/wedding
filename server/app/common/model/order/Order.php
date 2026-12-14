@@ -310,7 +310,7 @@ class Order extends BaseModel
         $paused = !empty($state['is_paused']) || $status === self::STATUS_PAUSED;
         $finished = $balance || (int)($state['complete_time'] ?? 0) > 0
             || in_array($status, [self::STATUS_COMPLETED, self::STATUS_REVIEWED], true);
-        $checking = !empty($state['receipt_pending']) || (!empty($state['pay_voucher'])
+        $checking = !empty($state['receipt_pending']) || ($status === self::STATUS_PENDING_PAY && !empty($state['pay_voucher'])
             && (int)($state['pay_voucher_status'] ?? -1) === self::VOUCHER_STATUS_PENDING);
         [$fulfillment, $label] = match (true) {
             $finished => ['finished', '服务已完成'],
@@ -341,8 +341,8 @@ class Order extends BaseModel
             'fulfillment' => $fulfillment, 'fulfillment_text' => $label,
             'collection' => $collection, 'collection_text' => $paymentLabel,
             'service_completed' => $finished, 'settled' => $settled,
-            'can_access_wedding' => $active && !$paused && ($deposit || $settled)
-                && $pay !== self::PAY_STATUS_FULL_REFUND && (int)($state['order_type'] ?? 0) !== self::TYPE_COMMERCIAL,
+            'can_access_wedding' => $active && !$paused && $pay !== self::PAY_STATUS_FULL_REFUND
+                && ScheduleOccupancyService::isOrderOccupying($state),
             'can_pay_now' => $status === self::STATUS_PENDING_PAY && !$paused
                 && in_array($collection, ['deposit', 'balance', 'full'], true),
             'can_review' => $status === self::STATUS_COMPLETED && $settled,
@@ -365,7 +365,8 @@ class Order extends BaseModel
                         ->where('service_date', '>=', $today)
                         ->where(function ($payment) {
                             $payment->where('deposit_paid', 1)
-                                ->whereOr('pay_status', 'in', [self::PAY_STATUS_PAID, self::PAY_STATUS_PARTIAL_REFUND]);
+                                ->whereOr('pay_status', self::PAY_STATUS_PAID)
+                                ->whereOr('paid_amount', '>', 0);
                         });
                 })->whereOr(function ($balance) {
                     $balance->where('order_status', self::STATUS_PENDING_PAY)->where('deposit_paid', 1)

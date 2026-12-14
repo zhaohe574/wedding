@@ -236,6 +236,7 @@ const loadMoreStatus = computed<'idle' | 'loading' | 'nomore' | 'error'>(() => {
 const activeStatus = () => TABS.find((t) => t.key === active.value)?.status
 
 function statusLabel(item: any) {
+    if (item.fulfillment_text) return [item.fulfillment_text, item.collection_text].join(' · ')
     const mapped = resolveStatusLabel(
         ORDER_STATUS_NAME_MAP as any,
         Number(item.order_status ?? item.status)

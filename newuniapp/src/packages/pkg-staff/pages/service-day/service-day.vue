@@ -179,10 +179,13 @@
                 <template v-if="panel.orders.length">
                     <section-header
                         title="平台订单作战卡"
-                        :subtitle="`共 ${panel.orders.length} 笔平台预约`"
+                        :subtitle="`共 ${panel.orders.length} 笔平台预约，${startable.length} 笔授权开工`"
                         :bar="true"
                         flush
                     />
+                    <base-button v-if="startable.length" :text="`批量开工（${startable.length}）`" variant="ink"
+                        :disabled="Boolean(busyKey)" :loading="busyKey === 'batch'" @click="startBatch" />
+                    <text v-for="result in startResults" :key="result" class="sub-block__meta">{{ result }}</text>
                     <view class="order-list" :class="{ stagger: staggerIn, 'is-in': staggerIn }">
                         <base-card
                             v-for="(item, index) in panel.orders"
@@ -285,10 +288,10 @@
                                     </view>
                                 </view>
 
-                                <view v-if="item.current_pay_stage_desc || item.pay_status_desc" class="info-row">
+                                <view v-if="item.collection_text || item.current_pay_stage_desc || item.pay_status_desc" class="info-row">
                                     <text class="info-row__label">款项阶段</text>
                                     <text class="info-row__value">
-                                        {{ item.current_pay_stage_desc || item.pay_status_desc }}
+                                        {{ item.collection_text || item.current_pay_stage_desc || item.pay_status_desc }}
                                     </text>
                                 </view>
 
@@ -368,14 +371,13 @@
                                     @click="handleOrderFulfill('start', item)"
                                 />
                                 <base-button
-                                    v-if="item.can_staff_complete"
-                                    text="完成服务"
+                                    v-if="canInspect(item)"
+                                    text="现场核对"
                                     variant="ink"
                                     size="sm"
                                     :block="false"
-                                    :loading="busyKey === `complete:${item.order_id}`"
                                     :disabled="Boolean(busyKey)"
-                                    @click="handleOrderFulfill('complete', item)"
+                                    @click="inspecting = item.order_id"
                                 />
                                 <base-button
                                     text="档期海报"
@@ -550,6 +552,7 @@
             @prepare-share="prepareOrderShare"
             @questionnaire-sent="reload"
         />
+        <order-execution-sheet :order-id="inspecting" @close="inspecting = 0" @changed="reload" />
         <app-toast />
     </page-shell>
 </template>
@@ -572,7 +575,6 @@ import {
     generateStaffConfirmLetter,
     getStaffServiceDayPanel,
     staffManualScheduleComplete,
-    staffOrderComplete,
     staffOrderConfirm,
     staffOrderStartService,
     type StaffServiceDayConfirmLetterBrief,
@@ -583,6 +585,7 @@ import {
 } from '@/api/staff'
 import StaffGuard from '../../components/staff-guard/staff-guard.vue'
 import StaffOrderShareSheet from '../../components/staff-order-share-sheet/staff-order-share-sheet.vue'
+import OrderExecutionSheet from '../../components/order-execution-sheet/order-execution-sheet.vue'
 import { useStaffOrderShare } from '../../composables/useStaffOrderShare'
 import { useStaffGuard } from '@/composables/useStaffGuard'
 import { toast } from '@/composables/useToast'
@@ -629,24 +632,60 @@ let firstShow = true
 const rawError = ref<unknown>(null)
 const view = computed(() => resolveErrorView(rawError.value as any, { hasForm: false }))
 
+const inspecting = ref(0)
+const startable = computed(() => panel.value?.orders.filter(item => item.execution?.can_start) || [])
+const startResults = ref<string[]>([])
+watch(activeDate, () => { startResults.value = [] })
+function canInspect(item: StaffServiceDayOrderItem) {
+    return item.execution?.can_check || item.execution?.items.some(row => row.actions.length)
+}
+function startBatch() {
+    const orders = startable.value
+    if (busyKey.value || !orders.length) return
+    const date = activeDate.value
+    uni.showModal({
+        title: '批量开工',
+        content: '确认开始以下授权订单的履约？\n' + orders.map(row => row.order_sn).join('、'),
+        success: async ({ confirm }) => {
+            if (!confirm || busyKey.value || date !== activeDate.value) return
+            busyKey.value = 'batch'
+            const results: string[] = []
+            try {
+                for (const row of orders) {
+                    try {
+                        await staffOrderStartService({ id: row.order_id })
+                        results.push(row.order_sn + ' 已开工')
+                    } catch (e: any) {
+                        results.push(row.order_sn + ' ' + (e?.message || '结果待核实，请刷新'))
+                    }
+                }
+                if (date === activeDate.value) startResults.value = results
+                await fetchPanel()
+            } finally {
+                busyKey.value = ''
+            }
+        }
+    })
+}
+
 const priorityOrder = computed(() => {
     const orders = panel.value?.orders || []
     return (
-        orders.find((item) => item.can_staff_complete) ||
+        orders.find((item) => item.execution?.can_check) ||
         orders.find((item) => item.can_staff_start) ||
         orders.find((item) => item.can_staff_confirm)
     )
 })
 const priorityAction = computed(() => {
     const item = priorityOrder.value
-    if (item?.can_staff_complete && !isCommercialOrder(item)) return '进入现场作战舱'
+    if (item?.execution?.can_check && !isCommercialOrder(item)) return '进入现场作战舱'
     return item?.can_staff_confirm ? '查看待确认订单' : '查看履约订单'
 })
 
 function openPriorityOrder() {
     const item = priorityOrder.value
     if (!item) return
-    if (item.can_staff_complete && !isCommercialOrder(item)) goLiveCockpit(item.order_id)
+    if (item.execution?.can_check && !isCommercialOrder(item)) goLiveCockpit(item.order_id)
     else goOrderDetail(item.order_id)
 }
 
@@ -741,7 +780,7 @@ function formatShortDate(dateStr: string): string {
 
 function orderStatusLabel(item: StaffServiceDayOrderItem): string {
     const mapped = resolveStatusLabel(ORDER_STATUS_NAME_MAP as any, Number(item.order_status))
-    return mapped.known ? mapped.label : item.order_status_desc || mapped.label
+    return item.fulfillment_text || (mapped.known ? mapped.label : item.order_status_desc || mapped.label)
 }
 
 function orderStatusTone(item: StaffServiceDayOrderItem): Tone {
@@ -848,7 +887,7 @@ function previewImageUrl(url: string): void {
 }
 
 function handleOrderFulfill(
-    action: 'confirm' | 'start' | 'complete',
+    action: 'confirm' | 'start',
     item: StaffServiceDayOrderItem
 ): void {
     if (busyKey.value) return
@@ -859,17 +898,11 @@ function handleOrderFulfill(
                   content: `确认接下订单 ${item.order_sn} 的服务安排？`,
                   done: '已确认接单'
               }
-            : action === 'start'
-              ? {
-                    title: '开始履约',
-                    content: '确认已到达现场并开始当前服务？',
-                    done: '已进入服务中'
-                }
-              : {
-                    title: '完成服务',
-                    content: '确认本次婚礼服务已全部结束？',
-                    done: '已标记完成服务'
-                }
+            : {
+                  title: '开始履约',
+                  content: '确认开始该订单的履约？',
+                  done: '已进入服务中'
+              }
 
     uni.showModal({
         title: copy.title,
@@ -882,10 +915,8 @@ function handleOrderFulfill(
             try {
                 if (action === 'confirm') {
                     await staffOrderConfirm({ id: item.order_id })
-                } else if (action === 'start') {
-                    await staffOrderStartService({ id: item.order_id })
                 } else {
-                    await staffOrderComplete({ id: item.order_id })
+                    await staffOrderStartService({ id: item.order_id })
                 }
                 toast.success(copy.done)
                 await fetchPanel()

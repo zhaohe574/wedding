@@ -281,6 +281,7 @@ class V2Logic
             'pay' => $detail['can_pay_now'] && $needPay > 0 && !$offlineActive,
             'cancel' => in_array($status, [Order::STATUS_PENDING_CONFIRM, Order::STATUS_PENDING_PAY], true)
                 && (int)($detail['complete_time'] ?? 0) === 0
+                && !$detail['service_completed']
                 && !$receiptPending,
             'confirm_complete' => (int)($detail['can_user_complete'] ?? 0) === 1,
             'apply_refund' => (int)($detail['can_user_refund'] ?? 0) === 1,

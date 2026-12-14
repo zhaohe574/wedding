@@ -217,7 +217,7 @@
                     <view class="payment-state">
                         <text class="payment-state__label">支付状态</text>
                         <text class="payment-state__value">{{
-                            order.pay_status_desc || '未支付'
+                            order.collection_text || order.pay_status_desc || '未支付'
                         }}</text>
                     </view>
 
@@ -884,6 +884,7 @@
                 @questionnaire-sent="() => load(false)"
             />
         </template>
+        <order-execution-sheet :order-id="inspecting" @close="inspecting = 0" @changed="onChecked" />
         <app-toast />
     </page-shell>
 </template>
@@ -918,7 +919,6 @@ import {
     staffOrderCancel,
     staffOrderConfirm,
     staffOrderStartService,
-    staffOrderComplete,
     type StaffConfirmLetterRecord,
     type StaffConfirmLetterVersion
 } from '@/api/staff'
@@ -926,6 +926,8 @@ import StaffGuard from '../../components/staff-guard/staff-guard.vue'
 import ReceiptSubmitSheet from '../../components/receipt-submit-sheet/receipt-submit-sheet.vue'
 import BindOrderUserSheet from '../../components/bind-order-user-sheet/bind-order-user-sheet.vue'
 import StaffOrderShareSheet from '../../components/staff-order-share-sheet/staff-order-share-sheet.vue'
+import OrderExecutionSheet from '../../components/order-execution-sheet/order-execution-sheet.vue'
+import type { ServiceCheckItem } from '@shared/contracts'
 import { useStaffOrderShare } from '../../composables/useStaffOrderShare'
 import type { OrderBindUserResult, ReceiptPhase } from '@/api/staff-manual-order'
 import { useStaffGuard } from '@/composables/useStaffGuard'
@@ -1116,7 +1118,7 @@ const statusLabel = computed(() => {
         ORDER_STATUS_NAME_MAP as any,
         Number(order.value.order_status)
     )
-    return String(order.value.order_status_desc || mapped.label)
+    return String(order.value.fulfillment_text || order.value.order_status_desc || mapped.label)
 })
 
 const statusTone = computed(() =>
@@ -1402,15 +1404,9 @@ const fulfillAction = computed(() => {
             successText: '已开始履约'
         }
     }
-    if (order.value.can_staff_complete) {
-        return {
-            key: 'complete' as const,
-            label: '完成服务',
-            note: '服务全部结束后点击完成',
-            modalTitle: '完成服务',
-            modalContent: '确认本订单的服务已全部完成？',
-            successText: '已完成服务'
-        }
+    const execution = order.value.execution
+    if (execution?.can_check || execution?.items.some((item: ServiceCheckItem) => item.actions.length)) {
+        return { key: 'check' as const, label: '现场核对', note: '查看服务项与现场交接' }
     }
     return null
 })
@@ -1526,10 +1522,18 @@ function cancelSuccessText(label: string) {
     return '订单已取消'
 }
 
+const inspecting = ref(0)
+function onChecked() {
+    badgeStore.invalidate()
+    void load(false)
+}
 function onFulfillAction() {
     const action = fulfillAction.value
     if (!guardAllowed.value || acting.value || !action || !orderId.value) return
-    // 确认类二次弹窗保留居中形态：uni.showModal 是系统原生模态，不做可下拉关闭的抽屉
+    if (action.key === 'check') {
+        inspecting.value = orderId.value
+        return
+    }
     uni.showModal({
         title: action.modalTitle,
         content: action.modalContent,
@@ -1542,10 +1546,8 @@ function onFulfillAction() {
             try {
                 if (action.key === 'confirm') {
                     await staffOrderConfirm({ id: orderId.value })
-                } else if (action.key === 'start') {
-                    await staffOrderStartService({ id: orderId.value })
                 } else {
-                    await staffOrderComplete({ id: orderId.value })
+                    await staffOrderStartService({ id: orderId.value })
                 }
                 badgeStore.invalidate()
                 toast.success(action.successText)

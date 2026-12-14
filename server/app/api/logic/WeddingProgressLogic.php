@@ -68,11 +68,12 @@ class WeddingProgressLogic
             ? (float)$order['pay_amount']
             : (float)($order['total_amount'] ?? 0);
 
-        // 分期首款到账后，整单仍可处于未结清状态。
+        $tracks = Order::tracks($order);
         $depositDone = $payStatus !== Order::PAY_STATUS_FULL_REFUND && (
-            !empty($order['deposit_paid']) || ($payStatus === Order::PAY_STATUS_PAID && $payable > 0 && $paidAmount >= $payable)
+            $tracks['can_access_wedding'] || !empty($order['deposit_paid'])
+            || ($payStatus === Order::PAY_STATUS_PAID && $payable > 0 && $paidAmount >= $payable)
         );
-        $serviceCompleted = Order::tracks($order)['service_completed'];
+        $serviceCompleted = $tracks['service_completed'];
 
         // 2. 新人问卷：由调用方查询后传入
 

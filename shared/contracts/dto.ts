@@ -332,6 +332,7 @@ export interface WeddingInfo {
     days_remaining: number
     venue?: string
     order_sn?: string
+    order_id?: number
     progress?: WeddingProgress | null
 }
 

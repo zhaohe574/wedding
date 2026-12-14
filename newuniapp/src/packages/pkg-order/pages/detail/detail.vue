@@ -190,7 +190,7 @@
                 </view>
             </view>
 
-            <!-- 专属备婚空间：仅有效履约态（待服务 / 服务中 / 已完成 / 已评价） -->
+            <!-- 有效订单在尾款阶段仍可进入备婚空间 -->
             <view
                 v-if="showWeddingHub"
                 class="hub-entry"
@@ -561,16 +561,18 @@ let timer: any = null
 const statusNum = computed(() => Number(order.value?.order_status))
 const isTerminal = computed(() => [4, 5, 6, 8, 9, 10].includes(statusNum.value))
 
-/** 专属备婚空间入口：只在有效履约态露出（待服务 / 服务中 / 已完成 / 已评价） */
-const showWeddingHub = computed(() => [2, 3, 4, 5].includes(statusNum.value))
+const showWeddingHub = computed(() => order.value?.can_access_wedding ?? (
+    [2, 3, 4, 5].includes(statusNum.value) || payInfo.value?.current_pay_stage === 'balance'
+))
 
 const statusTitle = computed(() => {
     const mapped = resolveStatusLabel(ORDER_STATUS_NAME_MAP as any, statusNum.value)
-    return order.value?.order_status_desc || (mapped.known ? mapped.label : '订单状态未知')
+    return order.value?.fulfillment_text || order.value?.order_status_desc || (mapped.known ? mapped.label : '订单状态未知')
 })
 
 /** Hero chip：状态 + 支付阶段（都来自服务端字段） */
 const statusChip = computed(() => {
+    if (order.value?.collection_text) return [statusTitle.value, order.value.collection_text].join(' · ')
     if ([6, 8, 9].includes(statusNum.value)) {
         return statusTitle.value
     }
@@ -618,6 +620,7 @@ const isVoucherRejected = computed(
 const canUploadVoucher = computed(
     () =>
         statusNum.value === 1 &&
+        order.value?.can_pay_now !== false &&
         (Boolean(actions.value.upload_voucher) ||
             (isOfflineChannel.value && !isVoucherPending.value && !offlineInfo.value?.receipt_pending))
 )
@@ -633,13 +636,14 @@ const statusHint = computed(() => {
                 : '凭证未通过，请重新上传'
         }
         if (canUploadVoucher.value) return '当前需线下付款并上传支付凭证'
+        if (order.value?.collection === 'balance' || payInfo.value?.current_pay_stage === 'balance') return '结清后可评价本单服务'
         return remainSeconds.value > 0
             ? '请在倒计时结束前完成支付'
             : '首笔付款到账后锁定档期，请尽快完成支付'
     }
     if (s === 2) return '服务已确认，请按约定时间到场'
     if (s === 3) return '服务进行中'
-    if (s === 4) return '服务已完成，可发表评价'
+    if (s === 4) return actions.value.review ? '可发表评价' : '款项待核实，请联系顾问'
     if (s === 5) return '服务已完成，感谢你的评价'
     if (s === 6) return '订单已取消'
     if (s === 7) return '订单已暂停，如需恢复请联系顾问'
@@ -669,7 +673,7 @@ const heroDateText = computed(() => {
 /** 倒计时天数：只在服务日期在未来且订单未终止时给 */
 const daysLeft = computed<number | null>(() => {
     const d = serviceDate.value
-    if (!d || isTerminal.value) return null
+    if (!d || isTerminal.value || order.value?.service_completed) return null
     const today = new Date()
     today.setHours(0, 0, 0, 0)
     const target = new Date(d.getFullYear(), d.getMonth(), d.getDate())
@@ -708,7 +712,8 @@ const showAftersale = computed(
 const amountLabels = computed<[string, string]>(() => {
     const stage = String(payInfo.value?.current_pay_stage || '')
     if (stage === 'deposit') return ['已支付', '待付定金']
-    if (stage === 'balance' || stage === 'balance_after_service') return ['已付定金', '待付尾款']
+    if (stage === 'balance_after_service') return ['已付定金', '尾款未开放']
+    if (stage === 'balance') return ['已付定金', '待付尾款']
     return ['已支付', '待支付']
 })
 
@@ -1010,7 +1015,7 @@ const todos = computed<TodoView[]>(() => {
     }
     const need = Number(payInfo.value?.need_pay_amount ?? 0)
     const stage = String(payInfo.value?.current_pay_stage || '')
-    if (need > 0 && stage !== 'paid') {
+    if (!isTerminal.value && need > 0 && stage !== 'paid') {
         const stageName = stage === 'deposit' ? '定金' : stage === 'full' ? '全款' : '尾款'
         const openable =
             ['deposit', 'full', 'balance'].includes(stage) &&
@@ -1055,7 +1060,7 @@ interface MainAction {
 }
 
 const canReviewEntry = computed(
-    () => statusNum.value === 4 && (!!pendingReview.value?.id || Boolean(actions.value.review))
+    () => statusNum.value === 4 && order.value?.can_review !== false && (!!pendingReview.value?.id || Boolean(actions.value.review))
 )
 
 const mainAction = computed<MainAction | null>(() => {
@@ -1083,6 +1088,7 @@ const mainAction = computed<MainAction | null>(() => {
 const barLabel = computed(() => {
     // 终态不能再写「待支付」：取消/退款/已完成的订单没有应付语义
     if (isTerminal.value) return statusTitle.value
+    if (order.value?.collection_text) return order.value.collection_text
     if (payReason.value) return payReason.value
     const stage = String(payInfo.value?.current_pay_stage || '')
     if (stage === 'paid') return '已付清'
@@ -1288,12 +1294,12 @@ function deriveActionsLegacy(o: any): OrderActions & { review?: boolean; upload_
     const s = Number(o?.order_status)
     const offline = Number(o?.payment_channel ?? 1) === 2 || Number(o?.offline_collection_available ?? 0) === 1
     return {
-        pay: s === 1 && Number(o?.need_pay_amount ?? 0) > 0 && !offline,
+        pay: o.can_pay_now !== false && s === 1 && Number(o?.need_pay_amount ?? 0) > 0 && !offline,
         cancel: (s === 0 || s === 1) && Number(o?.complete_time ?? 0) === 0 && !o?.receipt_pending,
         change_date: s === 2,
         pause: s === 2,
-        review: s === 4,
-        upload_voucher: s === 1 && Number(o?.need_pay_amount ?? 0) > 0 && offline && !o?.receipt_pending,
+        review: o.can_review ?? (s === 4 && !Number(o.unpaid_amount || 0)),
+        upload_voucher: o.can_pay_now !== false && s === 1 && Number(o?.need_pay_amount ?? 0) > 0 && offline && !o?.receipt_pending,
         contact_advisor: true
     }
 }

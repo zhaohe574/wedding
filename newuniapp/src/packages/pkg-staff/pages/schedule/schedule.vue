@@ -219,7 +219,7 @@
                             />
                             <base-button
                                 v-if="selectedOrders.length || selectedManualSchedules.length"
-                                text="作战面板"
+                                :text="startCount ? `现场开工（${startCount}）` : '现场核对'"
                                 variant="gold"
                                 size="sm"
                                 :block="false"
@@ -319,6 +319,7 @@
                                         o.item_type_desc ||
                                         '服务订单'
                                     }}</text>
+                                    <text v-if="o.collection_text" class="order__meta">{{ o.collection_text }}</text>
                                 </view>
                                 <view class="order__tags">
                                     <status-tag
@@ -704,8 +705,10 @@ function manualStatusTone(m: any): 'info' | 'success' | 'neutral' {
     return 'info'
 }
 
+const startCount = computed(() => selectedOrders.value.filter(o => Number(o.can_staff_start) === 1).length)
+
 function orderStatusLabel(o: any) {
-    return String(o?.order_status_desc || o?.status_desc || '待服务')
+    return String(o?.fulfillment_text || o?.order_status_desc || o?.status_desc || '待服务')
 }
 
 function orderStatusTone(o: any) {

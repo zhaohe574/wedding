@@ -48,7 +48,7 @@
                 <view class="sk sk--foot" />
             </view>
 
-            <view v-else-if="countdown.enabled === 1 && weddingDate" class="cd">
+            <view v-else-if="countdown.enabled === 1 && weddingDate" class="cd" @tap="openWedding">
                 <text class="cd__label">{{ countdown.label }}</text>
                 <view class="cd__num-row">
                     <view class="cd__num">
@@ -407,7 +407,11 @@ const nickname = computed(
 const avatar = computed(() => me.value.user?.avatar || fallbackUser.value?.avatar || '')
 const surname = computed(() => (nickname.value ? nickname.value.slice(0, 1) : '新'))
 
-/** 婚期：只认已支付的预约订单（服务端返回），没有就显示「去预约」引导 */
+function openWedding() {
+    const id = me.value.wedding?.order_id
+    if (id) uni.navigateTo({ url: '/packages/pkg-wedding/pages/couple-hub/couple-hub?order_id=' + id })
+}
+
 const weddingDate = computed(() => me.value.wedding?.date || '')
 const weddingVenue = computed(() => me.value.wedding?.venue || '')
 /** null = 后端没给有效天数 → 显示「—」，不补 0 */

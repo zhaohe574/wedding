@@ -1,4 +1,5 @@
 import request from '@/request'
+import type { OrderExecution, ServiceAction, OrderTracks } from '@shared/contracts'
 
 /**
  * 服务人员中心（订单、履约、档期、结算与候补）。
@@ -40,8 +41,13 @@ export function staffOrderStartService(params: { id: number }) {
     })
 }
 
+/** @endpoint staff_center.orderItemAction */
+export function staffOrderItemAction(params: { id: number; item_id: number; action: ServiceAction; note?: string }) {
+    return request.post<null>('/staff_center/orderItemAction', params, { auth: true, silent: true })
+}
+
 /** @endpoint staff_center.orderComplete */
-export function staffOrderComplete(params: { id: number }) {
+export function staffOrderComplete(params: { id: number; execution_version: string; handover_confirmed: 1 }) {
     return request.post<null>('/staff_center/orderComplete', params, {
         auth: true,
         dedupe: false,
@@ -144,6 +150,7 @@ export function getStaffProfile() {
 
 /** @endpoint staff_center.settlementLists */
 export function getStaffSettlementList(params?: {
+    target_id?: number
     status?: number
     page_no?: number
     page_size?: number
@@ -236,7 +243,8 @@ export interface StaffServiceDayConfirmLetterBrief {
     config_name?: string
 }
 
-export interface StaffServiceDayOrderItem {
+export interface StaffServiceDayOrderItem extends Partial<OrderTracks> {
+    execution?: OrderExecution
     order_id: number
     order_sn: string
     order_status: number
