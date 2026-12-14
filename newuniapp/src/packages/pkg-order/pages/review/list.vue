@@ -116,7 +116,10 @@ import {
     resolveStatusLabel,
     resolveTone
 } from '@shared/contracts'
-import { getPendingReviews, getMyReviews } from '@/api/content'
+import { getPendingReviews, getMyReviews, getReviewDetail } from '@/api/content'
+
+const reviewId = ref(0)
+const staffReview = ref(false)
 import { navigate } from '@/utils/link'
 
 const TABS = [
@@ -166,7 +169,12 @@ async function load() {
             const res = await getPendingReviews()
             rows.value = Array.isArray(res) ? res : res?.lists || res?.data || []
         } else {
-            const res = await getMyReviews({ page: 1, page_size: 20 })
+            if (reviewId.value && staffReview.value) {
+                const review = await getReviewDetail({ id: reviewId.value })
+                rows.value = review ? [review] : []
+                return
+            }
+            const res = await getMyReviews({ page: 1, page_size: 20, review_id: reviewId.value || undefined })
             rows.value = Array.isArray(res) ? res : res?.lists || res?.data || []
         }
     } catch (e) {
@@ -179,6 +187,7 @@ async function load() {
 
 function switchTab(key: string) {
     if (key === active.value) return
+    reviewId.value = 0
     active.value = key
     rows.value = []
     load()
@@ -195,7 +204,12 @@ function goPublish(item: any) {
     })
 }
 
-onLoad(() => load())
+onLoad((options) => {
+    reviewId.value = Number(options?.id || 0)
+    staffReview.value = options?.audience === 'staff'
+    if (reviewId.value) active.value = 'done'
+    void load()
+})
 onShow(() => {
     if (!loading.value) load()
 })

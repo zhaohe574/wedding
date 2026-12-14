@@ -22,16 +22,25 @@ class Notification extends BaseModel
     public static function visibleQuery(int $userId)
     {
         $allowed = [];
-        $work = self::where('user_id', $userId)->where('audience', '<>', 'user')->where('identity_revoked', 0)->select();
+        // 旧数据有默认用户身份的工作消息，仍按实际目标重新核权。
+        $staffTargets = ['staff_order', 'staff_order_list', 'staff_schedule', 'staff_work', 'staff_dynamic',
+            'staff_certificate', 'staff_settlement', 'settlement'];
+        $work = self::where('user_id', $userId)->where('identity_revoked', 0)
+            ->where(function ($query) use ($staffTargets) {
+                $query->where('audience', '<>', 'user')->whereOr('target_type', 'in', $staffTargets);
+            })->select();
         foreach ($work as $row) {
             if (\app\common\service\BusinessNotificationService::canReceive([
                 'user_id' => $userId, 'audience' => $row->audience,
+                'target_type' => $row->target_type, 'target_id' => (int)$row->target_id,
                 'business_type' => $row->business_type, 'business_id' => (int)$row->business_id,
                 'options' => json_decode((string)$row->access_options, true) ?: [],
             ])) $allowed[] = (int)$row->id;
         }
-        return self::where('user_id', $userId)->where('identity_revoked', 0)->where(function ($query) use ($allowed) {
-            $query->where('audience', 'user');
+        return self::where('user_id', $userId)->where('identity_revoked', 0)->where(function ($query) use ($allowed, $staffTargets) {
+            $query->where(function ($personal) use ($staffTargets) {
+                $personal->where('audience', 'user')->whereNotIn('target_type', $staffTargets);
+            });
             if ($allowed) $query->whereOr('id', 'in', $allowed);
         });
     }

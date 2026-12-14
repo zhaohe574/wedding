@@ -216,7 +216,9 @@ const summaryRows = computed(() => [
     { key: 'pending', label: '待审核', value: summary.value.pending_audit_count ?? 0 }
 ])
 
+const targetId = ref(0)
 const query = computed(() => ({
+    target_id: targetId.value || undefined,
     audit_status: active.value === '' ? '' : Number(active.value)
 }))
 
@@ -303,6 +305,7 @@ function onDelete(item: any) {
 
 function switchTab(key: string | number) {
     if (!guardAllowed.value) return
+    targetId.value = 0
     active.value = key
     reload()
 }
@@ -353,7 +356,10 @@ async function init(forceGuard = false) {
     hasLoaded = true
 }
 
-onLoad(() => void init())
+onLoad((options) => {
+    targetId.value = Number(options?.id || 0)
+    void init()
+})
 
 onShareAppMessage((res: any) => {
     const ds = res?.target?.dataset || {}

@@ -303,7 +303,9 @@ class WechatNotificationService
         }
         $id = (int)$log->business_id;
         $type = (string)$log->business_type;
-        $staffAudience = (string)$log->audience === self::AUDIENCE_STAFF;
+        $target = StationNotificationService::target($type);
+        if ($type !== 'activity' && $target['business_type'] !== '') $type = $target['business_type'];
+        $staffAudience = (string)$log->audience === self::AUDIENCE_STAFF || $target['audience'] === self::AUDIENCE_STAFF;
         if ($type === 'admin_test') {
             return true;
         }
@@ -326,6 +328,30 @@ class WechatNotificationService
         if ($type === 'order_receipt') {
             return $staffAudience && !empty($options['admin_ids'])
                 && \think\facade\Db::name('order_receipt_request')->where('id', $id)->count() > 0;
+        }
+        if (in_array($type, ['staff_dynamic', 'staff_work', 'staff_certificate', 'staff_schedule', 'staff_order_list'], true)) {
+            $staffId = StaffService::getStaffIdByUserId($userId);
+            if (!$staffId) return false;
+            if (in_array($type, ['staff_schedule', 'staff_order_list'], true) || !$id) return true;
+            $model = match ($type) {
+                'staff_dynamic' => \app\common\model\dynamic\Dynamic::class,
+                'staff_work' => \app\common\model\staff\StaffWork::class,
+                default => \app\common\model\staff\StaffCertificate::class,
+            };
+            return (int)$model::where('id', $id)->value('staff_id') === $staffId;
+        }
+        if (in_array($type, ['complaint', 'callback'], true)) {
+            $model = $type === 'complaint' ? \app\common\model\aftersale\Complaint::class : \app\common\model\aftersale\ServiceCallback::class;
+            return !$staffAudience && (int)$model::where('id', $id)->value('user_id') === $userId;
+        }
+        if (in_array($type, ['dynamic', 'article', 'staff'], true)) return $id > 0;
+        if (in_array($type, ['review_list', 'review_detail'], true)) {
+            if (!$id) return $type === 'review_list';
+            $review = \app\common\model\review\Review::find($id);
+            if (!$review) return false;
+            if (!$staffAudience) return (int)$review->user_id === $userId;
+            return (int)$review->staff_id > 0 && (int)$review->staff_id === StaffService::getStaffIdByUserId($userId)
+                && (int)$review->status === \app\common\model\review\Review::STATUS_APPROVED;
         }
         if (in_array($type, ['ticket', 'aftersale'], true)) {
             $ticket = \app\common\model\aftersale\AfterSaleTicket::find($id);
@@ -443,6 +469,20 @@ class WechatNotificationService
             throw new \RuntimeException('公众号通知模板字段不能为空');
         }
 
+        $audience = (string)$template->audience;
+        if ($businessType === 'staff_order') $audience = self::AUDIENCE_STAFF;
+        $target = StationNotificationService::target($businessType === 'activity' ? 'activity_registration' : $businessType);
+        if (in_array($businessType, ['order', 'staff_order', 'order_detail'], true)) {
+            $target = StationNotificationService::target($audience === self::AUDIENCE_STAFF ? 'staff_order' : 'order_detail');
+        }
+        if (in_array($businessType, ['refund', 'refund_apply'], true)) {
+            $businessId = (int)\app\common\model\order\Refund::where('id', $businessId)->value('order_id');
+            $target = StationNotificationService::target($audience === self::AUDIENCE_STAFF ? 'staff_order' : 'order_detail');
+        }
+        if ($target['page'] !== '') $page = $target['page'];
+        if (in_array($businessType, ['review_detail', 'review_list'], true) && $audience === self::AUDIENCE_STAFF) {
+            $page .= '?audience=staff';
+        }
         $pagePath = self::buildPagePath($page ?: (string) $template->page_path, $scene, $businessId, (string) $template->audience);
         $payload = [
             'touser' => (string) $follower->openid,

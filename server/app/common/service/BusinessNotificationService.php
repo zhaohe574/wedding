@@ -333,14 +333,20 @@ class BusinessNotificationService
     public static function canReceive(array $event): bool
     {
         $userId = (int)$event['user_id'];
+        $target = StationNotificationService::target((string)($event['target_type'] ?? ''));
+        if (empty($event['business_type']) && $target['business_type'] !== '') {
+            $event['business_type'] = $target['business_type'];
+            $event['business_id'] = (int)($event['target_id'] ?? 0);
+        }
+        if ($target['audience'] === 'staff') $event['audience'] = 'staff';
         if (!\app\common\model\user\User::where('id', $userId)->where('is_disable', 0)->find()) return false;
         if (($event['audience'] ?? 'user') === 'user' && empty($event['business_type'])) return true;
         if (empty($event['business_type'])) {
             return StaffService::getStaffIdByUserId($userId) > 0;
         }
         $log = new \app\common\model\wechat\OaNotificationLog([
-            'user_id' => $userId, 'audience' => $event['audience'] === 'user' ? 'user' : 'staff',
-            'business_type' => $event['business_type'], 'business_id' => $event['business_id'],
+            'user_id' => $userId, 'audience' => ($event['audience'] ?? 'user') === 'user' ? 'user' : 'staff',
+            'business_type' => $event['business_type'], 'business_id' => $event['business_id'] ?? 0,
             'payload' => json_encode(['options' => $event['options'] ?? []]),
         ]);
         return WechatNotificationService::canReceiveBusiness($log);

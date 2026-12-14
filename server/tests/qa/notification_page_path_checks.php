@@ -203,29 +203,29 @@ foreach ($stationRef->getConstants() as $name => $val) {
     }
 }
 $assertSame(count($targetTypes), 16, 'StationNotificationService TARGET_* 常量数量为 16');
-$clientRoutedOnlyTargets = [
-    'TARGET_REVIEW_LIST' => true,
-    'TARGET_REVIEW_DETAIL' => true,
-    'TARGET_STAFF_DYNAMIC' => true,
-    'TARGET_STAFF_WORK' => true,
-    'TARGET_STAFF_CERTIFICATE' => true,
-    'TARGET_STAFF_DETAIL' => true,
+$aliases = [
+    'order_detail' => 'order', 'order_change' => 'change', 'schedule_change' => 'change',
+    'ticket_detail' => 'ticket', 'aftersale' => 'ticket', 'couple_questionnaire' => 'questionnaire',
+    'review_detail' => 'review_list', 'dynamic_detail' => 'dynamic', 'staff_detail' => 'staff',
+    'settlement' => 'staff_settlement', 'refund_apply' => 'refund',
 ];
+foreach ($aliases as $old => $current) {
+    $assertSame(StationNotificationService::target($old)['page'], StationNotificationService::target($current)['page'], "旧消息 {$old} 与当前入口一致");
+}
+foreach (['order', 'complaint', 'callback', 'article', 'activity', 'staff_schedule', 'staff_order_list', 'refund'] as $type) {
+    $assertValidNewuniappTarget(StationNotificationService::target($type)['page'], "存量消息目标 {$type}");
+}
 $mappedCount = 0;
 foreach ($targetTypes as $constName => $type) {
     $target = StationNotificationService::target($type);
     $page = (string) ($target['page'] ?? '');
-    if (isset($clientRoutedOnlyTargets[$constName])) {
-        $assertSame($page, '', "StationNotificationService::target({$constName}) 仅走前端 target_type 路由，page 保持空串");
-        continue;
-    }
     $mappedCount++;
     $assertValidNewuniappTarget($page, "StationNotificationService::target({$constName})");
     $withId = MiniappPagePathService::appendId($page, 123);
     $assertTrue(str_contains($withId, 'id=123'), "{$constName} appendId 应包含 id=123 ({$withId})");
     $assertTrue(substr_count($withId, '?') <= 1, "{$constName} appendId 不应出现双问号 ({$withId})");
 }
-$assertSame($mappedCount, 10, 'StationNotificationService 服务端映射 page 的目标数量为 10');
+$assertSame($mappedCount, 16, '所有已登记目标都必须可解析为小程序页面');
 $pauseTarget = StationNotificationService::target(StationNotificationService::TARGET_PAUSE);
 $assertSame(
     $pauseTarget['page'],

@@ -318,6 +318,7 @@ async function onOpen(item: NotificationItem) {
         markRead({ id: item.id }).catch(() => undefined)
     }
     if (item.target_type) resolveNotificationRoute(item)
+    else uni.navigateTo({ url: '/pages/message/detail?id=' + item.id })
 }
 
 async function onDelete(item: NotificationItem) {

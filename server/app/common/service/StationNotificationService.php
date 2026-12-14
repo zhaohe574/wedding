@@ -15,12 +15,7 @@ class StationNotificationService
     public const TARGET_TICKET_DETAIL = 'ticket_detail';
     public const TARGET_REVIEW_LIST = 'review_list';
     public const TARGET_REVIEW_DETAIL = 'review_detail';
-    // 动态详情：值取 'dynamic' 与前端 useNotificationRouter ROUTES.dynamic 对齐（存量
-    // 'dynamic_detail' 记录由前端 notify_type=INTERACT 兜底，行为等价不劣化）。
     public const TARGET_DYNAMIC_DETAIL = 'dynamic';
-    // 动态审核结果通知专用：落点为服务人员自己的动态列表（前端 ROUTES.staff_dynamic → dynamic-list，
-    // 被拒动态可直达重新编辑）。刻意不进 target() 映射表 —— business_type 为空使 canReceive()
-    // 直通放行，站内信必达；与 TARGET_DYNAMIC_DETAIL 条目的留空理由一致。
     public const TARGET_STAFF_DYNAMIC = 'staff_dynamic';
     public const TARGET_STAFF_WORK = 'staff_work';
     public const TARGET_STAFF_CERTIFICATE = 'staff_certificate';
@@ -43,6 +38,11 @@ class StationNotificationService
         string $targetType = '', int $targetId = 0, int $senderId = 0, array $options = []): array
     {
         $target = self::target($targetType);
+        $audience = $options['audience'] ?? $target['audience'];
+        if (in_array($targetType, ['order', 'order_detail', 'staff_order'], true)) {
+            $targetType = $audience === 'staff' ? self::TARGET_STAFF_ORDER : self::TARGET_ORDER_DETAIL;
+            $target = self::target($targetType);
+        }
         $event = $options['event'] ?? 'station_message';
         $instance = $options['instance'] ?? bin2hex(random_bytes(16));
         return BusinessNotificationService::recordWithStatus([
@@ -80,22 +80,37 @@ class StationNotificationService
 
     public static function target(string $type): array
     {
+        $type = match ($type) {
+            'order_detail' => 'order', 'order_change', 'schedule_change' => 'change',
+            'ticket_detail', 'aftersale' => 'ticket', 'couple_questionnaire' => 'questionnaire',
+            'dynamic_detail' => 'dynamic', 'staff_detail' => 'staff',
+            'refund_apply' => 'refund', 'settlement' => 'staff_settlement',
+            default => $type,
+        };
         $targets = [
-            self::TARGET_ORDER_DETAIL => ['order', 'order_update', 'packages/pkg-order/pages/detail/detail', 'user'],
-            self::TARGET_STAFF_ORDER => ['order', '', 'packages/pkg-staff/pages/order-detail/order-detail', 'staff'],
-            self::TARGET_CHANGE => ['change', 'change_result', 'packages/pkg-service/pages/change/detail', 'user'],
-            self::TARGET_PAUSE => ['pause', 'order_update', 'packages/pkg-service/pages/change/detail?type=pause', 'user'],
-            self::TARGET_TICKET_DETAIL => ['ticket', 'ticket_update', 'packages/pkg-service/pages/aftersale/ticket-detail', 'user'],
-            self::TARGET_COUPLE_QUESTIONNAIRE => ['questionnaire', 'questionnaire_update', 'packages/pkg-service/pages/questionnaire/detail', 'user'],
-            self::TARGET_ACTIVITY_REGISTRATION => ['activity', 'activity_update', 'packages/pkg-user/pages/activity/activity', 'user'],
-            self::TARGET_STAFF_SETTLEMENT => ['settlement', 'settlement_update', 'packages/pkg-staff/pages/settlement-list/settlement-list', 'staff'],
-            // 动态详情（互动通知族：点赞/评论可见/审核结果）。
-            // business_type/scene 刻意留空：'dynamic' 不在 WechatNotificationService::canReceiveBusiness
-            // 白名单，填值会令 canReceive 在站内信创建前返回 false（事件被标 status=2，站内信丢失）；
-            // scene 留空则不触发无模板的服务号 sendScene 重试失败。page 预留给服务号后续配置，
-            // 前端 link.ts 亦保留 /packages/pages/dynamic_detail/dynamic_detail → feed-detail 的兼容重定向。
-            self::TARGET_DYNAMIC_DETAIL => ['', '', 'packages/pkg-catalog/pages/feed-detail/feed-detail', 'user'],
-            self::TARGET_WAITLIST => ['waitlist', '', 'packages/pkg-order/pages/waitlist/waitlist', 'user'],
+            'order' => ['order', 'order_update', 'packages/pkg-order/pages/detail/detail', 'user'],
+            'staff_order' => ['order', '', 'packages/pkg-staff/pages/order-detail/order-detail', 'staff'],
+            'change' => ['change', 'change_result', 'packages/pkg-service/pages/change/detail', 'user'],
+            'pause' => ['pause', 'order_update', 'packages/pkg-service/pages/change/detail?type=pause', 'user'],
+            'ticket' => ['ticket', 'ticket_update', 'packages/pkg-service/pages/aftersale/ticket-detail', 'user'],
+            'questionnaire' => ['questionnaire', 'questionnaire_update', 'packages/pkg-service/pages/questionnaire/detail', 'user'],
+            'complaint' => ['complaint', '', 'packages/pkg-service/pages/aftersale/complaint-detail', 'user'],
+            'callback' => ['callback', '', 'packages/pkg-service/pages/aftersale/callback-detail', 'user'],
+            'dynamic' => ['dynamic', '', 'packages/pkg-catalog/pages/feed-detail/feed-detail', 'user'],
+            'activity' => ['dynamic', '', 'packages/pkg-catalog/pages/feed-detail/feed-detail', 'user'],
+            'article' => ['article', '', 'packages/pkg-catalog/pages/article-detail/article-detail', 'user'],
+            'staff' => ['staff', '', 'packages/pkg-catalog/pages/staff-detail/staff-detail', 'user'],
+            'activity_registration' => ['activity', 'activity_update', 'packages/pkg-user/pages/activity/activity', 'user'],
+            'review_list' => ['review_list', '', 'packages/pkg-order/pages/review/list', 'user'],
+            'review_detail' => ['review_detail', '', 'packages/pkg-order/pages/review/list', 'user'],
+            'waitlist' => ['waitlist', '', 'packages/pkg-order/pages/waitlist/waitlist', 'user'],
+            'staff_settlement' => ['settlement', 'settlement_update', 'packages/pkg-staff/pages/settlement-list/settlement-list', 'staff'],
+            'staff_work' => ['staff_work', '', 'packages/pkg-staff/pages/work-list/work-list', 'staff'],
+            'staff_certificate' => ['staff_certificate', '', 'packages/pkg-staff/pages/certificate-list/certificate-list', 'staff'],
+            'staff_dynamic' => ['staff_dynamic', '', 'packages/pkg-staff/pages/dynamic-list/dynamic-list', 'staff'],
+            'staff_schedule' => ['staff_schedule', '', 'packages/pkg-staff/pages/schedule/schedule', 'staff'],
+            'staff_order_list' => ['staff_order_list', '', 'packages/pkg-staff/pages/order-list/order-list', 'staff'],
+            'refund' => ['refund', 'refund_update', 'pages/order/order', 'user'],
         ];
         [$business, $scene, $page, $audience] = $targets[$type] ?? ['', '', '', 'user'];
         return ['business_type' => $business, 'scene' => $scene, 'page' => $page, 'audience' => $audience];

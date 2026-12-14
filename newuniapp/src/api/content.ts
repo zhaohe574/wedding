@@ -90,7 +90,7 @@ export function getPendingReviews() {
 }
 
 /** 我的评价列表 @endpoint review.myReviews */
-export function getMyReviews(params?: { page?: number; page_size?: number }) {
+export function getMyReviews(params?: { page?: number; page_size?: number; review_id?: number }) {
     return request.get<any>('/review/myReviews', params ?? { page: 1, page_size: 20 }, { auth: true, silent: true })
 }
 

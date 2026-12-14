@@ -308,6 +308,7 @@ const {
 } = useStaffGuard(() => init(true))
 
 const active = ref('all')
+const targetId = ref(0)
 const rawList = ref<any[]>([])
 const serverSummary = ref<SettlementSummary | null>(null)
 const page = ref(1)
@@ -523,6 +524,7 @@ async function fetchPage(reset = false) {
     try {
         const res = await getStaffSettlementList({
             page_no: page.value,
+            target_id: targetId.value || undefined,
             page_size: pageSize,
             status: activeTab.value.status,
             only_due: activeTab.value.onlyDue
@@ -551,7 +553,8 @@ function reload() {
 }
 
 function switchTab(key: string) {
-    if (!guardAllowed.value || key === active.value) return
+    if (!guardAllowed.value || (!targetId.value && key === active.value)) return
+    targetId.value = 0
     active.value = key
     rawList.value = []
     reload()
@@ -769,7 +772,8 @@ async function init(forceGuard = false) {
     hasLoadedOnce.value = true
 }
 
-onLoad(() => {
+onLoad((options) => {
+    targetId.value = Number(options?.id || 0)
     firstShow = true
 })
 

@@ -19,6 +19,7 @@ class StaffCenterValidate extends BaseValidate
     protected $rule = [
         'id' => 'require|integer|gt:0',
         'reason' => 'require|checkCancelReason',
+        'target_id' => 'integer|gt:0',
         'name' => 'max:100',
         'avatar' => 'max:255',
         'mobile' => 'mobile',
@@ -266,7 +267,7 @@ class StaffCenterValidate extends BaseValidate
 
     public function sceneCertificateLists(): StaffCenterValidate
     {
-        return $this->only(['verify_status', 'name', 'sn', 'page_no', 'page_size']);
+        return $this->only(['target_id', 'verify_status', 'name', 'sn', 'page_no', 'page_size']);
     }
 
     public function sceneCertificateDetail(): StaffCenterValidate
@@ -293,7 +294,7 @@ class StaffCenterValidate extends BaseValidate
 
     public function sceneWorkLists(): StaffCenterValidate
     {
-        return $this->only(['is_show', 'audit_status', 'page_no', 'page_size']);
+        return $this->only(['target_id', 'is_show', 'audit_status', 'page_no', 'page_size']);
     }
 
     public function sceneWorkEdit(): StaffCenterValidate
@@ -386,7 +387,7 @@ class StaffCenterValidate extends BaseValidate
 
     public function sceneDynamicLists(): StaffCenterValidate
     {
-        return $this->only(['dynamic_type', 'status', 'page_no', 'page_size']);
+        return $this->only(['target_id', 'dynamic_type', 'status', 'page_no', 'page_size']);
     }
 
     public function sceneDynamicAdd(): StaffCenterValidate
@@ -516,7 +517,7 @@ class StaffCenterValidate extends BaseValidate
 
     public function sceneSettlementLists(): StaffCenterValidate
     {
-        return $this->only(['status', 'only_due', 'page_no', 'page_size']);
+        return $this->only(['target_id', 'status', 'only_due', 'page_no', 'page_size']);
     }
 
     public function sceneSettlementReceive(): StaffCenterValidate

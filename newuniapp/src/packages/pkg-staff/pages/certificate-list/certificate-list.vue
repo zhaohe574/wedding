@@ -198,7 +198,9 @@ const summaryRows = computed(() => [
     { key: 'rejected', label: '已拒绝', value: summary.value.rejected_count ?? 0 }
 ])
 
+const targetId = ref(0)
 const query = computed(() => ({
+    target_id: targetId.value || undefined,
     verify_status: active.value === '' ? '' : Number(active.value)
 }))
 
@@ -294,6 +296,7 @@ function onDelete(item: any) {
 
 function switchTab(key: string | number) {
     if (!guardAllowed.value) return
+    targetId.value = 0
     active.value = key
     reload()
 }
@@ -344,7 +347,10 @@ async function init(forceGuard = false) {
     hasLoaded = true
 }
 
-onLoad(() => void init())
+onLoad((options) => {
+    targetId.value = Number(options?.id || 0)
+    void init()
+})
 
 onShow(() => {
     if (hasLoaded && guardAllowed.value) {

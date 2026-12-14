@@ -140,7 +140,7 @@ async function load() {
 }
 
 function goTarget() {
-    resolveNotificationRoute(data.value as any)
+    resolveNotificationRoute(data.value as any, true)
 }
 
 onLoad((options: any) => {

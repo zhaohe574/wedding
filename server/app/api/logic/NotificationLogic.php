@@ -50,6 +50,7 @@ class NotificationLogic extends BaseLogic
             ->toArray();
 
         foreach ($lists as &$item) {
+            self::resolveRefund($item);
             $createTime = self::parseTimestampValue($item['create_time'] ?? null);
             $item['notify_type_text'] = self::getTypeText($item['notify_type']);
             $item['is_read_text'] = $item['is_read'] ? '已读' : '未读';
@@ -91,6 +92,7 @@ class NotificationLogic extends BaseLogic
         }
 
         $data = $notification->toArray();
+        self::resolveRefund($data);
         $createTime = self::parseTimestampValue($data['create_time'] ?? null);
         $data['notify_type_text'] = self::getTypeText($data['notify_type']);
         $data['is_read_text'] = '已读';
@@ -101,10 +103,21 @@ class NotificationLogic extends BaseLogic
     }
 
     /**
-     * @notes 未读数量
-     * @param int $userId
-     * @return array
+     * 将退款申请编号解析回有权查看的原订单。
      */
+    private static function resolveRefund(array &$item): void
+    {
+        if (!in_array($item['target_type'] ?? '', ['refund', 'refund_apply'], true)
+            && !in_array($item['business_type'] ?? '', ['refund', 'refund_apply'], true)) return;
+        $refundId = (int)(($item['business_id'] ?? 0) ?: $item['target_id']);
+        $allowed = \app\common\service\BusinessNotificationService::canReceive([
+            'user_id' => $item['user_id'], 'audience' => $item['audience'] ?? 'user',
+            'business_type' => 'refund', 'business_id' => $refundId,
+        ]);
+        $item['refund_order_id'] = $allowed ? (int)\app\common\model\order\Refund::where('id', $refundId)->value('order_id') : 0;
+        $item['target_type'] = 'refund';
+    }
+
     public static function unreadCount(int $userId): array
     {
         $counts = Notification::getUnreadCountByType($userId);

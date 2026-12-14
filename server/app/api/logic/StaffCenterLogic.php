@@ -729,6 +729,7 @@ class StaffCenterLogic extends BaseLogic
         $query = StaffCertificate::where('staff_id', $staffId)
             ->order('id', 'desc');
 
+        if (!empty($params['target_id'])) $query->where('id', (int)$params['target_id']);
         if (isset($params['verify_status']) && $params['verify_status'] !== '') {
             $query->where($statusField, (int) $params['verify_status']);
         }
@@ -939,8 +940,10 @@ class StaffCenterLogic extends BaseLogic
             $query->where('is_show', (int) $params['is_show']);
         }
 
-        if (isset($params['audit_status']) && $params['audit_status'] !== '') {
-            $query->where('audit_status', (int) $params['audit_status']);
+        if (!empty($params['target_id'])) {
+            $query->where('id', (int)$params['target_id']);
+        } elseif (isset($params['audit_status']) && $params['audit_status'] !== '') {
+            $query->where('audit_status', (int)$params['audit_status']);
         } elseif (isset($params['is_show']) && $params['is_show'] !== '') {
             $query->where('audit_status', StaffWork::AUDIT_PASS);
         } else {
@@ -1837,6 +1840,9 @@ class StaffCenterLogic extends BaseLogic
             ->field([
                 'oi.order_id',
                 'oi.package_name',
+                'oi.item_type',
+                'o.is_paused', 'o.pay_status', 'o.paid_amount', 'o.balance_amount', 'o.balance_paid',
+                'o.deposit_amount', 'o.deposit_paid', 'o.complete_time', 'o.pay_voucher', 'o.pay_voucher_status',
                 'oi.service_date',
                 'o.order_sn',
                 'o.order_status',
@@ -1857,7 +1863,8 @@ class StaffCenterLogic extends BaseLogic
                         $sub->where('o.order_status', Order::STATUS_PENDING_PAY)
                             ->where(function ($payQuery) {
                                 $payQuery->whereIn('o.source', [Order::SOURCE_STAFF, Order::SOURCE_ADMIN])
-                                    ->whereOr('o.order_type', Order::TYPE_COMMERCIAL);
+                                    ->whereOr('o.order_type', Order::TYPE_COMMERCIAL)
+                                    ->whereOr('o.deposit_paid', 1);
                             });
                     });
             })
@@ -1868,12 +1875,13 @@ class StaffCenterLogic extends BaseLogic
             ->toArray();
 
         $grouped = [];
+        $receipts = \app\common\service\OrderReceiptService::pendingMap(array_column($rows, 'order_id'));
         foreach ($rows as $row) {
             $groupKey = (string)$row['service_date'] . '#' . (int)$row['order_id'];
             if (!isset($grouped[$groupKey])) {
                 $orderType = (int)($row['order_type'] ?? Order::TYPE_NORMAL);
                 $isCommercial = Order::isCommercialOrderType($orderType);
-                $grouped[$groupKey] = [
+                $grouped[$groupKey] = Order::tracks($row + ['receipt_pending' => !empty($receipts[$row['order_id']])]) + [
                     'order_id' => (int)$row['order_id'],
                     'order_sn' => (string)($row['order_sn'] ?? ''),
                     'service_date' => (string)($row['service_date'] ?? ''),
@@ -1884,12 +1892,16 @@ class StaffCenterLogic extends BaseLogic
                     'item_count' => 0,
                     'order_status' => (int)($row['order_status'] ?? Order::STATUS_PENDING_SERVICE),
                     'order_status_desc' => self::getStatusDesc((int)($row['order_status'] ?? Order::STATUS_PENDING_SERVICE)),
-                    'can_staff_start' => (int)($row['order_status'] ?? Order::STATUS_PENDING_SERVICE) === Order::STATUS_PENDING_SERVICE ? 1 : 0,
+                    'can_staff_start' => 0,
                     'order_type' => $orderType,
                     'order_type_desc' => Order::getOrderTypeText($orderType),
                     'is_commercial' => $isCommercial,
                     'is_temp_customer' => !$isCommercial && (int)($row['user_id'] ?? 0) === 0,
                 ];
+            }
+            if ((int)$row['item_type'] === OrderItem::TYPE_SERVICE && !$row['is_paused']
+                && (int)$row['order_status'] === Order::STATUS_PENDING_SERVICE) {
+                $grouped[$groupKey]['can_staff_start'] = 1;
             }
 
             $packageName = trim((string)($row['package_name'] ?? ''));
@@ -2883,6 +2895,7 @@ class StaffCenterLogic extends BaseLogic
         $query = Dynamic::where('user_type', Dynamic::USER_TYPE_STAFF)
             ->where('staff_id', $staffId)
             ->order('create_time', 'desc');
+        if (!empty($params['target_id'])) $query->where('id', (int)$params['target_id']);
 
         $summaryQuery = Dynamic::where('user_type', Dynamic::USER_TYPE_STAFF)
             ->where('staff_id', $staffId);
@@ -3671,6 +3684,7 @@ class StaffCenterLogic extends BaseLogic
 
         $query = StaffSettlement::with(['order', 'orderItem', 'transfers'])
             ->where('staff_id', $staffId);
+        if (!empty($params['target_id'])) $query->where('id', (int)$params['target_id']);
         if (isset($params['status']) && $params['status'] !== '') {
             $query->where('status', (int)$params['status']);
         }
@@ -3993,7 +4007,7 @@ class StaffCenterLogic extends BaseLogic
                 unset($item['user']['mobile']);
             }
 
-            $lists[] = [
+            $lists[] = Waitlist::progress($item) + [
                 'id' => (int)($item['id'] ?? 0),
                 'schedule_date' => (string)($item['schedule_date'] ?? ''),
                 'package_id' => (int)($item['package_id'] ?? 0),

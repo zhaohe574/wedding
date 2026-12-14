@@ -50,6 +50,7 @@ class ReviewLogic extends BaseLogic
             $where[] = ['order_id', '=', $orderId];
         }
 
+        if (!empty($params['review_id'])) $where[] = ['id', '=', (int)$params['review_id']];
         $total = Review::where($where)->count();
         
         $lists = Review::with(['staff', 'order', 'orderItem'])
