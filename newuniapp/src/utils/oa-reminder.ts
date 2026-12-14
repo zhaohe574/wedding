@@ -7,6 +7,7 @@
  * 宿主机制：page-shell 在每个页面挂一个 oa-reminder-dialog，组件自己注册 hostId →
  * 当前页实例。这里按「页面实例」反查宿主，避免页面栈里多个实例抢同一个弹窗。
  */
+import { toast } from '@/composables/useToast'
 import { shallowReactive, watch } from 'vue'
 import { getOaReminderStatus, skipOaReminderToday } from '@/api/user'
 import { useUserStore } from '@/stores/user'
@@ -192,7 +193,7 @@ export async function remindBeforeOaAction(): Promise<boolean> {
             uni.navigateTo({
                 url: OA_BINDING_PATH,
                 fail: () =>
-                    uni.showToast({ title: '暂时无法打开设置，请从设置页重试', icon: 'none' })
+                    toast.error('暂时无法打开设置，请从设置页重试')
             })
             return false
         }

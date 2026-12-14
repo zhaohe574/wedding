@@ -684,7 +684,7 @@ onShareAppMessage(() =>
 }
 
 .sk--card {
-    height: 200rpx;
+    height: var(--size-timeline-preview);
 }
 
 .toolbar {

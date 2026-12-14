@@ -21,7 +21,7 @@
         <base-empty
             v-else-if="accessState === 'denied'"
             status="error"
-            error-kind="permission"
+            :error-kind="accessError"
             error-text="该功能仅对授权管理员开放，如需开通请联系门店管理员"
             action-text="返回"
             fixed
@@ -32,7 +32,7 @@
         <base-empty
             v-else-if="accessState === 'error'"
             status="error"
-            error-kind="network"
+            :error-kind="accessError"
             desc="管理员权限校验失败，请稍后重试"
             fixed
             @retry="verifyAccess"
@@ -177,6 +177,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
+import { resolveErrorView, type ErrorKind } from '@/utils/resolveErrorView'
 import { getMe, getUserCenter } from '@/api/user'
 import type { MeRolesAccess } from '@/api/types'
 import { useUserStore } from '@/stores/user'
@@ -209,6 +210,7 @@ type AccessState = 'checking' | 'allowed' | 'unauth' | 'denied' | 'error'
 
 const userStore = useUserStore()
 const accessState = ref<AccessState>('checking')
+const accessError = ref<ErrorKind>('permission')
 
 async function verifyAccess(): Promise<void> {
     if (!userStore.isLogin) {
@@ -227,8 +229,10 @@ async function verifyAccess(): Promise<void> {
             const center = await getUserCenter()
             access = Number(center?.activity_checkin_access ?? 0)
         }
+        accessError.value = 'permission'
         accessState.value = access === 1 ? 'allowed' : 'denied'
-    } catch {
+    } catch (error) {
+        accessError.value = resolveErrorView(error as Error)?.errorKind || 'network'
         accessState.value = 'error'
     }
 }

@@ -313,7 +313,7 @@ watch(
     align-items: center;
     justify-content: center;
     gap: var(--sp-1);
-    height: 220rpx;
+    height: var(--size-voucher-preview);
     border: 1rpx dashed var(--c-line);
     border-radius: var(--r-md);
     background: var(--c-surface-2);

@@ -9,6 +9,7 @@
  * 这里改为弹出本地测试面板，不调用 wx.requestPayment。
  */
 
+import { toast } from '@/composables/useToast'
 import { formatMoney } from '@shared/utils/format'
 import { mockConfirmPay } from '@/api/pay'
 import type { MockPayConfig } from '@/api/types/pay'
@@ -27,7 +28,7 @@ function isMockPayConfig(config: Record<string, any>): config is MockPayConfig {
 
 /** 沙箱确认失败只做轻提示，不阻断页面既有的轮询 / 重试逻辑 */
 function toastMockError(err: any) {
-    uni.showToast({ title: String(err?.message || '沙箱确认失败'), icon: 'none' })
+    toast.error(String(err?.message || '沙箱确认失败'))
 }
 
 /** 沙箱支付面板：5 个选项覆盖成功 / 延迟回调 / 待确认 / 取消 / 失败 */

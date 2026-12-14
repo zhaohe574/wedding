@@ -44,6 +44,9 @@ page {
     --sp-5: 48rpx;
     --sp-6: 64rpx;
     --sp-7: 96rpx;
+    --size-compact-preview: 180rpx;
+    --size-timeline-preview: 200rpx;
+    --size-voucher-preview: 220rpx;
     /* 页面内容左右边距（设计稿 22px）；24 屏各写本地 .pad，遗留页统一走 .page-pad */
     --page-gutter: 42rpx;
 

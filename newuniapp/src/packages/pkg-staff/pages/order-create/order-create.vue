@@ -323,7 +323,7 @@
                                 <text class="switch-row__label">同时上传收款凭证</text>
                                 <switch
                                     :checked="withReceipt"
-                                    color="#c6a15b"
+                                    color="var(--c-brand-text)"
                                     :disabled="submitting"
                                     @change="onToggleReceipt"
                                 />
@@ -542,7 +542,7 @@
                         <text class="switch-row__label">同时上传收款凭证</text>
                         <switch
                             :checked="commercialWithReceipt"
-                            color="#c6a15b"
+                            color="var(--c-brand-text)"
                             :disabled="submitting"
                             @change="onToggleCommercialReceipt"
                         />
@@ -1767,7 +1767,7 @@ onLoad((options: Record<string, any> = {}) => {
     align-items: center;
     justify-content: center;
     gap: var(--sp-1);
-    height: 220rpx;
+    height: var(--size-voucher-preview);
     border: 1rpx dashed var(--c-line);
     border-radius: var(--r-md);
     background: var(--c-surface-2);
@@ -1816,7 +1816,7 @@ onLoad((options: Record<string, any> = {}) => {
 
 .textarea {
     width: 100%;
-    height: 180rpx;
+    height: var(--size-compact-preview);
     padding: var(--sp-2) var(--sp-3);
     border-radius: var(--r-sm);
     border: 1rpx solid var(--c-control-border);

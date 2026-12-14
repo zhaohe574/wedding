@@ -348,7 +348,7 @@ function goTeamList() {
     flex-direction: column;
     align-items: flex-end;
     gap: 6rpx;
-    max-width: 180rpx;
+    max-width: var(--size-compact-preview);
 }
 
 .troster__current {

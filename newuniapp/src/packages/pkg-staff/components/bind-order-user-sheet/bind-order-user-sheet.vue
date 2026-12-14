@@ -59,7 +59,7 @@
             <text class="switch-row__label">同步更新联系人与手机号</text>
             <switch
                 :checked="syncContact"
-                color="#c6a15b"
+                color="var(--c-brand-text)"
                 :disabled="submitting"
                 @change="onSyncContactChange"
             />
@@ -69,7 +69,7 @@
             <text class="switch-row__label">同时切换为客户线上支付</text>
             <switch
                 :checked="switchToOnlinePay"
-                color="#c6a15b"
+                color="var(--c-brand-text)"
                 :disabled="submitting"
                 @change="onSwitchToOnlinePayChange"
             />
