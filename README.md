@@ -23,7 +23,7 @@
 2. 在 `admin`、`newuniapp`、`pc` 各自将 `.env.example` 作为本机 `.env` 的起点，填写后端域名，执行 `npm ci`。
 3. 在后台配置微信小程序、服务号、微信支付、存储和验证码短信；小程序 `newuniapp/src/manifest.json` 的 `mp-weixin.appid` 必须与后台小程序配置一致。
 4. 按[部署配置与验收](docs/部署配置与验收.md)准备独立本机测试数据库，再执行 `npm run qa:all`。
-5. 存量库升级用 `php server/think schema:migrate --status` 查看待执行迁移，按顺序执行 `php server/think schema:migrate --apply`；随后用 `npm run schema:check` 核验安装 SQL、迁移清单与脚本的结构基线一致。
+5. 存量库先用 `php server/think schema:migrate --status` 查看待执行迁移，备份和演练后用 `php server/think schema:migrate --apply` 顺序执行。用 `php server/think schema:migrate --verify` 核对实际库，`npm run schema:check` 检查仓库内结构基线。禁止批量补登。
 6. 质量门禁常用命令：`npm run contracts:check`（契约一致性）、`npm run schema:check`（零库结构差异）、`npm run qa:contracts`（契约回归）、`npm run qa:all`（全量回归，需独立非 3306 测试库）。
 
 ## 核心文档

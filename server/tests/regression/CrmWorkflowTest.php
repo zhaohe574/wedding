@@ -201,6 +201,8 @@ final class CrmWorkflowTest
                     ],
                 ],
             ], 'database');
+            $app->config->set(['default' => 'file', 'channels' => ['file' => ['type' => 'File',
+                'path' => sys_get_temp_dir() . '/wedding-crm-cache-' . $database . '/log/']]], 'log');
             $cache = ['type' => 'File', 'path' => sys_get_temp_dir() . '/wedding-crm-cache-' . $database . '/'];
             $app->config->set(['default' => 'file', 'stores' => ['file' => $cache, 'config' => $cache]], 'cache');
             (new think\service\ModelService($app))->boot();
@@ -227,8 +229,9 @@ final class CrmWorkflowTest
             ]);
 
             // 验证 SalesAdvisorLists 带关键词搜索不报错
+            $app->instance('request', (new \app\Request())->withGet(['keyword' => 'jia@example.com']));
+            (new \think\service\ValidateService($app))->boot();
             $listsObj = new \app\adminapi\lists\crm\SalesAdvisorLists();
-            $listsObj->params = ['keyword' => 'jia@example.com'];
             $searchRes = $listsObj->lists();
             $this->assertSame(1, count($searchRes), 'SalesAdvisorLists 按邮箱关键词搜索应精准命中 1 条');
 

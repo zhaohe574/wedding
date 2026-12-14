@@ -125,7 +125,7 @@ $assertSame('金额不匹配', $r['error'], '2. 校验失败透传错误');
 // 3. classifyRetryQueryDecision + buildReissuedOutRefundNo
 // ---------------------------------------------------------------------------
 $d = OrderRefundService::classifyRetryQueryDecision(null, '', '网络超时');
-$assertSame('retry_same_out_refund_no', $d['action'], '3. 网络异常 -> 复用原单号');
+$assertSame('abort', $d['action'], '3. 网络异常停止重发，保留原单号');
 $assertSame('', $d['third_refund_no'], '3. 网络异常无第三方单号');
 $assertTrue(str_starts_with($d['message'], '重试查询未确认：'), '3. 网络异常消息前缀');
 

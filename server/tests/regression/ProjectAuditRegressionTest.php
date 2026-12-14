@@ -139,7 +139,9 @@ try {
     $cron['params'] = '';
     $check(Crontab::start($cron) === false, '非零退出状态必须上报失败');
     $saved = Db::name('dev_crontab')->find($cron['id']);
-    $check((int)$saved['status'] === 3 && str_contains($saved['error'], '测试任务执行失败'), '调度记录应保存真实失败原因');
+    $check((int)$saved['status'] === 1 && (int)$saved['last_run_status'] === 3
+        && (int)$saved['consecutive_fail_count'] === 1 && (int)$saved['next_retry_time'] > time()
+        && str_contains($saved['error'], '测试任务执行失败'), '调度记录应保存真实失败原因');
     $success = new class extends think\console\Command {
         public int $runs = 0;
         protected function configure() { $this->setName('audit_success'); }
@@ -148,7 +150,8 @@ try {
     $console->addCommand($success);
     $saved['command'] = 'audit_success';
     $check(Crontab::start($saved) === true, '零退出状态应正常完成');
-    $check(Db::name('dev_crontab')->where('id', $saved['id'])->value('error') === '', '成功执行后应清除旧错误');
+    $recovered = Db::name('dev_crontab')->find($saved['id']);
+    $check($recovered['error'] === '' && !(int)$recovered['consecutive_fail_count'] && !(int)$recovered['next_retry_time'], '成功执行后清除旧错误和退避');
     Db::name('dev_crontab')->where('id', '>', 0)->update(['status' => 2]);
     Db::name('dev_crontab')->where('id', $saved['id'])->update(['status' => 1, 'command' => 'audit_success', 'expression' => '* * * * *', 'last_time' => time() - 180]);
     $scheduler = new Crontab();

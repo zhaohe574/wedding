@@ -107,7 +107,7 @@ try {
     Admin::where('id', $admin->id)->update(['disable' => 1]);
     $reject(fn () => Manual::preview(31001, $params), '停用后台账号不能录单');
     Admin::where('id', $admin->id)->update(['disable' => 0]);
-    $changed = Manual::create(31001, array_replace($params, ['submit_key' => 'manual_order_changed_001', 'quote_hash' => 'old']));
+    $changed = Manual::create(31001, array_replace($params, ['service_date' => date('Y-m-d', strtotime('+33 days')), 'submit_key' => 'manual_order_changed_001', 'quote_hash' => 'old']));
     $check(!empty($changed['quote_changed']) && !isset($changed['order_id']), '报价不一致只返回新摘要');
     $reject(fn () => Manual::create(31001, array_replace($params, ['submit_key' => 'manual_bad_customer_001', 'selection_token' => 'expired'])), '失效客户凭据不能建单');
     $reject(fn () => Manual::create(31001, array_replace($params, ['submit_key' => 'manual_online_temp_001', 'payment_entry_mode' => 'online_pending'])), '临时联系人不能线上支付');
@@ -223,11 +223,15 @@ try {
     $check(str_contains(\app\common\service\BindingPrivacyService::redact('{"selection_token":"secret"}'), '[已脱敏]'), '日志脱敏客户选择凭据');
     $legacyParams = array_replace($params, ['service_date' => date('Y-m-d', strtotime('+35 days')),
         'main_staff_id' => (int)$staff->id, 'butler_staff_id' => 0, 'bind_mode' => 'temp', 'admin_id' => (int)$reviewer->id,
-        'payment_entry_mode' => 'offline_paid', 'discount_amount' => 50, 'collection_owner' => 1, 'voucher' => 'uploads/admin.png']);
-    $check(\app\adminapi\logic\order\OrderLogic::addOffline($legacyParams), '后台原手动建单继续成功');
+        'payment_entry_mode' => 'offline_voucher', 'quote_hash' => '', 'submit_key' => 'admin_review_order_001',
+        'pay_type' => 3, 'discount_amount' => 50, 'collection_owner' => 1, 'voucher' => 'uploads/admin.png']);
+    $check(\app\adminapi\logic\order\OrderLogic::addOffline($legacyParams), '后台手动建单失败：' . \app\adminapi\logic\order\OrderLogic::getError());
     $legacyOrder = Order::where('source', Order::SOURCE_ADMIN)->order('id desc')->find();
-    $check($legacyOrder && (float)$legacyOrder->paid_amount === 950.0, '后台原改价和直接确认到账行为保持兼容');
-    $check(Db::name('order_receipt_request')->where('order_id', $legacyOrder->id)->count() === 0, '后台原流程不生成重复审核申请');
+    $check($legacyOrder && (float)$legacyOrder->paid_amount === 0.0 && (float)$legacyOrder->pay_amount === 950.0, '后台改价后待审，未记实收');
+    $requests = Db::name('order_receipt_request')->where('order_id', $legacyOrder->id)->select()->toArray();
+    $check(count($requests) === 1 && (int)$requests[0]['status'] === 0, '仅生成一条待审申请');
+    Receipt::audit((int)$legacyOrder->id, (int)$requests[0]['id'], (int)$reviewer->id, true, '核实到账');
+    $check((float)Order::find($legacyOrder->id)->paid_amount === 950.0, '审核后按折后金额记实收');
     $beforeMigration = Db::name('order')->order('id')->column('source,pay_status,paid_amount', 'id');
     Db::execute('DROP TABLE qa_order_receipt_request');
     Db::execute('ALTER TABLE qa_order DROP INDEX uk_staff_submit, DROP COLUMN creator_user_id, DROP COLUMN staff_submit_key, DROP COLUMN staff_submit_hash');

@@ -531,6 +531,23 @@ class OrderCreationService
      */
     public static function createNormalOrder(array $params, array $context): array
     {
+        $key = trim((string)($context['submit_key'] ?? ''));
+        if ($key === '') {
+            return self::createWithSubmissionLock($params, $context);
+        }
+        // 临时客户没有用户档期锁，同一操作人的相同提交仍须串行，避免锁空行死锁。
+        $owner = (int)($context['creator_user_id'] ?? 0) ?: ((int)($context['admin_id'] ?? 0) ?: (int)($context['user_id'] ?? 0));
+        $scope = ($context['source'] ?? Order::SOURCE_ADMIN) . ':' . $owner . ':' . $key;
+        $locks = UserBookingConflictService::acquireLocks(['submit:' . sha1($scope)]);
+        try {
+            return self::createWithSubmissionLock($params, $context);
+        } finally {
+            UserBookingConflictService::releaseLocks($locks);
+        }
+    }
+
+    private static function createWithSubmissionLock(array $params, array $context): array
+    {
         $source = (int)($context['source'] ?? Order::SOURCE_ADMIN);
         $userId = (int)($context['user_id'] ?? 0);
         $creatorUserId = (int)($context['creator_user_id'] ?? 0);
@@ -548,32 +565,53 @@ class OrderCreationService
             throw new \InvalidArgumentException('仅线下收款模式支持建单时提交收款凭证');
         }
 
+        $submitKeyHash = '';
+        $submitContentHash = $legacyHash = '';
+        $details = [
+            'contact_name' => trim((string)($params['contact_name'] ?? '')),
+            'contact_mobile' => trim((string)($params['contact_mobile'] ?? '')),
+            'service_address' => trim((string)($params['service_address'] ?? '')),
+            'admin_remark' => trim((string)($params['admin_remark'] ?? '')),
+        ];
+        if ($rawSubmitKey !== '') {
+            $ownerKey = $creatorUserId > 0 ? $creatorUserId : ($adminId > 0 ? $adminId : $userId);
+            $submitKeyHash = hash('sha256', $source . ':' . $ownerKey . ':' . $rawSubmitKey);
+            $legacyHash = hash('sha256', json_encode([
+                $source,
+                $userId,
+                $entryMode,
+                $discountAmount,
+                trim((string)($params['service_date'] ?? $params['date'] ?? '')),
+                self::resolveRegionContext($params),
+                (int)($params['main_staff_id'] ?? $params['staff_id'] ?? 0),
+                (int)($params['main_package_id'] ?? $params['package_id'] ?? 0),
+                BookingFlowService::normalizeAddonIds($params['addon_ids'] ?? []),
+                $context['submit_hash_salt'] ?? null,
+                $receiptInput,
+            ], JSON_THROW_ON_ERROR));
+            $roles = [];
+            if ($allowCollaborators) {
+                foreach (['butler', 'director'] as $role) {
+                    foreach (['staff_id', 'package_id', 'needed'] as $field) {
+                        $roles[] = (int)($params[$role . '_' . $field] ?? 0);
+                    }
+                }
+            }
+            $submitContentHash = hash('sha256', json_encode([$legacyHash, $details, $roles], JSON_THROW_ON_ERROR));
+            // 已完成的重试优先于占档检查。事务内仍要复核，处理并发提交。
+            $existing = Order::where('staff_submit_key', $submitKeyHash)->find();
+            if ($existing) {
+                self::assertSameSubmission($existing, $submitContentHash, $legacyHash, $details);
+                return self::buildCreateResult($existing, null, false);
+            }
+        }
+
         $selection = self::buildSelection($params, [
             'source' => $source,
             'user_id' => $userId,
             'allow_collaborators' => $allowCollaborators,
             'check_package_booking' => true,
         ]);
-
-        $submitKeyHash = '';
-        $submitContentHash = '';
-        if ($rawSubmitKey !== '') {
-            $ownerKey = $creatorUserId > 0 ? $creatorUserId : ($adminId > 0 ? $adminId : $userId);
-            $submitKeyHash = hash('sha256', $source . ':' . $ownerKey . ':' . $rawSubmitKey);
-            $submitContentHash = hash('sha256', json_encode([
-                $source,
-                $userId,
-                $entryMode,
-                $discountAmount,
-                $selection['service_date'],
-                $selection['region_context'],
-                $selection['main_item']['staff_id'],
-                $selection['main_item']['package_id'],
-                $selection['addon_ids'],
-                $context['submit_hash_salt'] ?? null,
-                $receiptInput,
-            ], JSON_THROW_ON_ERROR));
-        }
 
         $guardLocks = [];
         $transactionStarted = false;
@@ -590,9 +628,7 @@ class OrderCreationService
             if ($submitKeyHash !== '') {
                 $existing = Order::where('staff_submit_key', $submitKeyHash)->lock(true)->find();
                 if ($existing) {
-                    if ($existing->staff_submit_hash !== '' && !hash_equals((string)$existing->staff_submit_hash, $submitContentHash)) {
-                        throw new \RuntimeException('该提交已完成，不能使用同一标识更改订单');
-                    }
+                    self::assertSameSubmission($existing, $submitContentHash, $legacyHash, $details);
                     Db::commit();
                     $transactionStarted = false;
                     return self::buildCreateResult($existing, null, false);
@@ -852,6 +888,23 @@ class OrderCreationService
         } finally {
             UserBookingConflictService::releaseLocks($guardLocks);
         }
+    }
+
+    private static function assertSameSubmission(Order $order, string $hash, string $legacyHash, array $details): void
+    {
+        $stored = (string)$order->staff_submit_hash;
+        if (hash_equals($stored, $hash)) {
+            return;
+        }
+        if (hash_equals($stored, $legacyHash)) {
+            foreach ($details as $field => $value) {
+                if ((string)$order->getData($field) !== $value) {
+                    throw new \RuntimeException('该提交已完成，不能使用同一标识更改订单');
+                }
+            }
+            return;
+        }
+        throw new \RuntimeException('该提交已完成，不能使用同一标识更改订单');
     }
 
     protected static function assertPackageBookingAvailable(

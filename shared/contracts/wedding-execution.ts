@@ -343,6 +343,12 @@ export interface WeddingProgramSummary {
     est_minutes: number
 }
 
+/** 修改彩排时携带用户实际看到的版本及内容指纹。 */
+export interface WeddingRehearsalRevision {
+    expected_version_no: number
+    expected_content_hash: string
+}
+
 /** 仪式流程版本 */
 export interface WeddingCeremonyProgramDto {
     id: number
@@ -471,6 +477,8 @@ export interface WeddingLiveStateDto {
     timeline_rev?: number
     props_rev?: number
     program_changed?: boolean
+    /** 执行版本号。游标推进只改变修订号，不代表换版。 */
+    execution_version?: number
     timeline?: WeddingDayTimelineNodeDto[]
     materials?: {
         lists: WeddingMaterialPropDto[]

@@ -61,7 +61,15 @@
                         }}</span>
                     </button>
 
-                    <span class="sync-pill" :class="`is-${syncStatus}`">
+                    <button
+                        v-if="versionChanged"
+                        type="button"
+                        class="tool-btn"
+                        @click="refreshVersion"
+                    >
+                        执行版已变化，暂停推进 · 刷新
+                    </button>
+                    <span v-else class="sync-pill" :class="`is-${syncStatus}`">
                         <span class="sync-pill__dot" />
                         {{ syncStatus === 'offline' ? '离线' : '同频' }}
                     </span>
@@ -228,6 +236,18 @@ const currentSec = ref(0)
 const durationSec = ref(0)
 const audioSource = ref('')
 const vuLevels = ref<number[]>([0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1])
+
+const versionChanged = ref(false)
+function refreshVersion() {
+    if (
+        !window.confirm(
+            '刷新执行版将停止当前音轨，请与现场团队确认。现在刷新吗？'
+        )
+    )
+        return
+    gateInput.value = padCode.value
+    void unlock()
+}
 
 const syncStatus = ref<'live' | 'offline'>('live')
 const wakeLockSupported = ref(false)
@@ -441,6 +461,7 @@ async function unlock(fromAutoRestore = false) {
     try {
         const result = await padRequest<PadSnapshot>('padSnapshot', { pad_code: code })
         if (unlockSeq !== sessionSeq) return
+        versionChanged.value = false
         snapshot.value = result
         const live = Number(result.program?.current_live_scene_no) || 0
         const first = result.scenes_flat?.[0]?.scene_no || 0
@@ -506,6 +527,14 @@ function startLiveSync() {
             if (Date.now() - localMutatedAt < 1500) return
             // 先成功应用状态，再推进水位；乱序旧包 / 切场旧请求一律拒收
             liveSyncGuard.applyResponse(ticket, state, (nextState) => {
+                if (
+                    nextState.execution_version != null &&
+                    nextState.execution_version !== currentProgramVersion.value
+                ) {
+                    versionChanged.value = true
+                    return
+                }
+                if (versionChanged.value) return
                 const remoteScene = Number(nextState.current_live_scene_no || 0)
                 if (remoteScene > 0 && remoteScene !== activeSceneNo.value) {
                     activeSceneNo.value = remoteScene
@@ -637,6 +666,8 @@ function clearRamp() {
 }
 
 async function playScene(scene: StudioPadScene) {
+    if (versionChanged.value)
+        return showNotice('执行版本已变化，请核对后刷新', 'info')
     const runSeq = sessionSeq
     localMutatedAt = Date.now()
     activeSceneNo.value = scene.scene_no
@@ -755,9 +786,15 @@ function replayCurrentCue() {
 }
 
 function reportAdvance(sceneNo: number) {
+    if (versionChanged.value)
+        return showNotice('执行版本已变化，请核对后刷新', 'info')
     if (!padCode.value) return
     const runSeq = sessionSeq
-    void padRequest('padAdvanceScene', { pad_code: padCode.value, scene_no: sceneNo }).catch(() => {
+    void padRequest('padAdvanceScene', {
+        pad_code: padCode.value,
+        scene_no: sceneNo,
+        expected_version_no: currentProgramVersion.value
+    }).catch(() => {
         if (runSeq === sessionSeq) syncStatus.value = 'offline'
     })
 }
@@ -806,6 +843,8 @@ function fadeOutOnly() {
 }
 
 function fadeOutNext() {
+    if (versionChanged.value)
+        return showNotice('执行版本已变化，请核对后刷新', 'info')
     const el = audio.value
     if (!el) return
     const runSeq = sessionSeq
@@ -821,6 +860,8 @@ function fadeOutNext() {
 }
 
 function movePrev() {
+    if (versionChanged.value)
+        return showNotice('执行版本已变化，请核对后刷新', 'info')
     const targetSceneNo = resolveStepTargetSceneNo(scenes.value, activeSceneNo.value, 'prev')
     if (targetSceneNo === null) return
     localMutatedAt = Date.now()
@@ -829,6 +870,8 @@ function movePrev() {
 }
 
 function moveNext() {
+    if (versionChanged.value)
+        return showNotice('执行版本已变化，请核对后刷新', 'info')
     const targetSceneNo = resolveStepTargetSceneNo(scenes.value, activeSceneNo.value, 'next')
     if (targetSceneNo === null) return
     localMutatedAt = Date.now()

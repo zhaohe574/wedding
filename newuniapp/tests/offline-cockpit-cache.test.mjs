@@ -7,6 +7,7 @@ import {
     buildOfflineCockpitStorageKey,
     createOfflineCockpitStore,
     hashPadCode,
+    isOfflineCockpitReady,
     shouldUseOfflineFallback
 } from '../src/packages/pkg-wedding/composables/offline-cockpit-store.ts'
 
@@ -454,4 +455,25 @@ test('安全兜底判定：网络层 / 5xx 允许离线，鉴权与业务拒绝�
     for (const item of denied) {
         assert.equal(shouldUseOfflineFallback(item.error), false, `${item.name} 严禁离线兜底`)
     }
+})
+
+test('离线就绪必须有可回读的本场版本、相同曲单和全部有效文件', () => {
+    const storage = createMemoryStorage()
+    const store = createOfflineCockpitStore(storage.adapter, createClock().now)
+    const cockpit = makeCockpit()
+    const files = { '/uploads/entry.mp3': 'local1', '/uploads/vow.mp3': 'local2' }
+    store.saveSnapshot(STAFF_SCOPE, cockpit)
+    const cached = store.loadSnapshot(STAFF_SCOPE)
+    assert.equal(isOfflineCockpitReady(cached, cockpit, files), true)
+    assert.equal(isOfflineCockpitReady(null, cockpit, files), false)
+    assert.equal(isOfflineCockpitReady(cached, cockpit, {}), false)
+    assert.equal(isOfflineCockpitReady({ ...cached, program_version_no: 2 }, cockpit, files), false)
+    assert.equal(
+        isOfflineCockpitReady(cached, { ...cockpit, offline_audio_manifest: [] }, files),
+        false
+    )
+    storage.adapter.setSync = () => {
+        throw new Error('写满')
+    }
+    assert.equal(store.saveSnapshot(STAFF_SCOPE, cockpit), null)
 })

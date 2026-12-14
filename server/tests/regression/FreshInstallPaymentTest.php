@@ -184,6 +184,7 @@ try {
     Db::transaction(static fn () => OrderRefundService::confirmOfflineRefund($compensation, 'LATE_REFUND', 'uploads/test.png'));
     $check((int)Order::find($lateOrder->id)->order_status === Order::STATUS_CANCELLED, '补偿退款完成不得恢复已取消订单');
     ConfigService::set('order_payment', 'offline_collection_enabled', 1);
+    \app\common\model\auth\Admin::create(['id' => 91002, 'account' => 'receipt_audit', 'password' => 'test', 'root' => 1, 'disable' => 0]);
     foreach ([Payment::COLLECTION_PLATFORM, Payment::COLLECTION_STAFF] as $owner) {
         $offlineOrder = Order::create([
             'order_sn' => 'OFFLINE_RECEIPT_' . $owner, 'user_id' => 1,
@@ -202,8 +203,10 @@ try {
         $params['voucher'] = '';
         $check(!\app\adminapi\logic\order\OrderLogic::confirmOfflinePay($params), '确认线下到账必须提供凭证');
         $params['voucher'] = 'uploads/receipt.png';
-        $check(\app\adminapi\logic\order\OrderLogic::confirmOfflinePay($params),
-            '足额确认线下到账失败：' . \app\adminapi\logic\order\OrderLogic::getError());
+        $check(!\app\adminapi\logic\order\OrderLogic::confirmOfflinePay($params), '不得跳过审核直接收款');
+        $request = \app\common\service\OrderReceiptService::submitByAdmin(1, ['order_id' => $offlineOrder->id] + $params);
+        $check((float)Order::find($offlineOrder->id)->paid_amount === 0.0, '提交凭证不记实收');
+        \app\common\service\OrderReceiptService::audit((int)$offlineOrder->id, (int)$request['id'], 91002, true, '已核实');
         $receipt = Payment::where('order_id', $offlineOrder->id)->find();
         $check((int)$receipt->collection_owner === $owner && str_contains($receipt->pay_voucher, 'receipt.png'),
             '每笔付款必须保存收款归属及凭证');

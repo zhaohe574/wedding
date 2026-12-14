@@ -51,10 +51,22 @@
                 </nav>
 
                 <div class="prep-top__actions">
-                    <button type="button" class="top-btn" :disabled="loading" @click="refresh">
+                    <button
+                        type="button"
+                        class="top-btn"
+                        :disabled="loading || writing"
+                        @click="refresh"
+                    >
                         {{ loading ? '同步中…' : '刷新同步' }}
                     </button>
-                    <button type="button" class="top-btn top-btn--ghost" @click="switchSpace">切换空间</button>
+                    <button
+                        type="button"
+                        class="top-btn top-btn--ghost"
+                        :disabled="writing"
+                        @click="switchSpace"
+                    >
+                        {{ writing ? '正在保存…' : '切换空间' }}
+                    </button>
                 </div>
             </header>
 
@@ -98,7 +110,9 @@
                 />
 
                 <PrepSpeechPanel
-                    v-else-if="activeTab === 'speech'"
+                    v-show="activeTab === 'speech'"
+                    ref="speechPanel"
+                    :active="activeTab === 'speech'"
                     :submissions="speechSubmissions"
                     :samples="speechSamples"
                     :saving="savingSpeech"
@@ -113,7 +127,7 @@
                 />
 
                 <PrepMetaPanel
-                    v-else
+                    v-if="activeTab === 'meta'"
                     :workspace="hub?.workspace || null"
                     :saving="savingMeta"
                     @save="handleSaveMeta"
@@ -280,6 +294,36 @@ const SPEECH_ROLES: WeddingSpeechRole[] = [
 
 const mode = ref<'locked' | 'ready'>('locked')
 const loading = ref(false)
+const writing = ref(false)
+const speechPanel = ref<InstanceType<typeof PrepSpeechPanel> | null>(null)
+let generation = 0
+let readinessSeq = 0
+
+function beginWrite() {
+    if (!token.value || writing.value || loading.value) {
+        showNotice('工作台正在同步，请稍后再提交', 'info')
+        return false
+    }
+    writing.value = true
+    readinessSeq++
+    return true
+}
+
+function confirmLeave() {
+    if (writing.value) return false
+    return (
+        !speechPanel.value?.hasChanges() ||
+        window.confirm('有未保存的致辞，离开将丢失修改。确定离开吗？')
+    )
+}
+
+function warnBeforeUnload(event: BeforeUnloadEvent) {
+    if (!writing.value && !speechPanel.value?.hasChanges()) return
+    event.preventDefault()
+    event.returnValue = ''
+}
+
+onBeforeRouteLeave(confirmLeave)
 const unlocking = ref(false)
 const gateInput = ref('')
 const loadError = ref('')
@@ -449,8 +493,10 @@ function applyReadiness(pill: ReadinessPill) {
 
 async function syncReadiness() {
     if (!token.value || !hub.value) return
+    const seq = ++readinessSeq
     try {
         const data = await prepRequest<CoupleHubData>('coupleHub', {}, 'GET')
+        if (seq !== readinessSeq || !hub.value) return
         hub.value.workspace = data.workspace
         hub.value.readiness = data.readiness
     } catch {
@@ -558,6 +604,9 @@ async function loadWorkspace(rawToken: string, auto = false) {
         return
     }
 
+    if (writing.value) return
+    const current = ++generation
+    readinessSeq++
     token.value = clean
     unlocking.value = true
     loading.value = true
@@ -570,6 +619,7 @@ async function loadWorkspace(rawToken: string, auto = false) {
             prepRequest<MaterialsAndSpeechesData>('materialsAndSpeeches', {}, 'GET')
         ])
 
+        if (current !== generation) return
         hub.value = hubData
         applyTimeline(timelineData)
         applyMaterials(materialsData.materials)
@@ -578,6 +628,7 @@ async function loadWorkspace(rawToken: string, auto = false) {
         persistToken(clean)
         showNotice(auto ? '已自动恢复备婚工作台' : '备婚工作台已同步', 'success')
     } catch (error) {
+        if (current !== generation) return
         const message = error instanceof Error ? error.message : '链接无效或已过期'
         if (mode.value === 'ready') {
             showNotice(message, 'error')
@@ -589,8 +640,10 @@ async function loadWorkspace(rawToken: string, auto = false) {
             mode.value = 'locked'
         }
     } finally {
-        unlocking.value = false
-        loading.value = false
+        if (current === generation) {
+            unlocking.value = false
+            loading.value = false
+        }
     }
 }
 
@@ -611,7 +664,20 @@ function refresh() {
 }
 
 function switchSpace() {
+    if (!confirmLeave()) return
+    generation++
+    readinessSeq++
+    unlocking.value = false
+    loading.value = false
+    notice.text = ''
+    materialsFilter.value = ''
+    timelineFilter.value = ''
     clearSession()
+    if (route.query.token) {
+        const query = { ...route.query }
+        delete query.token
+        void navigateTo({ query }, { replace: true })
+    }
     hub.value = null
     timelineNodes.value = []
     moduleOptions.value = []
@@ -629,7 +695,7 @@ function switchSpace() {
 }
 
 async function handleSaveTimelineNode(payload: TimelineSavePayload) {
-    if (!token.value) return
+    if (!beginWrite()) return
     savingTimelineId.value = payload.node_id ?? 'new'
     try {
         const result = await prepRequest<{ timeline: CoupleTimelineData }>(
@@ -643,12 +709,13 @@ async function handleSaveTimelineNode(payload: TimelineSavePayload) {
     } catch (error) {
         showNotice(error instanceof Error ? error.message : '时间轴保存失败', 'error')
     } finally {
+        writing.value = false
         savingTimelineId.value = null
     }
 }
 
 async function handleDeleteTimelineNode(nodeId: number) {
-    if (!token.value) return
+    if (!beginWrite()) return
     try {
         const result = await prepRequest<{ timeline: CoupleTimelineData }>(
             'coupleDeleteTimelineNode',
@@ -660,11 +727,13 @@ async function handleDeleteTimelineNode(nodeId: number) {
         void syncReadiness()
     } catch (error) {
         showNotice(error instanceof Error ? error.message : '时间轴删除失败', 'error')
+    } finally {
+        writing.value = false
     }
 }
 
 async function handleSaveMaterial(payload: MaterialSavePayload) {
-    if (!token.value) return
+    if (!beginWrite()) return
     savingMaterialId.value = payload.item_id ?? 'new'
     try {
         const result = await prepRequest<{ item?: WeddingMaterialPropDto; materials: MaterialsBlock }>(
@@ -678,12 +747,13 @@ async function handleSaveMaterial(payload: MaterialSavePayload) {
     } catch (error) {
         showNotice(error instanceof Error ? error.message : '物资保存失败', 'error')
     } finally {
+        writing.value = false
         savingMaterialId.value = null
     }
 }
 
 async function handleDeleteMaterial(itemId: number) {
-    if (!token.value) return
+    if (!beginWrite()) return
     try {
         const result = await prepRequest<{ materials: MaterialsBlock }>(
             'coupleDeleteMaterial',
@@ -695,6 +765,8 @@ async function handleDeleteMaterial(itemId: number) {
         void syncReadiness()
     } catch (error) {
         showNotice(error instanceof Error ? error.message : '物资删除失败', 'error')
+    } finally {
+        writing.value = false
     }
 }
 
@@ -703,6 +775,7 @@ function handleSpeechNotify(payload: { text: string; tone?: 'info' | 'success' |
 }
 
 async function handleUploadSpeechImage(file: File): Promise<string> {
+    if (!beginWrite()) throw new Error('请等待同步完成后再上传')
     uploadingSpeechImage.value = true
     try {
         const form = new FormData()
@@ -718,6 +791,7 @@ async function handleUploadSpeechImage(file: File): Promise<string> {
         if (!url) throw new Error('图片上传失败')
         return url
     } finally {
+        writing.value = false
         uploadingSpeechImage.value = false
     }
 }
@@ -728,6 +802,7 @@ async function handleSaveSpeech(payload: SpeechSavePayload) {
         showNotice('正文或手写稿照片至少填写一项', 'error')
         return
     }
+    if (!beginWrite()) return
     savingSpeech.value = true
     try {
         const result = await prepRequest<{ speeches: SpeechesBlock }>(
@@ -741,12 +816,13 @@ async function handleSaveSpeech(payload: SpeechSavePayload) {
     } catch (error) {
         showNotice(error instanceof Error ? error.message : '致辞保存失败', 'error')
     } finally {
+        writing.value = false
         savingSpeech.value = false
     }
 }
 
 async function handleSaveMeta(payload: MetaSavePayload) {
-    if (!token.value) return
+    if (!beginWrite()) return
     savingMeta.value = true
     try {
         const result = await prepRequest<{
@@ -761,11 +837,13 @@ async function handleSaveMeta(payload: MetaSavePayload) {
     } catch (error) {
         showNotice(error instanceof Error ? error.message : '信息保存失败', 'error')
     } finally {
+        writing.value = false
         savingMeta.value = false
     }
 }
 
 onMounted(() => {
+    window.addEventListener('beforeunload', warnBeforeUnload)
     const queryToken = Array.isArray(route.query.token) ? route.query.token[0] : route.query.token
     const queryTab = Array.isArray(route.query.tab) ? route.query.tab[0] : route.query.tab
     if (queryTab === 'timeline' || queryTab === 'materials' || queryTab === 'speech' || queryTab === 'meta') {
@@ -782,6 +860,9 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+    generation++
+    readinessSeq++
+    window.removeEventListener('beforeunload', warnBeforeUnload)
     if (noticeTimer !== null) window.clearTimeout(noticeTimer)
 })
 </script>

@@ -75,7 +75,8 @@ class WeddingLiveController extends BaseApiController
             return WeddingLiveExecutionService::advanceLiveSceneByStaff(
                 $this->orderIdParam(),
                 (int)$this->request->param('scene_no', 0),
-                $this->requireStaffId()
+                $this->requireStaffId(),
+                (int)$this->request->param('expected_version_no', 0)
             );
         });
     }
@@ -238,7 +239,8 @@ class WeddingLiveController extends BaseApiController
         return $this->guard(function (): array {
             return WeddingLiveExecutionService::advanceLiveSceneByPadCode(
                 trim((string)$this->request->param('pad_code', '')),
-                (int)$this->request->param('scene_no', 0)
+                (int)$this->request->param('scene_no', 0),
+                (int)$this->request->param('expected_version_no', 0)
             );
         });
     }

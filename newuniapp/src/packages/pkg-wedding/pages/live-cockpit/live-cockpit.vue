@@ -22,6 +22,9 @@
             </view>
 
             <template v-else-if="cockpit">
+                <button v-if="versionChanged" @tap="confirmVersionChange">
+                    执行版已变化，已暂停推进，点此核对新版
+                </button>
                 <!-- 紧凑场次顶眉 + 同步呼吸态 + 防息屏开关 -->
                 <view class="head">
                     <view class="head__left">
@@ -283,6 +286,21 @@ const generatedExpireAt = ref(0)
 const uploading = ref(false)
 const publishing = ref(false)
 
+const versionChanged = ref(false)
+const executionVersion = computed(() => Number(cockpit.value?.program?.version_no || 0))
+
+function confirmVersionChange() {
+    uni.showModal({
+        title: '更新现场执行版',
+        content: '当前为 V' + executionVersion.value + '。请与团队核对，刷新后按最新环节继续。',
+        confirmText: '刷新版本',
+        success: ({ confirm }) => {
+            if (!confirm || !versionChanged.value) return
+            void load()
+        }
+    })
+}
+
 const sync = useLiveSync({
     intervalMs: 4000,
     fetchState: ({ programRev, timelineRev, propsRev, timelineAt, propsAt }) => {
@@ -298,6 +316,14 @@ const sync = useLiveSync({
     },
     onState: (state) => {
         if (!cockpit.value) return
+        if (
+            state.execution_version != null &&
+            Number(state.execution_version) !== executionVersion.value
+        ) {
+            versionChanged.value = true
+            return
+        }
+        if (versionChanged.value) return
         const remoteScene = Number(state.current_live_scene_no || 0)
         if (remoteScene !== liveSceneNo.value) {
             liveSceneNo.value = remoteScene
@@ -446,7 +472,7 @@ function toggleKeepScreen() {
 
 function manualRefresh() {
     void sync.tick()
-    toast.info('已同步最新现场状态')
+    if (versionChanged.value) confirmVersionChange()
 }
 
 function ensureShiftFrom() {
@@ -466,11 +492,13 @@ async function load() {
         loadError.value = '缺少订单参数'
         return
     }
+    sync.stop()
     loading.value = true
     loadError.value = ''
     try {
         const data = await getWeddingLiveCockpit({ order_id: orderId.value })
         cockpit.value = data
+        versionChanged.value = false
         liveSceneNo.value = Number(data.program?.current_live_scene_no || 0)
         const defRole = normalizeRole(String(data.role_context?.default_role || 'mc'))
         activeRole.value = defRole
@@ -488,6 +516,7 @@ async function load() {
 }
 
 async function advanceTo(sceneNo: number) {
+    if (versionChanged.value) return confirmVersionChange()
     if (sceneBusy.value) return
     sceneBusy.value = true
     sync.markLocalMutation()
@@ -495,7 +524,11 @@ async function advanceTo(sceneNo: number) {
     liveSceneNo.value = sceneNo
     if (cockpit.value?.program) cockpit.value.program.current_live_scene_no = sceneNo
     try {
-        const res = await advanceWeddingLiveScene({ order_id: orderId.value, scene_no: sceneNo })
+        const res = await advanceWeddingLiveScene({
+            order_id: orderId.value,
+            scene_no: sceneNo,
+            expected_version_no: executionVersion.value
+        })
         const cur = Number(res?.current_live_scene_no)
         liveSceneNo.value = Number.isFinite(cur) ? cur : sceneNo
         if (cockpit.value?.program) cockpit.value.program.current_live_scene_no = liveSceneNo.value

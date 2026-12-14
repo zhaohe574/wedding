@@ -35,6 +35,18 @@ jobs:
         run: |
           set -euo pipefail
           find server/app server/config server/database server/route server/public/install -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: 后端单元与婚礼独立库测试
+        run: |
+          set -euo pipefail
+          for file in server/tests/unit/*Test.php; do
+            php "$file"
+          done
+      - name: 录单、客户、迁移、素材与退款恢复
+        run: |
+          set -euo pipefail
+          for suite in StaffManualOrder CrmWorkflow SchemaMigrationGuard MaterialCriticalScan RefundDispatchRecovery; do
+            php "server/tests/regression/${suite}Test.php"
+          done
       - name: Payment schedule regression
         run: php server/tests/regression/PaymentScheduleReliabilityTest.php
       - name: Material scope regression
@@ -112,6 +124,11 @@ jobs:
       - run: cp .env.example .env
       - run: npm run quality
       - run: npm run build:check
+      - name: 备婚与现场换版浏览器回归
+        run: |
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+          python tests/wedding_flows.py
 
   root-contract-checks:
     name: Root contract checks
@@ -120,7 +137,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
+      - name: 多端行为回归和数据库结构检查
+        run: |
+          node --test admin/tests/*.test.mjs pc/tests/*.test.mjs newuniapp/tests/*.test.mjs tests/qa/*.test.mjs
+          npm run schema:check
       - name: Run contract checks
         run: npm run qa:contracts
 

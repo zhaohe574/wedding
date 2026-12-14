@@ -19,7 +19,7 @@ use think\facade\Db;
  * 用法：
  *   php server/think schema:migrate                  # 只读预检（打印待执行清单）
  *   php server/think schema:migrate --status         # 仅打印台账状态
- *   php server/think schema:migrate --mark-baseline  # 把 in_baseline 项补登记为 baseline
+ *   php server/think schema:migrate --verify         # 只读核对安装基线
  *   php server/think schema:migrate --apply          # 顺序执行待跑迁移并登记台账
  *
  * 纯静态可无库单测的方法（不触库）：
@@ -32,7 +32,8 @@ class SchemaMigrate extends Command
     {
         $this->setName('schema:migrate')
             ->addOption('apply', null, Option::VALUE_NONE, '执行待跑迁移并登记台账（默认只读预检）')
-            ->addOption('mark-baseline', null, Option::VALUE_NONE, '将清单中 in_baseline=true 的项补登记入版本台账')
+            ->addOption('mark-baseline', null, Option::VALUE_NONE, '已停用，禁止跳过存量库迁移')
+            ->addOption('verify', null, Option::VALUE_NONE, '只读核对基线表、字段、索引及头衔菜单')
             ->addOption('status', null, Option::VALUE_NONE, '仅打印台账状态')
             ->setDescription('基于迁移清单查看或顺序执行数据库迁移并维护版本台账');
     }
@@ -195,6 +196,12 @@ class SchemaMigrate extends Command
         $markBaseline = (bool)$input->getOption('mark-baseline');
         $statusOnly = (bool)$input->getOption('status');
 
+        $verify = (bool)$input->getOption('verify');
+        if ($markBaseline || (int)$apply + (int)$statusOnly + (int)$verify > 1) {
+            $output->error('禁止批量补登基线。--status、--verify、--apply 只能单独使用。');
+            return 1;
+        }
+
         $serverRoot = root_path();
         $migrationsDir = $serverRoot . 'database' . DIRECTORY_SEPARATOR . 'migrations';
         $manifestPath = $serverRoot . 'database' . DIRECTORY_SEPARATOR . 'migrations_manifest.php';
@@ -234,49 +241,22 @@ class SchemaMigrate extends Command
         }
         $ledgerTable = $prefix . 'schema_migrations';
 
-        // 确保版本台账表存在
-        Db::execute($this->ledgerDdl($ledgerTable));
-
-        // 读出已应用集合
-        $applied = [];
-        try {
-            foreach (Db::query("SELECT `migration` FROM `{$ledgerTable}`") as $row) {
-                $applied[] = (string)($row['migration'] ?? '');
-            }
-        } catch (\Throwable $e) {
-            // 表刚建，尚无数据行
-        }
-
-        // --status 仅打印台账状态
-        if ($statusOnly) {
-            $output->writeln('迁移台账：' . $ledgerTable);
-            $output->writeln('清单迁移数：' . count($manifest) . '　已登记：' . count($applied));
-            if ($applied) {
-                foreach ($applied as $name) {
-                    $output->writeln('  [applied] ' . $name);
-                }
-            }
-            return 0;
-        }
-
-        // --mark-baseline 补登记 in_baseline 项
-        if ($markBaseline) {
-            $count = 0;
-            foreach ($manifest as $item) {
-                if (empty($item['in_baseline'])) {
-                    continue;
-                }
-                $name = (string)($item['name'] ?? '');
-                $count += $this->insertLedger($ledgerTable, $name, 1, 'baseline', $migrationsDir);
-            }
-            $output->writeln('<info>已登记 ' . $count . ' 条基线迁移记录</info>');
-            return 0;
-        }
-
+        $exists = Db::query('SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?', [$ledgerTable]);
+        $applied = $exists ? array_column(Db::query("SELECT migration FROM `{$ledgerTable}`"), 'migration') : [];
         $pending = self::planPendingMigrations($manifest, $applied);
+        if ($verify) {
+            return $this->verifyBaseline($prefix, $output);
+        }
+        if ($statusOnly) {
+            $output->writeln('迁移台账：' . $ledgerTable . (!$exists ? '（尚未创建）' : ''));
+            $output->writeln('清单迁移数：' . count($manifest) . '　已登记：' . count($applied));
+            foreach ($applied as $name) {
+                $output->writeln('  [applied] ' . $name);
+            }
+        }
         if (!$pending) {
-            $output->writeln('<info>无待执行迁移，台账已是最新。</info>');
-            return 0;
+            $output->writeln('无待执行迁移，正在核对基线。');
+            return $this->verifyBaseline($prefix, $output);
         }
 
         $output->writeln('待执行迁移 ' . count($pending) . ' 项：');
@@ -284,20 +264,21 @@ class SchemaMigrate extends Command
             $output->writeln('  - ' . ($item['name'] ?? '') . '（' . ($item['type'] ?? '') . '）');
         }
 
+        if (!$statusOnly && in_array('20261108_privacy_policy_refresh.php', array_column($pending, 'name'), true)
+            && !Db::name('config')->where(['type' => 'agreement', 'name' => 'privacy_content'])->find()) {
+            $output->error('迁移前请先在后台保存经确认的隐私政策，缺少 agreement.privacy_content。');
+            return 1;
+        }
         if (!$apply) {
             $output->writeln('');
             $output->writeln('<comment>只读预检完成；确认无误后追加 --apply 执行。</comment>');
             return 0;
         }
 
-        // 计算本次批次号
-        $batch = 1;
-        try {
-            $maxBatch = (int)(Db::query("SELECT MAX(`batch`) AS b FROM `{$ledgerTable}`")[0]['b'] ?? 0);
-            $batch = $maxBatch + 1;
-        } catch (\Throwable $e) {
-            $batch = 1;
+        if (!$exists) {
+            Db::execute($this->ledgerDdl($ledgerTable));
         }
+        $batch = 1 + (int)Db::query("SELECT MAX(batch) AS b FROM `{$ledgerTable}`")[0]['b'];
 
         foreach ($pending as $item) {
             $name = (string)($item['name'] ?? '');
@@ -327,7 +308,63 @@ class SchemaMigrate extends Command
             $this->insertLedger($ledgerTable, $name, $batch, 'migrated', $migrationsDir);
         }
 
+        if ($this->verifyBaseline($prefix, $output) !== 0) {
+            return 1;
+        }
         $output->writeln('<info>迁移执行完成，共 ' . count($pending) . ' 项。</info>');
+        return 0;
+    }
+
+    /** 按安装脚本核对必需对象。保留存量库额外列和索引。 */
+    private function verifyBaseline(string $prefix, Output $output): int
+    {
+        $sql = (string)file_get_contents(root_path() . 'public/install/db/like.sql');
+        $count = preg_match_all('/CREATE TABLE (?:IF NOT EXISTS )?`la_(\w+)`\s*\((.*?)\)\s*ENGINE\s*=/is', $sql, $tables, PREG_SET_ORDER);
+        if (!$count || $count !== preg_match_all('/^CREATE TABLE /mi', $sql)) {
+            $output->error('无法完整解析安装基线');
+            return 1;
+        }
+        $columns = $indexes = $missing = [];
+        foreach (Db::query('SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()') as $row) {
+            $columns[$row['TABLE_NAME']][$row['COLUMN_NAME']] = true;
+        }
+        foreach (Db::query('SELECT TABLE_NAME, INDEX_NAME, NON_UNIQUE, COLUMN_NAME, SUB_PART FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() ORDER BY SEQ_IN_INDEX') as $row) {
+            $indexes[$row['TABLE_NAME']][$row['INDEX_NAME']][(int)$row['NON_UNIQUE']][] =
+                $row['COLUMN_NAME'] . ($row['SUB_PART'] === null ? '' : '(' . $row['SUB_PART'] . ')');
+        }
+        foreach ($tables as [, $name, $body]) {
+            $table = $prefix . $name;
+            if (!isset($columns[$table])) {
+                $missing[] = $table;
+                continue;
+            }
+            foreach (explode("\n", $body) as $line) {
+                $line = trim($line);
+                if (preg_match('/^`(\w+)`/', $line, $m) && !isset($columns[$table][$m[1]])) {
+                    $missing[] = $table . '.' . $m[1];
+                } elseif (preg_match('/^(PRIMARY KEY|(?:UNIQUE )?KEY `([^`]+)`)\s*\((.+)\)/i', $line, $m)) {
+                    $key = $m[2] ?: 'PRIMARY';
+                    $parts = explode(',', str_replace(['`', ' '], '', $m[3]));
+                    if (($indexes[$table][$key][(int)str_starts_with($line, 'KEY ')] ?? []) !== $parts) {
+                        $missing[] = $table . ' 索引 ' . $key;
+                    }
+                }
+            }
+        }
+        if (!$missing) {
+            $menu = Db::name('system_menu')->where('perms', 'ops.staffBadge/lists')->value('id');
+            $actions = $menu ? Db::name('system_menu')->where('pid', $menu)->column('perms') : [];
+            foreach (['detail', 'add', 'edit', 'delete', 'changeStatus', 'all', 'styleOptions'] as $action) {
+                if (!in_array('ops.staffBadge/' . $action, $actions, true)) {
+                    $missing[] = 'ops.staffBadge/' . $action;
+                }
+            }
+        }
+        if ($missing) {
+            $output->error('安装基线缺失或不一致，请核对历史台账及迁移：' . implode('，', $missing));
+            return 1;
+        }
+        $output->writeln('<info>已核对 ' . $count . ' 张表的字段、索引及官方头衔菜单。</info>');
         return 0;
     }
 

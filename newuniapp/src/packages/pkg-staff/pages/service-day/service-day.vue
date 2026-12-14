@@ -112,7 +112,25 @@
                     </view>
                 </view>
 
-                <!-- 当日自检清单（本地按日期持久化） -->
+                <base-card v-if="priorityOrder" compact class="checklist-card">
+                    <view class="checklist__head">
+                        <text class="checklist__title">{{
+                            priorityOrder.contact_name || priorityOrder.order_sn
+                        }}</text>
+                        <base-button
+                            :text="priorityAction"
+                            variant="ink"
+                            size="sm"
+                            :block="false"
+                            @click="openPriorityOrder"
+                        />
+                    </view>
+                    <text v-if="priorityOrder.service_address" class="sub-block__meta">{{
+                        priorityOrder.service_address
+                    }}</text>
+                </base-card>
+
+                <!-- 当日自检清单按账号和日期持久化 -->
                 <base-card compact class="checklist-card">
                     <view class="checklist__head">
                         <text class="checklist__title">当日执行自检清单</text>
@@ -542,6 +560,7 @@
  */
 import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import { onLoad, onShareAppMessage, onShow } from '@dcloudio/uni-app'
+import { useUserStore } from '@/stores/user'
 import {
     ORDER_STATUS_NAME_MAP,
     ORDER_STATUS_TONE,
@@ -587,6 +606,7 @@ const {
     onGuardAction
 } = useStaffGuard(() => init(true))
 
+const userStore = useUserStore()
 const activeDate = ref('')
 const today = ref('')
 const panel = ref<StaffServiceDayPanel | null>(null)
@@ -608,6 +628,27 @@ let firstShow = true
 
 const rawError = ref<unknown>(null)
 const view = computed(() => resolveErrorView(rawError.value as any, { hasForm: false }))
+
+const priorityOrder = computed(() => {
+    const orders = panel.value?.orders || []
+    return (
+        orders.find((item) => item.can_staff_complete) ||
+        orders.find((item) => item.can_staff_start) ||
+        orders.find((item) => item.can_staff_confirm)
+    )
+})
+const priorityAction = computed(() => {
+    const item = priorityOrder.value
+    if (item?.can_staff_complete && !isCommercialOrder(item)) return '进入现场作战舱'
+    return item?.can_staff_confirm ? '查看待确认订单' : '查看履约订单'
+})
+
+function openPriorityOrder() {
+    const item = priorityOrder.value
+    if (!item) return
+    if (item.can_staff_complete && !isCommercialOrder(item)) goLiveCockpit(item.order_id)
+    else goOrderDetail(item.order_id)
+}
 
 const upcomingDates = computed(() => {
     const dates = panel.value?.upcoming_dates || []
@@ -662,7 +703,7 @@ onUnmounted(() => {
 })
 
 function checklistStorageKey(dateStr: string): string {
-    return `staff_service_day_checks:${dateStr}`
+    return `staff_service_day_checks:${userStore.userId}:${dateStr}`
 }
 
 function loadChecklist(dateStr: string): void {
@@ -744,8 +785,10 @@ function isTabooHighlight(item: StaffServiceDayQuestionnaireHighlight): boolean 
     return /避讳|忌讳|禁忌|敏感|雷区/.test(combined)
 }
 
+let fetchSeq = 0
 async function fetchPanel(): Promise<void> {
     if (!guardAllowed.value) return
+    const seq = ++fetchSeq
     loading.value = true
     error.value = false
     rawError.value = null
@@ -753,6 +796,7 @@ async function fetchPanel(): Promise<void> {
         const res = await getStaffServiceDayPanel(
             activeDate.value ? { date: activeDate.value, range_days: 7 } : { range_days: 7 }
         )
+        if (seq !== fetchSeq) return
         panel.value = res
         today.value = res.today
         if (!activeDate.value) {
@@ -760,10 +804,11 @@ async function fetchPanel(): Promise<void> {
         }
         loadChecklist(res.date)
     } catch (e) {
+        if (seq !== fetchSeq) return
         rawError.value = e
         error.value = true
     } finally {
-        loading.value = false
+        if (seq === fetchSeq) loading.value = false
     }
 }
 

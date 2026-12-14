@@ -486,4 +486,12 @@ return [
         'depends_on' => ['20261209_wedding_execution_suite.php'],
         'summary' => '订单婚礼增派协同人员索引表 order_wedding_collaborator（替代 JSON LIKE 扫描）',
     ],
+    [
+        'name' => '20261216_staff_badge_menu_repair.sql',
+        'type' => 'sql',
+        'category' => 'permission',
+        'in_baseline' => true,
+        'depends_on' => ['20261207_staff_admin_badges_and_team_badge.php'],
+        'summary' => '补齐官方头衔父菜单和七项操作',
+    ],
 ];

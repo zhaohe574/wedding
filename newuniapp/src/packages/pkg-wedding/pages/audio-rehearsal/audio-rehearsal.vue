@@ -587,12 +587,20 @@ function previewCandidate(track: WeddingMusicTrackDto, sec: number) {
     engine.playCue({ url: track.audio_url, title: track.title, cueSec: sec })
 }
 
+function editParams() {
+    return {
+        ...params(),
+        expected_version_no: Number(program.value?.version_no || 0),
+        expected_content_hash: program.value?.content_hash || ''
+    }
+}
+
 async function chooseCandidate(track: WeddingMusicTrackDto) {
     if (swappingId.value) return
     swappingId.value = track.id
     try {
         const res = await swapWeddingTrack({
-            ...params(),
+            ...editParams(),
             act_index: swapActIndex.value,
             audio_block_index: swapBlockIndex.value,
             candidate_track_id: track.id
@@ -612,7 +620,7 @@ async function submitFeedback(sceneNo: number, status: 'locked' | 'comment', com
     submittingFeedback.value = true
     try {
         const res = await submitWeddingSceneFeedback({
-            ...params(),
+            ...editParams(),
             scene_no: sceneNo,
             confirm_status: status,
             ...(comment ? { comment } : {})
@@ -638,7 +646,7 @@ async function markAllSatisfied() {
     if (locked.value || batchBusy.value) return
     batchBusy.value = true
     try {
-        const res = await batchConfirmWeddingScenes(params())
+        const res = await batchConfirmWeddingScenes(editParams())
         workspace.value = res.workspace
         program.value = res.program
         haptic('medium')

@@ -80,18 +80,21 @@
             <view v-if="hub?.readiness" class="check stagger" style="--i: 1">
                 <template v-if="todoChips.length">
                     <view
-                        v-for="chip in todoChips"
+                        v-for="(chip, index) in todoChips"
                         :key="chip.key"
                         class="check__pill press-spring"
+                        :class="{ 'check__pill--next': index === 0 }"
                         @tap="goChip(chip.key)"
                     >
-                        <text class="check__t">{{ chip.label }}</text>
+                        <text class="check__t"
+                            >{{ index === 0 ? '下一项 · ' : '' }}{{ chip.label }}</text
+                        >
                         <tn-icon name="right" :size="16" />
                     </view>
                 </template>
                 <view v-else class="check__pill check__pill--ok">
                     <tn-icon name="check" :size="18" />
-                    <text class="check__t">备婚核心项已就绪</text>
+                    <text class="check__t">当前待办已完成</text>
                 </view>
             </view>
 
@@ -256,7 +259,7 @@
 
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
-import { onLoad, onShareAppMessage } from '@dcloudio/uni-app'
+import { onLoad, onShareAppMessage, onShow } from '@dcloudio/uni-app'
 import type { WeddingCeremonyProgramDto, WeddingKinRole } from '@shared/contracts'
 import { formatDate, parseDateValue } from '@shared/utils/format'
 import {
@@ -276,7 +279,7 @@ interface KinCardConfig {
 }
 
 type KinSide = 'all' | 'groom' | 'bride'
-type ReadinessKey = 'address' | 'keeper' | 'material' | 'speech' | 'meta'
+type ReadinessKey = 'rehearsal' | 'address' | 'keeper' | 'material' | 'speech' | 'meta'
 
 const SIDE_OPTIONS: Array<{ value: KinSide; label: string }> = [
     { value: 'all', label: '全部' },
@@ -313,6 +316,9 @@ const todoChips = computed<Array<{ key: ReadinessKey; label: string }>>(() => {
     const pendingSpeech = Number(readiness.pending_speech_count || 0)
     if (missingAddress > 0) chips.push({ key: 'address', label: `缺地址 ${missingAddress}` })
     if (unboundCritical > 0) chips.push({ key: 'keeper', label: `待绑保管人 ${unboundCritical}` })
+    if (hub.value?.rehearsal?.ceremony_status === 'published') {
+        chips.push({ key: 'rehearsal', label: '核对仪式流程' })
+    }
     if (pendingMaterial > 0) chips.push({ key: 'material', label: `待备物资 ${pendingMaterial}` })
     if (pendingSpeech > 0) chips.push({ key: 'speech', label: `待交致辞 ${pendingSpeech}` })
     if (!readiness.meta_ready) chips.push({ key: 'meta', label: '待核避讳' })
@@ -403,20 +409,27 @@ function workspaceQuery() {
     return token.value ? `token=${encodeURIComponent(token.value)}` : `order_id=${orderId.value}`
 }
 
+let loadSeq = 0
 async function load() {
-    loading.value = true
+    const seq = ++loadSeq
+    loading.value = !hub.value
+    errorText.value = ''
     try {
-        hub.value = await getWeddingCoupleHub(params())
+        const next = await getWeddingCoupleHub(params())
+        if (seq !== loadSeq) return
+        hub.value = next
         try {
             const detail = await getWeddingProgramDetail(params())
-            program.value = detail?.program || null
+            if (seq === loadSeq) program.value = detail?.program || null
         } catch {
-            program.value = null
+            if (seq === loadSeq) program.value = null
         }
     } catch (err: any) {
+        if (seq !== loadSeq) return
         errorText.value = String(err?.message || '加载失败，请重试')
+        if (hub.value) toast.info('待办未刷新，当前显示上次记录')
     } finally {
-        loading.value = false
+        if (seq === loadSeq) loading.value = false
     }
 }
 
@@ -462,6 +475,7 @@ function goMeta() {
 }
 
 function goChip(key: ReadinessKey) {
+    if (key === 'rehearsal') return goRehearsal()
     const query = workspaceQuery()
     if (key === 'address') {
         uni.navigateTo({
@@ -534,6 +548,10 @@ onLoad((options: any) => {
         return
     }
     void load()
+})
+
+onShow(() => {
+    if (hub.value && !loading.value) void load()
 })
 
 onShareAppMessage((res: any) => {
@@ -1139,6 +1157,19 @@ onShareAppMessage((res: any) => {
     background: var(--c-warning-bg);
     border: 1rpx solid var(--c-warning-border);
     color: var(--c-warning);
+}
+
+.check__pill--next {
+    width: 100%;
+    justify-content: space-between;
+    padding: var(--sp-2) var(--sp-3);
+    border-color: var(--c-active-border);
+    color: var(--c-active-fg);
+    background: var(--c-active-bg);
+
+    .check__t {
+        font-size: var(--fs-xs);
+    }
 }
 
 .check__pill--ok {

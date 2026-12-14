@@ -432,10 +432,11 @@ try {
 
     // 2.6 换歌白名单：非法 ID 拒绝，合法候选切换并标记 swapped
     $expectRuntime(static function () use ($shareToken): void {
-        WeddingWorkspaceService::coupleSwapTrack($shareToken, 0, 0, 0, 0, 99999999);
+        WeddingWorkspaceService::coupleSwapTrack($shareToken, 0, 0, 0, 0, 99999999, 1, WeddingWorkspaceService::getCoupleProgramDetail($shareToken)['program']['content_hash']);
     }, '非备选清单内的曲目 ID 被拒绝');
 
-    $swapped = WeddingWorkspaceService::coupleSwapTrack($shareToken, 0, 0, 0, 0, (int)$trackB['id']);
+    $swapped = WeddingWorkspaceService::coupleSwapTrack($shareToken, 0, 0, 0, 0, (int)$trackB['id'], 1, WeddingWorkspaceService::getCoupleProgramDetail($shareToken)['program']['content_hash']);
+    $expectRuntime(static fn () => WeddingWorkspaceService::coupleSceneFeedback($shareToken, 0, 0, 2, 'comment', '旧内容', 1, $program['content_hash']), '同版本换歌前的内容指纹失效');
     $swappedBlock = $swapped['program']['acts'][0]['audio_blocks'][0];
     $assertSame((int)$trackB['id'], (int)$swappedBlock['track_id'], '合法候选曲切换成功');
     $assertSame((string)$trackB['title'], (string)$swappedBlock['track_title'], '切换后曲目名称同步');
@@ -444,25 +445,25 @@ try {
     $assertSame('swapped', (string)$swappedBlock['scenes'][1]['confirm_status'], '换曲后整块场景均标记 swapped');
 
     // 2.7 场景反馈：恢复待定，用于验证签署时 pending -> locked
-    $feedback = WeddingWorkspaceService::coupleSceneFeedback($shareToken, 0, 0, 2, 'pending', '第二幕再想想');
+    $feedback = WeddingWorkspaceService::coupleSceneFeedback($shareToken, 0, 0, 2, 'pending', '第二幕再想想', 1, WeddingWorkspaceService::getCoupleProgramDetail($shareToken)['program']['content_hash']);
     $feedbackScenes = $feedback['program']['acts'][0]['audio_blocks'][0]['scenes'];
     $assertSame('pending', (string)$feedbackScenes[1]['confirm_status'], '场景反馈可回置待定');
     $assertSame('第二幕再想想', (string)$feedbackScenes[1]['couple_comment'], '场景反馈写入新人批注');
 
     // 2.7b 一键全满意：保留 comment，将非 comment 场景置为 locked
-    WeddingWorkspaceService::coupleSceneFeedback($shareToken, 0, 0, 2, 'comment', '这里想微调');
-    $batch = WeddingWorkspaceService::coupleBatchConfirmScenes($shareToken, 0, 0);
+    WeddingWorkspaceService::coupleSceneFeedback($shareToken, 0, 0, 2, 'comment', '这里想微调', 1, WeddingWorkspaceService::getCoupleProgramDetail($shareToken)['program']['content_hash']);
+    $batch = WeddingWorkspaceService::coupleBatchConfirmScenes($shareToken, 0, 0, 1, WeddingWorkspaceService::getCoupleProgramDetail($shareToken)['program']['content_hash']);
     $assertSame(1, (int)$batch['updated_count'], '一键全满意仅更新非批注且未满意场景');
     $batchScenes = $batch['program']['acts'][0]['audio_blocks'][0]['scenes'];
     $assertSame('locked', (string)$batchScenes[0]['confirm_status'], 'swapped 场景一键置为 locked');
     $assertSame('comment', (string)$batchScenes[1]['confirm_status'], '批注场景保持 comment 不被覆盖');
     // 恢复现场状态以继续验证 2.8 原有签署断言
-    WeddingWorkspaceService::coupleSwapTrack($shareToken, 0, 0, 0, 0, (int)$trackB['id']);
-    WeddingWorkspaceService::coupleSceneFeedback($shareToken, 0, 0, 2, 'pending', '第二幕再想想');
+    WeddingWorkspaceService::coupleSwapTrack($shareToken, 0, 0, 0, 0, (int)$trackB['id'], 1, WeddingWorkspaceService::getCoupleProgramDetail($shareToken)['program']['content_hash']);
+    WeddingWorkspaceService::coupleSceneFeedback($shareToken, 0, 0, 2, 'pending', '第二幕再想想', 1, WeddingWorkspaceService::getCoupleProgramDetail($shareToken)['program']['content_hash']);
 
     // 2.8 签署锁定终版
     $expectRuntime(static function () use ($shareToken): void {
-        WeddingWorkspaceService::coupleSceneFeedback($shareToken, 0, 0, 1, 'done', '非法状态');
+        WeddingWorkspaceService::coupleSceneFeedback($shareToken, 0, 0, 1, 'done', '非法状态', 1, WeddingWorkspaceService::getCoupleProgramDetail($shareToken)['program']['content_hash']);
     }, '非法确认状态被拒绝');
 
     $confirmed = WeddingWorkspaceService::coupleConfirmFinal($shareToken, 0, 0, '张三', 1);
@@ -474,7 +475,7 @@ try {
     $assertSame('swapped', (string)$confirmed['program']['acts'][0]['audio_blocks'][0]['scenes'][0]['confirm_status'], '已换歌场景签署后保持 swapped');
 
     $expectRuntime(static function () use ($shareToken, $trackB): void {
-        WeddingWorkspaceService::coupleSwapTrack($shareToken, 0, 0, 0, 0, (int)$trackB['id']);
+        WeddingWorkspaceService::coupleSwapTrack($shareToken, 0, 0, 0, 0, (int)$trackB['id'], 1, WeddingWorkspaceService::getCoupleProgramDetail($shareToken)['program']['content_hash']);
     }, '锁定快照后不可再换歌');
 
     // 2.8 锁定后保存草稿：自动派生 v2，不破坏 v1 锁定快照
@@ -490,6 +491,13 @@ try {
     $assertSame(1, (int)$draft['workspace']['confirmed_version'], '派生 v2 草稿后 confirmed_version 仍为 1（已定稿版本不被草稿污染）');
     $assertSame(1, (int)$draft['workspace']['live_version'], '派生 v2 草稿后 live_version 仍为 1（现场执行版本不被草稿污染）');
 
+    $assertSame('confirmed', WeddingWorkspaceService::getCoupleHubData($shareToken)['rehearsal']['ceremony_status'], '新草稿不改变新人已签状态');
+    $assertSame('confirmed', WeddingWorkspaceService::getCoupleProgramDetail($shareToken)['workspace']['ceremony_status'], '彩排页仍显示已签版本');
+    WeddingWorkspaceService::publishProgram($orderId, $staffOperator, false);
+    $v2 = WeddingWorkspaceService::getCoupleProgramDetail($shareToken)['program'];
+    $expectRuntime(static fn () => WeddingWorkspaceService::coupleSceneFeedback($shareToken, 0, 0, 2, 'comment', '过期批注', 1, $v2['content_hash']), '旧版本不能写同号场景');
+    $expectRuntime(static fn () => WeddingWorkspaceService::coupleBatchConfirmScenes($shareToken, 0, 0, 1, $v2['content_hash']), '旧版本不能批量确认');
+    $assertSame($v2['content_hash'], WeddingWorkspaceService::getCoupleProgramDetail($shareToken)['program']['content_hash'], '拒绝后内容未变');
     $v1Row = OrderCeremonyProgram::where('workspace_id', (int)$draft['workspace']['id'])
         ->where('version_no', 1)
         ->find();

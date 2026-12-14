@@ -53,6 +53,9 @@
             </view>
 
             <template v-else-if="cockpit">
+                <button v-if="versionChanged" @tap="confirmVersionChange">
+                    执行版已变化，已暂停推进，点此核对新版
+                </button>
                 <!-- 紧凑演播顶眉 -->
                 <view class="head">
                     <view class="head__left">
@@ -86,7 +89,8 @@
                 <view class="offline">
                     <view v-if="isOfflineFallback" class="offline__fallback">
                         <text class="offline__fallback-t"
-                            >离线兜底 · V{{ offlineVersionNo || 1 }} · 已加载本地清单与音轨</text
+                            >离线兜底 · V{{ offlineVersionNo || 1 }} ·
+                            {{ offlineReady ? '清单与音轨已校验' : '资料不完整' }}</text
                         >
                         <view class="offline__reconnect press-spring" @tap="load()">
                             <text class="offline__reconnect-t">重连</text>
@@ -96,9 +100,14 @@
                         <view class="offline__info">
                             <view
                                 class="offline__dot"
-                                :class="{ 'is-ready': totalTracks > 0 && cachedCount >= totalTracks }"
+                                :class="{ 'is-ready': offlineReady && !versionChanged }"
                             />
-                            <text class="offline__label">离线音轨</text>
+                            <text class="offline__label"
+                                >V{{ executionVersion }} ·
+                                {{
+                                    offlineReady && !versionChanged ? '离线就绪' : '离线音轨'
+                                }}</text
+                            >
                             <text class="offline__num t-num">{{ cachedCount }}/{{ totalTracks }}</text>
                             <text v-if="cacheSizeLabel" class="offline__size t-num">{{ cacheSizeLabel }}</text>
                         </view>
@@ -118,7 +127,7 @@
                                 <text class="offline__btn-t">{{
                                     downloading
                                         ? `${downloadInfo.percent}%`
-                                        : cachedCount >= totalTracks && totalTracks > 0
+                                        : offlineReady && !versionChanged
                                         ? '校验缓存'
                                         : '离线缓存本场'
                                 }}</text>
@@ -254,6 +263,7 @@
 </template>
 
 <script setup lang="ts">
+import { isOfflineCockpitReady } from '../../composables/offline-cockpit-store'
 import { computed, onMounted, ref } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import type { WeddingDirectorCue, WeddingMaterialPropDto } from '@shared/contracts'
@@ -325,6 +335,25 @@ const propBusyId = ref(0)
 /** 会话代次：切场 / 退场 / 卸载时递增，异步返回后据此丢弃过期结果 */
 let sessionGen = 0
 
+const versionChanged = ref(false)
+const executionVersion = computed(() => Number(cockpit.value?.program?.version_no || 0))
+
+function confirmVersionChange() {
+    uni.showModal({
+        title: '更新现场执行版',
+        content:
+            '当前为 V' +
+            executionVersion.value +
+            '。请与团队核对，刷新后按最新环节继续。刷新将停止正在播放的音轨。',
+        confirmText: '刷新版本',
+        success: ({ confirm }) => {
+            if (!confirm || !versionChanged.value) return
+            engine.reset()
+            void load()
+        }
+    })
+}
+
 const sync = useLiveSync({
     intervalMs: 4000,
     fetchState: ({ programRev, timelineRev, propsRev, timelineAt, propsAt }) => {
@@ -352,6 +381,14 @@ const sync = useLiveSync({
     },
     onState: (state) => {
         if (!cockpit.value) return
+        if (
+            state.execution_version != null &&
+            Number(state.execution_version) !== executionVersion.value
+        ) {
+            versionChanged.value = true
+            return
+        }
+        if (versionChanged.value) return
         // 心跳成功即退出离线兜底：播音完全不中断，环节 / 道具已通过本回调同步
         if (isOfflineFallback.value) isOfflineFallback.value = false
         const remoteScene = Number(state.current_live_scene_no || 0)
@@ -438,9 +475,17 @@ function resolveCurrentScope(): OfflineCockpitScope | null {
     return null
 }
 
+const offlineReady = ref(false)
+
 function refreshCacheStats() {
     if (workspaceId.value <= 0) return
     cachedMap.value = audioCache.getCachedMap(workspaceId.value)
+    const scope = resolveCurrentScope()
+    offlineReady.value = isOfflineCockpitReady(
+        scope ? cockpitCache.loadSnapshot(scope) : null,
+        cockpit.value,
+        cachedMap.value
+    )
     cacheSizeLabel.value = audioCache.getCacheStats(workspaceId.value).formattedSize
 }
 
@@ -454,7 +499,9 @@ async function load() {
     if (mode.value === 'staff' && orderId.value <= 0) return
     if (mode.value === 'pad' && !/^[A-Za-z0-9]{8}$/.test(padCode.value)) return
     const loadGen = ++sessionGen
+    downloading.value = false
     const prevWorkspaceId = workspaceId.value
+    sync.stop()
     loading.value = true
     loadError.value = ''
     try {
@@ -468,6 +515,7 @@ async function load() {
             engine.reset()
         }
         cockpit.value = data
+        versionChanged.value = false
         liveSceneNo.value = Number(data.program?.current_live_scene_no || 0)
         isOfflineFallback.value = false
         refreshCacheStats()
@@ -478,6 +526,7 @@ async function load() {
         const scope = resolveCurrentScope()
         if (scope) {
             cockpitCache.saveSnapshot(scope, data, { lastLiveSceneNo: liveSceneNo.value })
+            refreshCacheStats()
         }
     } catch (err: any) {
         if (loadGen !== sessionGen) return
@@ -499,7 +548,9 @@ async function load() {
             // 进入后台轻量探测：网络恢复即自动退出兜底，不弹窗打断播音
             sync.resetWatermarks(cached.cockpit?.live_versions)
             sync.start(false)
-            toast.info('已进入离线兜底模式，可继续本地播音')
+            toast.info(
+                offlineReady.value ? '已进入离线模式，可继续本地播音' : '离线资料不完整，请联网校验'
+            )
             return
         }
         cockpit.value = null
@@ -527,6 +578,8 @@ async function unlock() {
 
 function backToGate() {
     sessionGen += 1
+    downloading.value = false
+    versionChanged.value = false
     engine.reset()
     sync.stop()
     liveSceneNo.value = 0
@@ -543,6 +596,7 @@ function backToGate() {
 
 /** 触发环节 Cue：无配乐环节自动平滑淡出上一曲并推进同步游标，绝不卡死 */
 function playScene(scene: WeddingLiveScene) {
+    if (versionChanged.value) return confirmVersionChange()
     haptic('medium')
     sync.markLocalMutation()
     void reportLiveScene(scene.scene_no)
@@ -609,6 +663,7 @@ async function fadeOnly() {
 }
 
 async function fadeToNext() {
+    if (versionChanged.value) return confirmVersionChange()
     if (fading.value) return
     fading.value = true
     haptic('medium')
@@ -625,6 +680,8 @@ async function fadeToNext() {
 }
 
 async function reportLiveScene(sceneNo: number) {
+    if (versionChanged.value) return
+    const gen = sessionGen
     liveSceneNo.value = sceneNo
     // 离线或在线推进环节都把游标刷回本地快照：二次强杀冷启动仍回到准确环节
     const scope = resolveCurrentScope()
@@ -632,8 +689,17 @@ async function reportLiveScene(sceneNo: number) {
     try {
         const res =
             mode.value === 'pad'
-                ? await advanceWeddingPadScene({ pad_code: padCode.value, scene_no: sceneNo })
-                : await advanceWeddingLiveScene({ order_id: orderId.value, scene_no: sceneNo })
+                ? await advanceWeddingPadScene({
+                      pad_code: padCode.value,
+                      scene_no: sceneNo,
+                      expected_version_no: executionVersion.value
+                  })
+                : await advanceWeddingLiveScene({
+                      order_id: orderId.value,
+                      scene_no: sceneNo,
+                      expected_version_no: executionVersion.value
+                  })
+        if (gen !== sessionGen || versionChanged.value) return
         const cur = Number(res?.current_live_scene_no)
         if (Number.isFinite(cur)) liveSceneNo.value = cur
     } catch {
@@ -647,24 +713,30 @@ async function startOfflineCache() {
         toast.info('本场暂未配置配乐')
         return
     }
+    if (versionChanged.value) return confirmVersionChange()
+    const generation = sessionGen
+    const scope = resolveCurrentScope()
+    const current = cockpit.value
+    if (!scope || !current) return toast.info('场次信息不完整，请刷新后再试')
     downloading.value = true
     downloadInfo.value = { done: 0, total: manifest.value.length, percent: 0, currentTitle: '' }
     try {
         const res = await audioCache.downloadAllTracks(workspaceId.value, manifest.value, (info) => {
-            downloadInfo.value = info
+                if (generation === sessionGen) downloadInfo.value = info
         })
+        if (generation !== sessionGen || current !== cockpit.value || versionChanged.value) return
         refreshCacheStats()
         if (res.unsupported) {
             toast.info('当前环境不支持本地缓存，将在线播音')
         } else {
-            // 点完离线缓存的瞬间：清单与音频一起落盘，冷启动才能完整重建播放列表
-            const scope = resolveCurrentScope()
-            if (scope && cockpit.value) {
-                cockpitCache.saveSnapshot(scope, cockpit.value, {
-                    lastLiveSceneNo: liveSceneNo.value
-                })
-            }
-            if (res.failedCount > 0) {
+            const saved = cockpitCache.saveSnapshot(scope, current, {
+                lastLiveSceneNo: liveSceneNo.value
+            })
+            refreshCacheStats()
+            if (!saved || !offlineReady.value) {
+                offlineReady.value = false
+                toast.info('执行清单或音频校验失败，请检查存储空间并重新缓存')
+            } else if (res.failedCount > 0) {
                 toast.info(`已离线 ${res.cachedCount} 首，${res.failedCount} 首失败`)
             } else {
                 haptic('medium')
@@ -672,9 +744,9 @@ async function startOfflineCache() {
             }
         }
     } catch {
-        toast.info('离线缓存异常，可继续在线播音')
+        if (generation === sessionGen) toast.info('离线缓存异常，可继续在线播音')
     } finally {
-        downloading.value = false
+        if (generation === sessionGen) downloading.value = false
     }
 }
 
@@ -759,7 +831,10 @@ onMounted(() => {
 
 onShow(() => {
     screenKeep.enable()
-    if (cockpit.value) sync.start(true)
+    if (cockpit.value) {
+        refreshCacheStats()
+        sync.start(true)
+    }
 })
 
 onHide(() => {

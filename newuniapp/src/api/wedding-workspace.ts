@@ -1,5 +1,6 @@
 import request from '@/request'
 import type {
+    WeddingRehearsalRevision,
     WeddingCeremonyProgramDto,
     WeddingCeremonyStatus,
     WeddingCoupleMemorialSummary,
@@ -317,7 +318,8 @@ export function getWeddingProgramDetail(params: { token?: string; order_id?: num
 }
 
 /** @endpoint wedding_workspace.swapTrack */
-export function swapWeddingTrack(data: {
+export function swapWeddingTrack(
+    data: WeddingRehearsalRevision & {
     token?: string
     order_id?: number
     act_index: number
@@ -331,7 +333,8 @@ export function swapWeddingTrack(data: {
 }
 
 /** @endpoint wedding_workspace.sceneFeedback */
-export function submitWeddingSceneFeedback(data: {
+export function submitWeddingSceneFeedback(
+    data: WeddingRehearsalRevision & {
     token?: string
     order_id?: number
     scene_no: number
@@ -345,7 +348,9 @@ export function submitWeddingSceneFeedback(data: {
 }
 
 /** @endpoint wedding_workspace.batchConfirmScenes */
-export function batchConfirmWeddingScenes(data: { token?: string; order_id?: number }) {
+export function batchConfirmWeddingScenes(
+    data: WeddingRehearsalRevision & { token?: string; order_id?: number }
+) {
     return request.post<WeddingSceneFeedbackResult & { updated_count: number }>(
         '/wedding_workspace/batchConfirmScenes',
         data,

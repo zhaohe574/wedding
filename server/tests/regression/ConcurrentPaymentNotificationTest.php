@@ -126,10 +126,9 @@ try {
             ]));
         }
         if ($kind === 'offline') {
-            return \app\adminapi\logic\order\OrderLogic::confirmOfflinePay([
-                'id' => $id, 'admin_id' => 1, 'pay_type' => Payment::TYPE_FULL, 'pay_amount' => 100,
-                'collection_owner' => Payment::COLLECTION_PLATFORM, 'voucher' => 'uploads/test.png',
-            ]);
+            $requestId = (int)Db::name('order_receipt_request')->where('order_id', $id)->value('id');
+            $result = \app\common\service\OrderReceiptService::audit($id, $requestId, 91002, true, '并发审核');
+            return (int)$result['payment_id'];
         }
         throw new RuntimeException('未知测试动作');
     };
@@ -233,8 +232,13 @@ try {
         ConfigService::set('order_payment', 'offline_collection_enabled', 1);
         $offlineOrder = $createOrder('CONCURRENT_OFFLINE');
         Order::where('id', $offlineOrder->id)->update(['payment_channel' => Order::PAYMENT_CHANNEL_OFFLINE]);
+        \app\common\model\auth\Admin::create(['id' => 91002, 'account' => 'receipt_audit', 'password' => 'test', 'root' => 1, 'disable' => 0]);
+        \app\common\service\OrderReceiptService::submitByAdmin(1, [
+            'order_id' => $offlineOrder->id, 'pay_type' => Payment::TYPE_FULL,
+            'collection_owner' => Payment::COLLECTION_PLATFORM, 'voucher' => 'uploads/test.png',
+        ]);
         $results = $parallel('offline', [$offlineOrder->id, $offlineOrder->id]);
-        $check(count(array_filter($results)) === 1, '线下凭证并发确认仅允许一次成功');
+        $check((int)$results[0] > 0 && $results[0] === $results[1], '线下凭证并发审核返回同一笔实收');
         $check(Payment::where('order_id', $offlineOrder->id)->where('pay_status', Payment::STATUS_PAID)->count() === 1, '线下重复确认只生成一笔实收');
 
         OaFollower::create(['user_id' => 1, 'openid' => 'oa_concurrent', 'follow_status' => OaFollower::STATUS_FOLLOWED]);

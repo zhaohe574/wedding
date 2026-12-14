@@ -83,8 +83,10 @@ php server/think admin_menu:sync --rollback=20261108B2
 php server/think schema:migrate --status         # 只读查看已执行/待执行项
 php server/think schema:migrate                  # 默认 dry-run 预检
 php server/think schema:migrate --apply          # 顺序幂等执行未登记迁移
-php server/think schema:migrate --mark-baseline  # 存量已手工跑过历史脚本的环境补登台账
+php server/think schema:migrate --verify         # 只读检查必需表、字段、索引及头衔菜单
 ```
+
+存量库禁止批量补登基线。先在备份副本演练。如预检提示缺少隐私政策，请先在后台保存经确认的政策正文。已误补登的库要对照缺项逐项核实迁移和数据，禁止直接清空台账。结构检查不覆盖字段类型、默认值及历史数据。
 
 - 零库结构差异守卫：`npm run schema:check`（`scripts/audit/check-schema-parity.mjs`，逐表逐列比对 `like.sql`、`migrations_manifest.php` 与 `migrations/*.php`）。
 

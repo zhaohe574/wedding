@@ -249,6 +249,9 @@ try {
         ],
     ], $staffOperator, false);
 
+    WeddingWorkspaceService::publishProgram($orderId, $staffOperator, false);
+    WeddingWorkspaceService::coupleConfirmFinal($shareToken, 0, 0, '测试新人', 1);
+
     // ---- 2. 8 位场控口令 ----
     $pad = WeddingLiveExecutionService::generatePadCode($orderId, $staffOperator, false, 0);
     $padCode = (string)$pad['pad_console_code'];
@@ -335,19 +338,22 @@ try {
     $assertSame(3, (new WeddingPadCodeSafeCache($ipB))->getRemainingAttempts(), '大小写不一致计入错误次数');
 
     // ---- 3. 现场环节游标推进 ----
-    $firstAdvance = WeddingLiveExecutionService::advanceLiveScene($workspaceId, 1);
+    $state = WeddingLiveExecutionService::getLiveStateByStaff($orderId, $staffOperator);
+    $assertSame(1, $state['execution_version'], '员工心跳携带执行版本');
+    $expectRuntime(static fn () => WeddingLiveExecutionService::advanceLiveSceneByPadCode($padCode, 2, 99), '错误执行版本不得推进');
+    $firstAdvance = WeddingLiveExecutionService::advanceLiveScene($workspaceId, 1, 1);
     $assertSame(1, (int)$firstAdvance['current_live_scene_no'], '游标推进到第 1 环');
     $assertSame('王五登场', (string)$firstAdvance['current_scene']['title'], '回显当前环节');
     $assertSame('赵六登场', (string)$firstAdvance['next_scene']['title'], '回显下一环节');
     $assertSame('交接区清场', (string)$firstAdvance['next_scene']['director_cue']['standby_tip'], '下一环节携带督导催场预警');
     $assertSame(1, (int)OrderCeremonyProgram::where('workspace_id', $workspaceId)->value('current_live_scene_no'), '游标持久化到最新仪式流程');
 
-    $padAdvance = WeddingLiveExecutionService::advanceLiveSceneByPadCode($padCode, 2);
+    $padAdvance = WeddingLiveExecutionService::advanceLiveSceneByPadCode($padCode, 2, 1);
     $assertSame(2, (int)$padAdvance['current_live_scene_no'], '场控码推进游标');
     $assertSame('王建国与李秀兰上台', (string)$padAdvance['next_scene']['title'], '场控码回显下一环');
     $assertSame(2, (int)OrderCeremonyProgram::where('workspace_id', $workspaceId)->value('current_live_scene_no'), '场控推进同步持久化');
 
-    $staffAdvance = WeddingLiveExecutionService::advanceLiveSceneByStaff($orderId, 3, $staffOperator, false);
+    $staffAdvance = WeddingLiveExecutionService::advanceLiveSceneByStaff($orderId, 3, $staffOperator, 1, false);
     $assertSame(3, (int)$staffAdvance['current_live_scene_no'], '服务人员推进到最后一环');
     $assertSame(null, $staffAdvance['next_scene'], '最后一环无下一环节');
 
@@ -527,6 +533,17 @@ try {
     $padLiveState = WeddingLiveExecutionService::getLiveStateByPadCode($padCode, 1, 1);
     $assertSame(3, (int)$padLiveState['current_live_scene_no'], '场控码心跳同步返回最新游标');
     $assertTrue(isset($padLiveState['materials']['lists']), 'sincePropsAt 过期时携带最新道具列表');
+
+    $since = [0, 0, $liveState['program_rev'], $liveState['timeline_rev'], $liveState['props_rev']];
+    $before = Db::getQueryTimes();
+    $unchanged = WeddingLiveExecutionService::getLiveStateByStaff($orderId, $staffOperator, false, ...$since);
+    $staffQueries = Db::getQueryTimes() - $before;
+    $before = Db::getQueryTimes();
+    $unchangedPad = WeddingLiveExecutionService::getLiveStateByPadCode($padCode, ...$since);
+    $padQueries = Db::getQueryTimes() - $before;
+    $assertSame(false, $unchanged['program_changed'], '游标无变化时员工心跳无增量');
+    $assertSame(1, $unchangedPad['execution_version'], '口令端无增量心跳仍携带执行版');
+    echo "无变更心跳查询次数：员工 {$staffQueries}，口令 {$padQueries}\n";
 
     $padFull = WeddingLiveExecutionService::getCockpitSnapshotByPadCode($padCode);
     $assertTrue(isset($padFull['live_versions']['server_time']), '快照包含 live_versions 水位');

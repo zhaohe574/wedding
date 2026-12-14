@@ -43,6 +43,7 @@ export function useBookingRoles(options: {
     const roleCandidateMap = ref<Record<string, any[]>>({})
     const roleLoadingMap = ref<Record<string, boolean>>({})
     const pendingPickRole = ref('')
+    let candidateGeneration = 0
 
     const flowRoles = computed(() =>
         roleConfigs.value.filter((r) => r?.role_key === 'butler' || r?.role_key === 'director')
@@ -124,6 +125,7 @@ export function useBookingRoles(options: {
 
     async function loadRoleCandidates(roleKey: string, force = false) {
         if (!roleKey) return
+        const generation = candidateGeneration
         if (!force && roleCandidateMap.value[roleKey]?.length) return
         if (roleLoadingMap.value[roleKey]) return
         roleLoadingMap.value = { ...roleLoadingMap.value, [roleKey]: true }
@@ -134,14 +136,18 @@ export function useBookingRoles(options: {
                 date: date.value || undefined,
                 ...regionParams(region.value)
             })
+            if (generation !== candidateGeneration) return
             roleCandidateMap.value = {
                 ...roleCandidateMap.value,
                 [roleKey]: Array.isArray(list) ? list : list?.lists || []
             }
         } catch {
+            if (generation !== candidateGeneration) return
             roleCandidateMap.value = { ...roleCandidateMap.value, [roleKey]: [] }
         } finally {
-            roleLoadingMap.value = { ...roleLoadingMap.value, [roleKey]: false }
+            if (generation === candidateGeneration) {
+                roleLoadingMap.value = { ...roleLoadingMap.value, [roleKey]: false }
+            }
         }
     }
 
@@ -230,6 +236,9 @@ export function useBookingRoles(options: {
     }
 
     function resetAllRoles() {
+        candidateGeneration++
+        pendingPickRole.value = ''
+        roleLoadingMap.value = {}
         roleCandidateMap.value = {}
         for (const key of Object.keys(rolePicked)) delete rolePicked[key]
         for (const key of Object.keys(roleWanted)) delete roleWanted[key]

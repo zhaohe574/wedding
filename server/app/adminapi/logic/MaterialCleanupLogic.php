@@ -995,11 +995,18 @@ class MaterialCleanupLogic extends BaseLogic
             return;
         }
         if (!$tableExists) {
+            if (!empty($rule['critical'])) {
+                $failedRules[] = self::formatFailedRule($rule, $table, new \RuntimeException('关键引用表缺失：' . $table));
+            }
             return;
         }
 
         try {
             $availableFields = self::existingFields($table, $fields);
+            $missing = array_diff($fields, $availableFields);
+            if (!empty($rule['critical']) && $missing) {
+                throw new \RuntimeException('关键引用字段缺失：' . implode('，', $missing));
+            }
             if (!$availableFields) {
                 return;
             }

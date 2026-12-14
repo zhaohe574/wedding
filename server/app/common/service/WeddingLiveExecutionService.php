@@ -107,10 +107,13 @@ class WeddingLiveExecutionService
         ?int $sincePropsRev = null
     ): array {
         WeddingWorkspaceAccessService::assertStaffCanAccessOrder($staffId, $orderId, $isPlatformAdmin);
-        $context = WeddingWorkspaceService::getOrInitWorkspace($orderId, $staffId, $isPlatformAdmin);
+        $workspace = OrderWeddingWorkspace::where('order_id', $orderId)->find();
+        $data = $workspace
+            ? OrderWeddingWorkspace::formatRow($workspace->toArray())
+            : WeddingWorkspaceService::getOrInitWorkspace($orderId, $staffId, $isPlatformAdmin)['workspace'];
 
         return self::assembleLiveState(
-            $context['workspace'],
+            $data,
             $sinceTimelineAt,
             $sincePropsAt,
             $sinceProgramRev,
@@ -188,31 +191,36 @@ class WeddingLiveExecutionService
      * @notes 推进最新仪式流程的现场环节游标
      * @return array{current_live_scene_no:int,current_scene:?array,next_scene:?array}
      */
-    public static function advanceLiveScene(int $workspaceId, int $sceneNo): array
+    public static function advanceLiveScene(int $workspaceId, int $sceneNo, int $expectedVersionNo): array
     {
-        $workspaceModel = OrderWeddingWorkspace::find($workspaceId);
-        if (!$workspaceModel) {
-            throw new \RuntimeException('婚礼协同主舱不存在');
-        }
+        return Db::transaction(static function () use ($workspaceId, $sceneNo, $expectedVersionNo): array {
+            $workspaceModel = OrderWeddingWorkspace::where('id', $workspaceId)->lock(true)->find();
+            if (!$workspaceModel) {
+                throw new \RuntimeException('婚礼协同主舱不存在');
+            }
 
-        $programRow = WeddingWorkspaceService::resolveExecutionProgramRow($workspaceId, $workspaceModel->toArray());
-        if (!$programRow) {
-            throw new \RuntimeException('仪式流程尚未发布执行版本');
-        }
+            $programRow = WeddingWorkspaceService::resolveExecutionProgramRow($workspaceId, $workspaceModel->toArray());
+            if (!$programRow) {
+                throw new \RuntimeException('仪式流程尚未发布执行版本');
+            }
 
-        $programDto = OrderCeremonyProgram::formatRow($programRow);
-        $scenes = self::flattenScenes($programDto);
+            if ($expectedVersionNo !== (int)$programRow['version_no']) {
+                throw new \RuntimeException('现场执行版本已变更，请暂停推进并刷新核对');
+            }
+            $programDto = OrderCeremonyProgram::formatRow($programRow);
+            $scenes = self::flattenScenes($programDto);
 
-        // 先校验目标环节合法性，不合法直接抛异常，绝不写入数据库
-        $resolved = self::resolveValidSceneTarget($scenes, $sceneNo);
+            // 先校验目标环节合法性，不合法直接抛异常，绝不写入数据库
+            $resolved = self::resolveValidSceneTarget($scenes, $sceneNo);
 
-        OrderCeremonyProgram::where('id', (int)$programRow['id'])->update([
-            'current_live_scene_no' => $resolved['current_live_scene_no'],
-            'update_time' => time(),
-        ]);
-        OrderWeddingWorkspace::bumpRevision($workspaceId, 'program_rev');
+            OrderCeremonyProgram::where('id', (int)$programRow['id'])->update([
+                'current_live_scene_no' => $resolved['current_live_scene_no'],
+                'update_time' => time(),
+            ]);
+            OrderWeddingWorkspace::bumpRevision($workspaceId, 'program_rev');
 
-        return $resolved;
+            return $resolved;
+        });
     }
 
     /**
@@ -222,19 +230,20 @@ class WeddingLiveExecutionService
         int $orderId,
         int $sceneNo,
         int $staffId,
+        int $expectedVersionNo,
         bool $isPlatformAdmin = false
     ): array {
         $context = WeddingWorkspaceService::getOrInitWorkspace($orderId, $staffId, $isPlatformAdmin);
-        return self::advanceLiveScene((int)$context['workspace']['id'], $sceneNo);
+        return self::advanceLiveScene((int)$context['workspace']['id'], $sceneNo, $expectedVersionNo);
     }
 
     /**
      * @notes 场控口令鉴权的游标推进包装
      */
-    public static function advanceLiveSceneByPadCode(string $padCode, int $sceneNo): array
+    public static function advanceLiveSceneByPadCode(string $padCode, int $sceneNo, int $expectedVersionNo): array
     {
         $workspaceModel = WeddingWorkspaceAccessService::resolveWorkspaceByPadCode($padCode);
-        return self::advanceLiveScene((int)$workspaceModel->id, $sceneNo);
+        return self::advanceLiveScene((int)$workspaceModel->id, $sceneNo, $expectedVersionNo);
     }
 
     // ------------------------------------------------------------------
@@ -952,6 +961,7 @@ class WeddingLiveExecutionService
             'program_rev' => (int)$versions['program_rev'],
             'timeline_rev' => (int)$versions['timeline_rev'],
             'props_rev' => (int)$versions['props_rev'],
+            'execution_version' => (int)($programDto['version_no'] ?? 0),
             'program_changed' => (bool)$diff['program_changed'],
             'timeline_delay_min' => $undoneDelay,
             'props_summary' => [

@@ -218,7 +218,11 @@ export function getWeddingLiveState(params: {
 }
 
 /** @endpoint wedding_live.advanceScene */
-export function advanceWeddingLiveScene(data: { order_id: number; scene_no: number }) {
+export function advanceWeddingLiveScene(data: {
+    order_id: number
+    scene_no: number
+    expected_version_no: number
+}) {
     return request.post<WeddingLiveCursorResult>('/wedding_live/advanceScene', data, {
         ...STAFF_AUTH,
         dedupe: false
@@ -338,7 +342,11 @@ export function getWeddingPadLiveState(params: {
 }
 
 /** @endpoint wedding_live.padAdvanceScene */
-export function advanceWeddingPadScene(data: { pad_code: string; scene_no: number }) {
+export function advanceWeddingPadScene(data: {
+    pad_code: string
+    scene_no: number
+    expected_version_no: number
+}) {
     return request.post<WeddingLiveCursorResult>('/wedding_live/padAdvanceScene', data, {
         ...PUBLIC_AUTH,
         dedupe: false

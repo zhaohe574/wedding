@@ -33,7 +33,14 @@ class QueryRefund extends Command
         // 阶段 1：执行已审核预约退款（逐笔隔离，单笔失败不阻断其余退款）
         try {
             $approved = Refund::where('refund_status', Refund::STATUS_APPROVED)->limit(100)->select();
-            foreach ($approved as $refund) {
+            $queue = $approved->all();
+            if (RefundItem::isTableReady()) {
+                $pendingIds = OrderRefundService::pendingWechatRefundIds();
+                if ($pendingIds) {
+                    $queue = array_merge($queue, Refund::whereIn('id', $pendingIds)->select()->all());
+                }
+            }
+            foreach ($queue as $refund) {
                 try {
                     $execResult = OrderRefundService::executeApprovedRefund($refund);
                     $success = (bool)($execResult[0] ?? false);
@@ -165,6 +172,11 @@ class QueryRefund extends Command
                     . ' out_refund_no=' . (string)($item['out_refund_no'] ?? '')
                     . ' error=' . $e->getMessage();
                 Log::error('预约订单退款查询失败：' . $msg);
+                try {
+                    OrderRefundService::flagUnverifiedDispatch((int)$item['refund_item_id'], (string)$item['out_refund_no']);
+                } catch (\Throwable $flagError) {
+                    Log::error('标记退款待核对失败：' . $flagError->getMessage());
+                }
                 if (count($errors) < 3) {
                     $errors[] = $msg;
                 }

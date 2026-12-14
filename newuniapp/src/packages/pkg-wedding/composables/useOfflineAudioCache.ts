@@ -110,7 +110,8 @@ function fileExists(fs: any, filePath: string): boolean {
     if (!filePath) return false
     try {
         fs.accessSync(filePath)
-        return true
+        const stat = fs.statSync(filePath)
+        return stat.isFile() && Number(stat.size) > 0
     } catch {
         return false
     }

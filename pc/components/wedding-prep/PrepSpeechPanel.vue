@@ -197,7 +197,6 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { ElMessageBox } from 'element-plus'
 import type {
     WeddingSpeechRole,
     WeddingSpeechSubmissionDto,
@@ -227,6 +226,7 @@ const ROLE_LABELS: Record<WeddingSpeechRole, string> = {
 }
 
 const props = defineProps<{
+    active: boolean
     submissions: Array<WeddingSpeechSubmissionDto & { role_label: string; submitted: boolean }>
     samples: WeddingDayPlanTplDto[]
     saving: boolean
@@ -410,26 +410,11 @@ function notify(text: string, tone: 'info' | 'success' | 'error' = 'info') {
     emit('notify', { text, tone })
 }
 
-function selectRole(role: WeddingSpeechRole) {
-    if (role === activeRole.value) return
-    if (!isDirty(activeRole.value)) {
-        activeRole.value = role
-        return
-    }
+defineExpose({ hasChanges: () => ROLE_ORDER.some(isDirty) })
 
-    ElMessageBox.confirm('当前角色的致辞尚未保存，切换后未保存的修改将丢失。', '切换角色', {
-        confirmButtonText: '保存并切换',
-        cancelButtonText: '放弃切换',
-        distinguishCancelAndClose: true,
-        type: 'warning'
-    })
-        .then(() => {
-            if (canSubmit.value && !props.saving) emitSave()
-            activeRole.value = role
-        })
-        .catch((action: string) => {
-            if (action === 'cancel') activeRole.value = role
-        })
+function selectRole(role: WeddingSpeechRole) {
+    // 每个角色独立保留草稿，只有明确点击保存才提交。
+    activeRole.value = role
 }
 
 function emitSave() {
@@ -537,6 +522,7 @@ async function copyAll() {
 }
 
 function onKeydown(event: KeyboardEvent) {
+    if (!props.active) return
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
         event.preventDefault()
         submit()

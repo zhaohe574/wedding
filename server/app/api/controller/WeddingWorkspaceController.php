@@ -114,7 +114,9 @@ class WeddingWorkspaceController extends BaseApiController
                 (int)$this->request->param('order_id', 0),
                 (int)$this->request->param('act_index', 0),
                 (int)$this->request->param('audio_block_index', 0),
-                (int)$this->request->param('candidate_track_id', 0)
+                (int)$this->request->param('candidate_track_id', 0),
+                (int)$this->request->param('expected_version_no', 0),
+                trim((string)$this->request->param('expected_content_hash', ''))
             );
         });
     }
@@ -131,7 +133,9 @@ class WeddingWorkspaceController extends BaseApiController
                 (int)$this->request->param('order_id', 0),
                 (int)$this->request->param('scene_no', 0),
                 trim((string)$this->request->param('confirm_status', '')),
-                trim((string)$this->request->param('comment', ''))
+                trim((string)$this->request->param('comment', '')),
+                (int)$this->request->param('expected_version_no', 0),
+                trim((string)$this->request->param('expected_content_hash', ''))
             );
         });
     }
@@ -145,7 +149,9 @@ class WeddingWorkspaceController extends BaseApiController
             return WeddingWorkspaceService::coupleBatchConfirmScenes(
                 $this->shareTokenParam(),
                 $this->userId,
-                (int)$this->request->param('order_id', 0)
+                (int)$this->request->param('order_id', 0),
+                (int)$this->request->param('expected_version_no', 0),
+                trim((string)$this->request->param('expected_content_hash', ''))
             );
         });
     }

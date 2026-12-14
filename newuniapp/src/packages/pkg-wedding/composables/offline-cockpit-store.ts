@@ -240,6 +240,34 @@ export function buildMinimalExecutableCockpit(cockpit: any): Record<string, any>
 /* 存储读写                                                             */
 /* ------------------------------------------------------------------ */
 
+/** 文件索引与实际回读的执行快照必须同时覆盖当前场次。 */
+export function isOfflineCockpitReady(
+    record: OfflineCockpitRecord | null,
+    current: any,
+    files: Record<string, string>
+): boolean {
+    const version = Number(current?.program?.version_no || 0)
+    const manifest = toArray(current?.offline_audio_manifest)
+    if (!record || !version || !manifest.length || !current?.scenes_flat?.length) return false
+    if (
+        record.workspace_id !== Number(current.workspace?.id) ||
+        record.program_version_no !== version
+    )
+        return false
+    const saved = record.cockpit
+    if (
+        Number(saved.workspace?.id) !== record.workspace_id ||
+        Number(saved.program?.version_no) !== version
+    )
+        return false
+    if (JSON.stringify(saved.scenes_flat) !== JSON.stringify(current.scenes_flat)) return false
+    if (JSON.stringify(saved.offline_audio_manifest) !== JSON.stringify(manifest)) return false
+    return (
+        manifest.every((item) => !!item.audio_url && !!files[item.audio_url]) &&
+        saved.scenes_flat.every((scene: any) => !scene.audio_url || !!files[scene.audio_url])
+    )
+}
+
 function parseStoredValue(raw: unknown): any | null {
     if (raw === null || raw === undefined || raw === '') return null
     let value: any = raw

@@ -281,7 +281,7 @@ class OrderRefundService
     public static function classifyRetryQueryDecision(?array $result, string $validationError, ?string $exceptionMessage = null): array
     {
         if ($exceptionMessage !== null) {
-            return ['action' => 'retry_same_out_refund_no', 'third_refund_no' => '', 'message' => '重试查询未确认：' . mb_substr($exceptionMessage, 0, 300), 'error' => ''];
+            return ['action' => 'abort', 'third_refund_no' => '', 'message' => '重试查询未确认：' . mb_substr($exceptionMessage, 0, 300), 'error' => '退款查询结果未知，请稍后核对，未重新发送'];
         }
         if ($validationError !== '') {
             return ['action' => 'abort', 'third_refund_no' => '', 'message' => '退款查询校验失败', 'error' => '退款查询校验失败'];
@@ -348,8 +348,11 @@ class OrderRefundService
             static function () use ($refund): array {
                 return self::claimRefundItemsForExecution($refund);
             },
-            static function (array $task): array {
-                return self::dispatchWechatRefundTask($task);
+            static function (array $task): ?array {
+                if (!self::beginWechatDispatch($task)) {
+                    return null;
+                }
+                return self::dispatchWechatRefundTask($task) + ['out_refund_no' => $task['out_refund_no']];
             },
             static function (array $claim): array {
                 return self::applyWechatRefundOutcomesAndRefresh($claim);
@@ -420,17 +423,7 @@ class OrderRefundService
                         continue;
                     }
 
-                    // 立即认领：原子置为处理中，提交后释放行锁
-                    $item->refund_status = RefundItem::STATUS_PROCESSING;
-                    $item->refund_msg = '微信退款请求中';
-                    $item->update_time = time();
-                    $item->save();
-                    if ((int)$refund->refund_status === Refund::STATUS_APPROVED) {
-                        $refund->refund_status = Refund::STATUS_PROCESSING;
-                        $refund->update_time = time();
-                        $refund->save();
-                    }
-
+                    // 此时只是构建任务。进程中断后仍为待执行，由调度重新拾取。
                     $wechatTasks[] = [
                         'item_id' => (int)$item->id,
                         'refund_id' => (int)$refund->id,
@@ -459,6 +452,65 @@ class OrderRefundService
                 'claim_errors' => $claimErrors,
             ];
         });
+    }
+
+    /** 仅在即将发送某一笔时认领该笔。同一子项只能有一个发送者。 */
+    protected static function beginWechatDispatch(array $task): bool
+    {
+        return Db::transaction(static function () use ($task): bool {
+            $refund = Refund::where('id', $task['refund_id'])->lock(true)->find();
+            if (!$refund || !in_array((int)$refund->refund_status, [Refund::STATUS_APPROVED, Refund::STATUS_PROCESSING], true)) {
+                return false;
+            }
+            $claimed = RefundItem::where([
+                'id' => $task['item_id'],
+                'refund_id' => $task['refund_id'],
+                'payment_id' => $task['payment_id'],
+                'out_refund_no' => $task['out_refund_no'],
+                'refund_amount' => $task['refund_amount'],
+                'pay_way' => Payment::WAY_WECHAT,
+                'refund_status' => RefundItem::STATUS_PENDING,
+            ])->update([
+                'refund_status' => RefundItem::STATUS_PROCESSING,
+                'refund_msg' => '微信退款请求中',
+                'update_time' => time(),
+            ]);
+            if (!$claimed) {
+                return false;
+            }
+            if ((int)$refund->refund_status === Refund::STATUS_APPROVED) {
+                $refund->refund_status = Refund::STATUS_PROCESSING;
+                $refund->update_time = time();
+                $refund->save();
+            }
+            return true;
+        });
+    }
+
+    /** 认领后长时间未能查证的单据只标记待核对，继续保留原单号查单。 */
+    public static function flagUnverifiedDispatch(int $itemId, string $number): void
+    {
+        RefundItem::where([
+            'id' => $itemId,
+            'out_refund_no' => $number,
+            'pay_way' => Payment::WAY_WECHAT,
+            'refund_status' => RefundItem::STATUS_PROCESSING,
+            'refund_msg' => '微信退款请求中',
+        ])->where('update_time', '<=', time() - 300)->update([
+            'refund_msg' => '发送结果未确认，请按原退款单号核对商户记录，勿重复退款',
+            'update_time' => time(),
+        ]);
+    }
+
+    /** 已在处理中的多笔退款，仍可能有未开始发送的子项。 */
+    public static function pendingWechatRefundIds(): array
+    {
+        return RefundItem::alias('ri')
+            ->join('refund r', 'r.id = ri.refund_id')
+            ->where('r.refund_status', Refund::STATUS_PROCESSING)
+            ->where('ri.refund_status', RefundItem::STATUS_PENDING)
+            ->where('ri.pay_way', Payment::WAY_WECHAT)
+            ->distinct(true)->limit(100)->column('ri.refund_id');
     }
 
     /**
@@ -525,8 +577,9 @@ class OrderRefundService
                 if (!$item) {
                     continue;
                 }
-                if ((int)$item->refund_status === RefundItem::STATUS_COMPLETED) {
-                    // 已被微信异步回调抢先完成，严防覆写已完成子项
+                if ((int)$item->refund_status !== RefundItem::STATUS_PROCESSING
+                    || (string)$item->out_refund_no !== (string)($outcome['out_refund_no'] ?? '')) {
+                    // 只回写本次认领的原单，不能覆盖回调终态或其他批次。
                     continue;
                 }
                 if ((int)($outcome['terminal'] ?? 0) > 0) {
@@ -620,7 +673,7 @@ class OrderRefundService
         // 事务外阶段：逐笔调用微信 queryRefund，零数据库锁
         $queryDecisions = [];
         foreach ((array)($claim['tasks'] ?? []) as $task) {
-            $queryDecisions[] = self::queryWechatRefundDecision($task);
+            $queryDecisions[] = self::queryWechatRefundDecision($task) + ['out_refund_no' => $task['out_refund_no']];
         }
 
         $applyResult = Db::transaction(static function () use ($refundId, $record, $queryDecisions, $claim): array {
@@ -646,7 +699,10 @@ class OrderRefundService
                     continue;
                 }
 
-                $action = (string)($decision['action'] ?? 'keep_processing');
+                if ((string)$item->out_refund_no !== (string)$decision['out_refund_no']) {
+                    return [false, '退款单号已变化，请重新核对'];
+                }
+                $action = (string)($decision['action'] ?? 'abort');
                 if ($action === 'abort') {
                     return [false, (string)($decision['error'] ?? '退款查询校验失败')];
                 }
@@ -682,12 +738,7 @@ class OrderRefundService
                     continue;
                 }
 
-                // retry_same_out_refund_no（网络结果未知）：保留原 out_refund_no 绝不更改
-                $item->refund_status = RefundItem::STATUS_PENDING;
-                $item->refund_msg = (string)($decision['message'] ?? '重试查询未确认');
-                $item->update_time = time();
-                $item->save();
-                $hasPending = true;
+                return [false, '无法确认退款状态，未重新发送'];
             }
 
             foreach ((array)($claim['offline_item_ids'] ?? []) as $itemId) {

@@ -693,6 +693,7 @@ class WeddingWorkspaceService
         $order = self::formatOrderBasic($orderModel->toArray());
 
         $programRow = self::resolveCoupleProgramRow((int)$workspace['id'], $workspace);
+        $workspace = self::coupleStatus($workspace, $programRow);
         $program = $programRow ? OrderCeremonyProgram::formatRow($programRow) : null;
 
         $teamCards = [];
@@ -781,6 +782,7 @@ class WeddingWorkspaceService
         }
 
         $programRow = self::resolveCoupleProgramRow((int)$workspace['id'], $workspace);
+        $workspace = self::coupleStatus($workspace, $programRow);
 
         return [
             'workspace' => $workspace,
@@ -788,6 +790,41 @@ class WeddingWorkspaceService
             'program' => $programRow ? OrderCeremonyProgram::formatRow($programRow) : null,
             'program_versions' => self::loadProgramVersions((int)$workspace['id']),
         ];
+    }
+
+    private static function coupleStatus(array $workspace, ?array $program): array
+    {
+        if ($program) {
+            $workspace['ceremony_status'] = (int)$program['is_locked_snapshot'] === 1
+                ? OrderWeddingWorkspace::CEREMONY_CONFIRMED : OrderWeddingWorkspace::CEREMONY_PUBLISHED;
+        }
+        return $workspace;
+    }
+
+    /** 与签署共用主舱行锁，按实际看到的版本、内容核对后才允许编辑。 */
+    private static function editCoupleProgram(
+        OrderWeddingWorkspace $workspace, int $expectedVersionNo, string $expectedContentHash, callable $edit
+    ): array {
+        return Db::transaction(static function () use ($workspace, $expectedVersionNo, $expectedContentHash, $edit): array {
+            $locked = OrderWeddingWorkspace::where('id', (int)$workspace->id)->lock(true)->find();
+            if (!$locked) {
+                throw new \RuntimeException('婚礼协同主舱不存在');
+            }
+            $current = self::resolveCoupleProgramRow((int)$locked->id, $locked->toArray());
+            if (!$current || $expectedVersionNo !== (int)$current['version_no']) {
+                throw new \RuntimeException('仪式方案版本已变化，请刷新后重新核对');
+            }
+            if ((int)$current['is_locked_snapshot'] === 1 || (int)$locked->confirmed_version === $expectedVersionNo) {
+                throw new \RuntimeException('仪式流程已锁定，无法修改');
+            }
+            $hash = OrderCeremonyProgram::formatRow($current)['content_hash'];
+            if (!hash_equals($hash, $expectedContentHash)) {
+                throw new \RuntimeException('仪式方案内容已变化，请刷新后重新核对');
+            }
+            $result = $edit($locked, $current);
+            $result['workspace'] = self::coupleStatus($result['workspace'], $current);
+            return $result;
+        });
     }
 
     /**
@@ -799,72 +836,67 @@ class WeddingWorkspaceService
         int $orderId,
         int $actIndex,
         int $audioBlockIndex,
-        int $candidateTrackId
+        int $candidateTrackId,
+        int $expectedVersionNo,
+        string $expectedContentHash
     ): array {
-        $workspaceModel = self::resolveCoupleWorkspace($shareToken, $userId, $orderId);
-        $workspaceId = (int)$workspaceModel->id;
+        return self::editCoupleProgram(
+            self::resolveCoupleWorkspace($shareToken, $userId, $orderId),
+            $expectedVersionNo,
+            $expectedContentHash,
+            static function ($workspaceModel, array $program) use ($actIndex, $audioBlockIndex, $candidateTrackId): array {
+                $acts = OrderCeremonyProgram::decodeArray($program['acts_json']);
+                if (!isset($acts[$actIndex]) || !is_array($acts[$actIndex])) {
+                    throw new \RuntimeException('幕次不存在');
+                }
+                if (!isset($acts[$actIndex]['audio_blocks'][$audioBlockIndex])) {
+                    throw new \RuntimeException('音频块不存在');
+                }
 
-        $program = self::resolveCoupleProgramRow($workspaceId, $workspaceModel->toArray());
-        if ($program === null) {
-            throw new \RuntimeException('仪式流程尚未发布给新人');
-        }
-        if (
-            (int)$program['is_locked_snapshot'] === 1
-            || (int)$program['version_no'] === (int)$workspaceModel->confirmed_version
-        ) {
-            throw new \RuntimeException('仪式流程已锁定，无法修改');
-        }
+                $block = $acts[$actIndex]['audio_blocks'][$audioBlockIndex];
+                $candidate = null;
+                foreach ((array)($block['candidate_tracks'] ?? []) as $track) {
+                    if (is_array($track) && (int)($track['id'] ?? 0) === $candidateTrackId) {
+                        $candidate = $track;
+                        break;
+                    }
+                }
+                if (!$candidate) {
+                    throw new \RuntimeException('该曲目不在备选清单内');
+                }
 
-        $acts = OrderCeremonyProgram::decodeArray($program['acts_json']);
-        if (!isset($acts[$actIndex]) || !is_array($acts[$actIndex])) {
-            throw new \RuntimeException('幕次不存在');
-        }
-        if (!isset($acts[$actIndex]['audio_blocks'][$audioBlockIndex])) {
-            throw new \RuntimeException('音频块不存在');
-        }
+                $cues = (array)($candidate['default_cues'] ?? []);
+                $startSec = isset($cues[0]['sec']) ? max(0, (int)$cues[0]['sec']) : 0;
 
-        $block = $acts[$actIndex]['audio_blocks'][$audioBlockIndex];
-        $candidate = null;
-        foreach ((array)($block['candidate_tracks'] ?? []) as $track) {
-            if (is_array($track) && (int)($track['id'] ?? 0) === $candidateTrackId) {
-                $candidate = $track;
-                break;
+                $acts[$actIndex]['audio_blocks'][$audioBlockIndex]['track_id'] = $candidateTrackId;
+                $acts[$actIndex]['audio_blocks'][$audioBlockIndex]['track_title'] = (string)($candidate['title'] ?? '');
+                $acts[$actIndex]['audio_blocks'][$audioBlockIndex]['audio_url'] = (string)($candidate['audio_url'] ?? '');
+                $acts[$actIndex]['audio_blocks'][$audioBlockIndex]['start_sec'] = $startSec;
+                foreach ((array)($block['scenes'] ?? []) as $sceneIndex => $scene) {
+                    if (is_array($scene)) {
+                        $acts[$actIndex]['audio_blocks'][$audioBlockIndex]['scenes'][$sceneIndex]['confirm_status'] =
+                            OrderCeremonyProgram::SCENE_CONFIRM_SWAPPED;
+                    }
+                }
+
+                $acts = OrderCeremonyProgram::normalizeActs($acts);
+                $summary = OrderCeremonyProgram::buildSummary($acts);
+                self::updateProgramContent((int)$program['id'], $acts, $summary);
+                OrderWeddingWorkspace::bumpRevision((int)$workspaceModel->id, 'program_rev');
+
+                $fresh = OrderCeremonyProgram::where('id', (int)$program['id'])->find();
+
+                return [
+                    'workspace' => OrderWeddingWorkspace::formatRow($workspaceModel->toArray()),
+                    'program' => OrderCeremonyProgram::formatRow($fresh ? $fresh->toArray() : $program),
+                    'swapped_block' => [
+                        'act_index' => $actIndex,
+                        'audio_block_index' => $audioBlockIndex,
+                        'track_id' => $candidateTrackId,
+                    ],
+                ];
             }
-        }
-        if (!$candidate) {
-            throw new \RuntimeException('该曲目不在备选清单内');
-        }
-
-        $cues = (array)($candidate['default_cues'] ?? []);
-        $startSec = isset($cues[0]['sec']) ? max(0, (int)$cues[0]['sec']) : 0;
-
-        $acts[$actIndex]['audio_blocks'][$audioBlockIndex]['track_id'] = $candidateTrackId;
-        $acts[$actIndex]['audio_blocks'][$audioBlockIndex]['track_title'] = (string)($candidate['title'] ?? '');
-        $acts[$actIndex]['audio_blocks'][$audioBlockIndex]['audio_url'] = (string)($candidate['audio_url'] ?? '');
-        $acts[$actIndex]['audio_blocks'][$audioBlockIndex]['start_sec'] = $startSec;
-        foreach ((array)($block['scenes'] ?? []) as $sceneIndex => $scene) {
-            if (is_array($scene)) {
-                $acts[$actIndex]['audio_blocks'][$audioBlockIndex]['scenes'][$sceneIndex]['confirm_status'] =
-                    OrderCeremonyProgram::SCENE_CONFIRM_SWAPPED;
-            }
-        }
-
-        $acts = OrderCeremonyProgram::normalizeActs($acts);
-        $summary = OrderCeremonyProgram::buildSummary($acts);
-        self::updateProgramContent((int)$program['id'], $acts, $summary);
-        OrderWeddingWorkspace::bumpRevision($workspaceId, 'program_rev');
-
-        $fresh = OrderCeremonyProgram::where('id', (int)$program['id'])->find();
-
-        return [
-            'workspace' => OrderWeddingWorkspace::formatRow($workspaceModel->toArray()),
-            'program' => OrderCeremonyProgram::formatRow($fresh ? $fresh->toArray() : $program),
-            'swapped_block' => [
-                'act_index' => $actIndex,
-                'audio_block_index' => $audioBlockIndex,
-                'track_id' => $candidateTrackId,
-            ],
-        ];
+        );
     }
 
     /**
@@ -876,7 +908,9 @@ class WeddingWorkspaceService
         int $orderId,
         int $sceneNo,
         string $confirmStatus,
-        string $comment = ''
+        string $comment,
+        int $expectedVersionNo,
+        string $expectedContentHash
     ): array {
         if (!in_array($confirmStatus, [
             OrderCeremonyProgram::SCENE_CONFIRM_PENDING,
@@ -886,51 +920,46 @@ class WeddingWorkspaceService
             throw new \RuntimeException('确认状态参数错误');
         }
 
-        $workspaceModel = self::resolveCoupleWorkspace($shareToken, $userId, $orderId);
-        $program = self::resolveCoupleProgramRow((int)$workspaceModel->id, $workspaceModel->toArray());
-        if ($program === null) {
-            throw new \RuntimeException('仪式流程尚未发布给新人');
-        }
-        if (
-            (int)$program['is_locked_snapshot'] === 1
-            || (int)$program['version_no'] === (int)$workspaceModel->confirmed_version
-        ) {
-            throw new \RuntimeException('仪式流程已锁定，无法修改');
-        }
-
-        $acts = OrderCeremonyProgram::decodeArray($program['acts_json']);
-        $updated = false;
-        foreach ($acts as $actIndex => $act) {
-            if (!is_array($act)) {
-                continue;
-            }
-            foreach ((array)($act['audio_blocks'] ?? []) as $blockIndex => $block) {
-                if (!is_array($block)) {
-                    continue;
-                }
-                foreach ((array)($block['scenes'] ?? []) as $sceneIndex => $scene) {
-                    if (!is_array($scene) || (int)($scene['scene_no'] ?? 0) !== $sceneNo) {
+        return self::editCoupleProgram(
+            self::resolveCoupleWorkspace($shareToken, $userId, $orderId),
+            $expectedVersionNo,
+            $expectedContentHash,
+            static function ($workspaceModel, array $program) use ($sceneNo, $confirmStatus, $comment): array {
+                $acts = OrderCeremonyProgram::decodeArray($program['acts_json']);
+                $updated = false;
+                foreach ($acts as $actIndex => $act) {
+                    if (!is_array($act)) {
                         continue;
                     }
-                    $acts[$actIndex]['audio_blocks'][$blockIndex]['scenes'][$sceneIndex]['confirm_status'] = $confirmStatus;
-                    $acts[$actIndex]['audio_blocks'][$blockIndex]['scenes'][$sceneIndex]['couple_comment'] = trim($comment);
-                    $updated = true;
-                    break 3;
+                    foreach ((array)($act['audio_blocks'] ?? []) as $blockIndex => $block) {
+                        if (!is_array($block)) {
+                            continue;
+                        }
+                        foreach ((array)($block['scenes'] ?? []) as $sceneIndex => $scene) {
+                            if (!is_array($scene) || (int)($scene['scene_no'] ?? 0) !== $sceneNo) {
+                                continue;
+                            }
+                            $acts[$actIndex]['audio_blocks'][$blockIndex]['scenes'][$sceneIndex]['confirm_status'] = $confirmStatus;
+                            $acts[$actIndex]['audio_blocks'][$blockIndex]['scenes'][$sceneIndex]['couple_comment'] = trim($comment);
+                            $updated = true;
+                            break 3;
+                        }
+                    }
                 }
+                if (!$updated) {
+                    throw new \RuntimeException('场景不存在');
+                }
+
+                self::updateProgramContent((int)$program['id'], $acts, null);
+                OrderWeddingWorkspace::bumpRevision((int)$workspaceModel->id, 'program_rev');
+                $fresh = OrderCeremonyProgram::where('id', (int)$program['id'])->find();
+
+                return [
+                    'workspace' => OrderWeddingWorkspace::formatRow($workspaceModel->toArray()),
+                    'program' => OrderCeremonyProgram::formatRow($fresh ? $fresh->toArray() : $program),
+                ];
             }
-        }
-        if (!$updated) {
-            throw new \RuntimeException('场景不存在');
-        }
-
-        self::updateProgramContent((int)$program['id'], $acts, null);
-        OrderWeddingWorkspace::bumpRevision((int)$workspaceModel->id, 'program_rev');
-        $fresh = OrderCeremonyProgram::where('id', (int)$program['id'])->find();
-
-        return [
-            'workspace' => OrderWeddingWorkspace::formatRow($workspaceModel->toArray()),
-            'program' => OrderCeremonyProgram::formatRow($fresh ? $fresh->toArray() : $program),
-        ];
+        );
     }
 
     /**
@@ -939,55 +968,52 @@ class WeddingWorkspaceService
     public static function coupleBatchConfirmScenes(
         ?string $shareToken,
         int $userId,
-        int $orderId
+        int $orderId,
+        int $expectedVersionNo,
+        string $expectedContentHash
     ): array {
-        $workspaceModel = self::resolveCoupleWorkspace($shareToken, $userId, $orderId);
-        $program = self::resolveCoupleProgramRow((int)$workspaceModel->id, $workspaceModel->toArray());
-        if ($program === null) {
-            throw new \RuntimeException('仪式流程尚未发布给新人');
-        }
-        if (
-            (int)$program['is_locked_snapshot'] === 1
-            || (int)$program['version_no'] === (int)$workspaceModel->confirmed_version
-        ) {
-            throw new \RuntimeException('仪式流程已锁定，无法修改');
-        }
-
-        $acts = OrderCeremonyProgram::decodeArray($program['acts_json']);
-        $updatedCount = 0;
-        foreach ($acts as $actIndex => $act) {
-            if (!is_array($act)) {
-                continue;
-            }
-            foreach ((array)($act['audio_blocks'] ?? []) as $blockIndex => $block) {
-                if (!is_array($block)) {
-                    continue;
-                }
-                foreach ((array)($block['scenes'] ?? []) as $sceneIndex => $scene) {
-                    if (!is_array($scene)) {
+        return self::editCoupleProgram(
+            self::resolveCoupleWorkspace($shareToken, $userId, $orderId),
+            $expectedVersionNo,
+            $expectedContentHash,
+            static function ($workspaceModel, array $program): array {
+                $acts = OrderCeremonyProgram::decodeArray($program['acts_json']);
+                $updatedCount = 0;
+                foreach ($acts as $actIndex => $act) {
+                    if (!is_array($act)) {
                         continue;
                     }
-                    $status = (string)($scene['confirm_status'] ?? OrderCeremonyProgram::SCENE_CONFIRM_PENDING);
-                    if ($status === OrderCeremonyProgram::SCENE_CONFIRM_COMMENT || $status === OrderCeremonyProgram::SCENE_CONFIRM_LOCKED) {
-                        continue;
+                    foreach ((array)($act['audio_blocks'] ?? []) as $blockIndex => $block) {
+                        if (!is_array($block)) {
+                            continue;
+                        }
+                        foreach ((array)($block['scenes'] ?? []) as $sceneIndex => $scene) {
+                            if (!is_array($scene)) {
+                                continue;
+                            }
+                            $status = (string)($scene['confirm_status'] ?? OrderCeremonyProgram::SCENE_CONFIRM_PENDING);
+                            if ($status === OrderCeremonyProgram::SCENE_CONFIRM_COMMENT || $status === OrderCeremonyProgram::SCENE_CONFIRM_LOCKED) {
+                                continue;
+                            }
+                            $acts[$actIndex]['audio_blocks'][$blockIndex]['scenes'][$sceneIndex]['confirm_status'] = OrderCeremonyProgram::SCENE_CONFIRM_LOCKED;
+                            $updatedCount++;
+                        }
                     }
-                    $acts[$actIndex]['audio_blocks'][$blockIndex]['scenes'][$sceneIndex]['confirm_status'] = OrderCeremonyProgram::SCENE_CONFIRM_LOCKED;
-                    $updatedCount++;
                 }
+
+                if ($updatedCount > 0) {
+                    self::updateProgramContent((int)$program['id'], $acts, null);
+                    OrderWeddingWorkspace::bumpRevision((int)$workspaceModel->id, 'program_rev');
+                }
+                $fresh = OrderCeremonyProgram::where('id', (int)$program['id'])->find();
+
+                return [
+                    'updated_count' => $updatedCount,
+                    'workspace' => OrderWeddingWorkspace::formatRow($workspaceModel->toArray()),
+                    'program' => OrderCeremonyProgram::formatRow($fresh ? $fresh->toArray() : $program),
+                ];
             }
-        }
-
-        if ($updatedCount > 0) {
-            self::updateProgramContent((int)$program['id'], $acts, null);
-            OrderWeddingWorkspace::bumpRevision((int)$workspaceModel->id, 'program_rev');
-        }
-        $fresh = OrderCeremonyProgram::where('id', (int)$program['id'])->find();
-
-        return [
-            'updated_count' => $updatedCount,
-            'workspace' => OrderWeddingWorkspace::formatRow($workspaceModel->toArray()),
-            'program' => OrderCeremonyProgram::formatRow($fresh ? $fresh->toArray() : $program),
-        ];
+        );
     }
 
     /**

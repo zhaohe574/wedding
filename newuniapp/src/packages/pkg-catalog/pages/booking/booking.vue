@@ -36,7 +36,7 @@
             :primary-action="view?.primaryAction"
             fixed
             @primary="onPrimary"
-            @retry="load"
+            @retry="reloadContext"
         />
 
         <template v-else>
@@ -78,9 +78,22 @@
                 </view>
             </view>
 
-            <!-- 步骤条：2–4 段由后台「预约关联」开关决定，确认页不显示 -->
+            <!-- 所有可选项共享同一阶段，无可选项时直接确认。 -->
             <view v-if="!isConfirm" class="steps-wrap">
-                <steps :steps="flowLabels" :current="step - 1" />
+                <steps :steps="flowLabels" :current="stageIndex" />
+                <view v-if="stageIndex === 1 && optionTabs.length > 1" class="option-tabs">
+                    <view
+                        v-for="(option, index) in optionTabs"
+                        :key="option.key"
+                        class="option-tab"
+                        :class="{ 'is-active': currentStepKey === option.key }"
+                        aria-role="button"
+                        @tap="step = index + 2"
+                    >
+                        <tn-icon v-if="option.selected" name="check" :size="22" />
+                        <text>{{ option.label }}</text>
+                    </view>
+                </view>
             </view>
 
             <!-- 日期/地区缺失：每一步都顶一条，点了直接开弹层，不允许带着空条件往下走 -->
@@ -178,7 +191,7 @@
                 </view>
             </view>
 
-            <!-- ============ 07 选择附加项：每个附加项独立一步 ============ -->
+            <!-- 可选服务面板，复用后台配置顺序 -->
             <booking-addon-step
                 v-else-if="activeAddon"
                 :key="currentStepKey"
@@ -459,7 +472,7 @@ const {
     lockState,
     orderBadge,
     lockSummaryText,
-    stopLockTimer,
+    syncLockClock,
     doLock,
     relockSchedule,
     releaseActiveLock,
@@ -522,7 +535,12 @@ const flowSteps = computed<FlowStepItem[]>(() => {
     return items
 })
 
-const flowLabels = computed(() => flowSteps.value.map((s) => s.label))
+const flowLabels = computed(() =>
+    flowSteps.value.length > 2 ? ['套餐', '可选服务', '确认'] : ['套餐', '确认']
+)
+const stageIndex = computed(() =>
+    step.value === 1 ? 0 : isConfirm.value ? flowLabels.value.length - 1 : 1
+)
 const confirmStep = computed(() => flowSteps.value.length)
 const isConfirm = computed(() => step.value === confirmStep.value)
 const currentStepItem = computed<FlowStepItem | null>(() => flowSteps.value[step.value - 1] || null)
@@ -596,6 +614,17 @@ const activeRoleSlot = computed(
     () => roleSlots.value.find((s) => s.key === currentStepItem.value?.roleKey) || null
 )
 
+const optionTabs = computed(() =>
+    flowSteps.value.slice(1, -1).map((item) => ({
+        ...item,
+        selected:
+            item.addonId !== undefined
+                ? selectedAddons.value.includes(item.addonId)
+                : !!item.roleKey &&
+                  (pkgIncludeRole(currentPackage.value, item.roleKey) || !!roleWanted[item.roleKey])
+    }))
+)
+
 function buildParams() {
     const params: Record<string, any> = {
         staff_id: staffId.value,
@@ -661,9 +690,7 @@ invalidateQuoteRef = invalidateQuote
 
 const nextButtonText = computed(() => {
     if (isConfirm.value) return '提交申请'
-    const next = flowSteps.value[step.value]
-    if (!next) return '下一步'
-    return next.key === 'confirm' ? '确认订单' : '下一步'
+    return step.value === 1 && confirmStep.value > 2 ? '选择服务' : '确认订单'
 })
 
 function imageUrl(url?: string) {
@@ -757,8 +784,7 @@ onPageScroll((e: any) => {
 })
 
 const heroEyebrow = computed(() => {
-    const total = Math.max(1, flowSteps.value.length - 1)
-    const prefix = `STEP ${step.value} / ${total}`
+    const prefix = `STEP ${stageIndex.value + 1} / ${flowLabels.value.length}`
     if (activeRole.value) {
         return activeRoleIncluded.value ? `${prefix} · 套餐已包含` : `${prefix} · 可选服务`
     }
@@ -960,6 +986,7 @@ const submitButtonText = computed(() => {
     if (orderPendingConfirm.value || orderId.value) return '查看订单'
     if (lockState.value === 'failed') return '重新选择日期'
     if (lockState.value === 'expired') return '重新锁档'
+    if (lockState.value === 'locking') return '正在锁档…'
     if (quoteState.value === 'failed') return '重新获取报价'
     if (quoteState.value === 'loading' || quoteState.value === 'idle') return '正在核价…'
     if (barAmount.value === null) return '金额待确认'
@@ -996,6 +1023,7 @@ function toggleAddon(id: number) {
  * 不立即重算就会卡在「正在核价…」；条件不满足（已建单 / 缺日期）时交给既有流程。
  */
 function addUpsell() {
+    if (submitting.value || orderId.value) return
     const a = upsellAddon.value
     if (!a) return
     const id = addonId(a)
@@ -1071,6 +1099,7 @@ function saveSheet(payload: BookingEditSheetSavePayload) {
 }
 
 function onBack() {
+    if (submitting.value) return
     if (step.value > 1) {
         prevStep()
         return
@@ -1084,7 +1113,7 @@ function onBack() {
 function onPrimary() {
     const kind = view.value?.primaryAction?.kind
     if (kind === 'retry' || kind === 'refresh') {
-        load()
+        void reloadContext()
         return
     }
     if (kind === 'reselect' || kind === 'back') {
@@ -1115,19 +1144,29 @@ function nextStep() {
         toast.info('请选择套餐')
         return
     }
-    const role = activeRole.value
-    if (role && activeRoleSlot.value && !activeRoleIncluded.value) {
-        const wanted = !!roleWanted[role.role_key]
-        const picked = rolePicked[role.role_key]
-        // 关闭自主挑选时按统一价自动安排，不因档期拦截下一步
-        if (activeRoleSelfPick.value) {
-            if (wanted && (!picked || !picked.staff_id || !picked.package_id)) {
-                toast.info(`请选择${role.role_label}人员`)
-                return
-            }
+    if (step.value === 1 && confirmStep.value > 2) {
+        step.value = 2
+        resetScrollAfterStepChange()
+        return
+    }
+    // 所有选项可自由切换，确认前统一校验，定位尚未选完的角色。
+    for (const role of flowRoles.value) {
+        const key = role.role_key
+        if (
+            !roleWanted[key] ||
+            pkgIncludeRole(currentPackage.value, key) ||
+            !isRoleSelfPickEnabled(role)
+        )
+            continue
+        const picked = rolePicked[key]
+        if (!picked?.staff_id || !picked.package_id) {
+            const index = flowSteps.value.findIndex((item) => item.roleKey === key)
+            if (index >= 0) step.value = index + 1
+            toast.info(`请选择${role.role_label}人员`)
+            return
         }
     }
-    step.value = Math.min(step.value + 1, confirmStep.value)
+    step.value = confirmStep.value
     resetScrollAfterStepChange()
     if (isConfirm.value) {
         if (quoteState.value !== 'ready') runPreview()
@@ -1137,14 +1176,14 @@ function nextStep() {
 
 function prevStep() {
     if (step.value > 1) {
-        step.value -= 1
+        step.value = isConfirm.value && confirmStep.value > 2 ? 2 : 1
         resetScrollAfterStepChange()
     }
 }
 
 /** 语义 key（'package' / 'addon:*' / 'role:*'）与数字步序都收，统一换算成 flowSteps 下标 */
 function editStep(target: number | FlowStepKey | 'addon') {
-    if (!isConfirm.value) return
+    if (!isConfirm.value || submitting.value || orderId.value) return
     const index =
         typeof target === 'number'
             ? Math.round(target) - 1
@@ -1157,11 +1196,13 @@ function editStep(target: number | FlowStepKey | 'addon') {
 }
 
 function onPrimaryTap() {
-    if (submitting.value) return
+    syncLockClock()
+    if (submitting.value || loading.value || error.value) return
     if (orderPendingConfirm.value || orderId.value) {
         goOrderDetail()
         return
     }
+    if (lockState.value === 'locking') return toast.info('正在锁档，请稍候')
     if (lockState.value === 'failed') {
         openDatePicker()
         return
@@ -1196,6 +1237,7 @@ async function loadScheduleRule() {
 }
 
 function openDatePicker() {
+    if (submitting.value || orderId.value) return
     datePickerVisible.value = true
     if (!minSelectableDate.value) loadScheduleRule()
 }
@@ -1207,6 +1249,7 @@ function openDatePicker() {
 let contextLoadSeq = 0
 
 async function onDatePickerConfirm(payload: { date: string; region: RegionContext }) {
+    if (submitting.value || orderId.value) return
     const nextRegion = payload.region
     const nextDate = payload.date
     const prevDate = date.value
@@ -1226,18 +1269,25 @@ async function onDatePickerConfirm(payload: { date: string; region: RegionContex
     invalidateQuote()
     resetAllRoles()
 
-    if (isConfirm.value && prevDate && prevDate !== nextDate && lockState.value === 'locked') {
-        releaseActiveLock(prevDate)
+    if (prevDate !== nextDate) {
+        releaseActiveLock()
     }
 
-    contextLoadSeq += 1
-    const seq = contextLoadSeq
-    await load({ silent: true })
-    if (seq !== contextLoadSeq) return
-    if (!isConfirm.value || orderId.value || orderPendingConfirm.value) return
+    await reloadContext()
+}
 
+async function reloadContext() {
+    const result = await load({ silent: true })
+    if (!result || result !== contextLoadSeq) return
+    if (!packageId.value) {
+        step.value = 1
+        releaseActiveLock()
+        toast.info('当前日期或地区暂无可选套餐，请重新选择')
+        return
+    }
+    if (!isConfirm.value || orderId.value || orderPendingConfirm.value) return
     void runPreview()
-    doLock()
+    void doLock()
 }
 
 async function load(options: { silent?: boolean } = {}) {
@@ -1246,7 +1296,8 @@ async function load(options: { silent?: boolean } = {}) {
         loading.value = false
         return
     }
-    if (!options.silent) loading.value = true
+    const seq = ++contextLoadSeq
+    loading.value = true
     error.value = false
     try {
         const detail: any = await getStaffDetail({
@@ -1254,7 +1305,8 @@ async function load(options: { silent?: boolean } = {}) {
             date: date.value || undefined,
             ...regionParams(region.value)
         })
-        if (!detail || !detail.id) throw new Error('empty')
+        if (seq !== contextLoadSeq) return
+        if (!detail || Number(detail.id) !== staffId.value) throw new Error('empty')
 
         staffName.value = detail.name || ''
         staffAvatar.value = detail.avatar || ''
@@ -1284,20 +1336,24 @@ async function load(options: { silent?: boolean } = {}) {
         }
         // 附加项只认当前套餐绑定的范围，换地区/换套餐后一律裁剪
         pruneSelectedAddons()
+        return seq
     } catch (e) {
+        if (seq !== contextLoadSeq) return
         rawError.value = e
-        if (!options.silent) error.value = true
+        error.value = true
+        invalidateQuote()
         report('api_error', { endpoint: 'staff.detail', message: '预约配置加载失败' })
     } finally {
-        if (!options.silent) loading.value = false
+        if (seq === contextLoadSeq) loading.value = false
     }
 }
 
 let wasLogin = userStore.isLogin
 onShow(() => {
+    syncLockClock()
     consumePickedFromDetail()
     const now = userStore.isLogin
-    if (!wasLogin && now && isConfirm.value) {
+    if (!wasLogin && now && isConfirm.value && !loading.value && !error.value) {
         if (quoteState.value !== 'ready') runPreview()
         if (lockState.value === 'idle' || lockState.value === 'error') doLock()
     }
@@ -1305,7 +1361,7 @@ onShow(() => {
 })
 
 onUnload(() => {
-    stopLockTimer()
+    contextLoadSeq++
     releaseActiveLock()
 })
 
@@ -1333,11 +1389,14 @@ onLoad((options: any) => {
         uni.redirectTo({ url: getLockedStaffDetailUrl() })
         return
     }
+    const initial = contextLoadSeq
     resolveBookingContext(options || {}).then((ctx) => {
+        if (initial !== contextLoadSeq) return
         date.value = ctx.date
         region.value = ctx.region
         loadScheduleRule()
-        load().then(() => {
+        load().then((seq) => {
+            if (!seq || seq !== contextLoadSeq) return
             if (!date.value || !regionReady.value) nextTick(() => openDatePicker())
         })
     })
@@ -1478,6 +1537,30 @@ onShareAppMessage(() => {
         font-size: var(--fs-28);
         font-weight: var(--fw-semibold);
         color: var(--c-brand-soft);
+    }
+}
+
+.option-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-1);
+    padding: var(--sp-2) var(--sp-4) 0;
+}
+
+.option-tab {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-1);
+    padding: var(--sp-2);
+    color: var(--c-ink);
+    font-size: var(--fs-xs);
+    border: 1rpx solid var(--c-control-border);
+    border-radius: var(--r-pill);
+
+    &.is-active {
+        background: var(--c-active-bg);
+        color: var(--c-active-fg);
+        border-color: var(--c-active-border);
     }
 }
 

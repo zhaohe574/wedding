@@ -12,8 +12,8 @@ declare(strict_types=1);
 $serverRoot = dirname(__DIR__, 2);
 require $serverRoot . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'autoload.php';
 
-$app = new \think\App($serverRoot);
-$app->initialize();
+require_once dirname(__DIR__) . '/support/TestDbBootstrap.php';
+$testDb = WeddingTestDbBootstrap::boot('staff_letter');
 
 use app\common\model\order\Order;
 use app\common\model\order\OrderItem;
