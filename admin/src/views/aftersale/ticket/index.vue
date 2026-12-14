@@ -761,6 +761,7 @@
 </template>
 
 <script setup lang="ts">
+import { useRouteFilters } from '@/hooks/useRouteFilters'
 /**
  * 售后管理（工单 / 投诉 / 回访）。
  *
@@ -1543,6 +1544,11 @@ const getNestedValue = (data: any, key: string) => {
         return value && typeof value === 'object' ? value[part] : undefined
     }, data)
 }
+
+useRouteFilters(ticketSearch, ['status'], () => {
+    ticketPager.page = 1
+    getTicketList()
+})
 
 onMounted(() => {
     getStatistics()

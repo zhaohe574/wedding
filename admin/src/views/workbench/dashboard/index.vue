@@ -69,6 +69,8 @@
                         :key="card.key"
                         :label="card.label"
                         :value="card.value"
+                        class="cursor-pointer"
+                        @click="openTodo(card.key)"
                     />
                 </div>
             </el-card>
@@ -103,6 +105,15 @@
 import { formatMoney } from '@shared/utils/format'
 
 import { dashboardOverview, dashboardTeamOverview } from '@/api/dashboard'
+import { getRoutePath } from '@/router'
+import { useRouter } from 'vue-router'
+const router = useRouter()
+function openTodo(key: string) {
+    const states: Record<string, number> = { confirm: 0, pay: 1, service: 3 }
+    const status = states[key]
+    const path = getRoutePath(key === 'waitlist' ? 'ops.waitlist/lists' : 'ops.order/lists')
+    if (path) router.push({ path, query: key === 'waitlist' ? { status: 'active' } : { order_status: status, biz_scope: 'all' } })
+}
 
 const loading = ref(false)
 const denied = ref(false)

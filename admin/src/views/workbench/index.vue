@@ -42,7 +42,7 @@
         </div>
 
         <!-- 待办事项 -->
-        <el-card class="!border-none mb-4" shadow="never">
+        <el-card id="todo-center" class="!border-none mb-4" shadow="never">
             <template #header>
                 <div class="flex items-center justify-between">
                     <span class="font-bold text-base">待办处理中心</span>
@@ -54,7 +54,7 @@
                     v-for="item in todoItems"
                     :key="item.key"
                     class="text-center p-3 rounded-lg cursor-pointer transition-all duration-200 border border-transparent hover:border-br hover:shadow-sm hover:bg-fill-light"
-                    @click="item.onClick?.()"
+                    @click="pushToPath(item.path, item.query)"
                 >
                     <div
                         class="text-2xl font-bold mb-1"
@@ -121,7 +121,7 @@
                         <el-button
                             type="primary"
                             link
-                            @click="pushToPath(routePaths.order.value, { order_sn: row.order_sn })"
+                            @click="pushToPath(routePaths.order.value, { order_sn: row.order_sn, biz_scope: 'all', detail_id: row.id })"
                         >
                             立即处理
                         </el-button>
@@ -249,22 +249,23 @@ const VChart = defineAsyncComponent(async () => {
     return mod.default
 })
 const routePaths = {
-    flow: computed(() => getRoutePath('finance.flow/lists') || '/financial/flow'),
-    order: computed(() => getRoutePath('ops.order/lists') || '/order/lists'),
-    refund: computed(() => getRoutePath('ops.refund/lists') || '/order/refund'),
-    settlement: computed(() => getRoutePath('finance.settlement/lists') || '/financial/settlement'),
-    user: computed(() => getRoutePath('user.user/lists') || '/consumer/lists'),
-    staff: computed(() => getRoutePath('ops.staff/lists') || '/staff'),
+    flow: computed(() => getMenuPath('page.financial.flow') || getRoutePath('finance.flow/lists')),
+    order: computed(() => getMenuPath('page.order.lists') || getRoutePath('ops.order/lists')),
+    refund: computed(() => getMenuPath('page.order.refund') || getRoutePath('ops.refund/lists')),
+    settlement: computed(() => getMenuPath('page.financial.settlement') || getRoutePath('finance.settlement/lists')),
+    user: computed(() => getMenuPath('page.consumer.lists') || getRoutePath('user.user/lists')),
+    staff: computed(() => getMenuPath('page.staff.lists') || getRoutePath('ops.staff/lists')),
     // B2 之后优先用 menuKey 定位：改 perms / 重排菜单都不会断
-    pause: computed(() => getMenuPath('page.order.pause')),
-    change: computed(() => getMenuPath('page.order.change')),
-    aftersale: computed(() => getMenuPath('page.aftersale.ticket')),
-    waitlist: computed(() => getMenuPath('page.schedule.waitlist')),
-    staffWork: computed(() => getMenuPath('page.staff.work')),
-    staffCertificate: computed(() => getMenuPath('page.staff.certificate')),
+    pause: computed(() => getMenuPath('page.order.pause') || getRoutePath('ops.orderPause/lists')),
+    change: computed(() => getMenuPath('page.order.change') || getRoutePath('ops.orderChange/lists')),
+    aftersale: computed(() => getMenuPath('page.aftersale.ticket') || getRoutePath('ops.aftersaleTicket/ticketLists')),
+    waitlist: computed(() => getMenuPath('page.schedule.waitlist') || getRoutePath('ops.waitlist/lists')),
+    staffWork: computed(() => getMenuPath('page.staff.work') || getRoutePath('ops.work/lists')),
+    staffCertificate: computed(() => getMenuPath('page.staff.certificate') || getRoutePath('ops.staffCertificate/lists')),
+    dynamic: computed(() => getMenuPath('page.dynamic.lists') || getRoutePath('growth.dynamic/lists')),
 }
 
-const pushToPath = (path: string, query?: Record<string, string | number>) => {
+const pushToPath = (path: string, query?: Record<string, string | number | undefined>) => {
     if (!path) {
         return
     }
@@ -353,24 +354,9 @@ const statCards = computed(() => [
         icon: 'Bell',
         bgColor: calcColor('#f56c6c', 0.1),
         iconColor: '#f56c6c',
-        onClick: () => pushToPath(routePaths.order.value, { order_status: 0 }),
+        onClick: () => document.getElementById('todo-center')?.scrollIntoView(),
     },
 ])
-
-// 待办总数
-const todoTotal = computed(() => {
-    const t = workbenchData.todo
-    return (
-        Number(t.pending_confirm || 0) +
-        Number(t.pending_pay || 0) +
-        Number(t.pending_voucher || 0) +
-        Number(t.pending_refund || 0) +
-        Number(t.pending_settlement || 0) +
-        Number(t.near_service_risk_count || 0) +
-        Number(t.in_service || 0) +
-        Number(t.pending_staff || 0)
-    )
-})
 
 // 待办事项配置
 const todoItems = computed(() => [
@@ -379,93 +365,99 @@ const todoItems = computed(() => [
         label: '待确认订单',
         count: workbenchData.todo.pending_confirm || 0,
         colorClass: 'text-amber-500',
-        onClick: () => pushToPath(routePaths.order.value, { order_status: 0 }),
+        path: routePaths.order.value, query: { biz_scope: 'all', order_status: 0 },
     },
     {
         key: 'pending_pay',
         label: '待支付订单',
         count: workbenchData.todo.pending_pay || 0,
         colorClass: 'text-blue-500',
-        onClick: () => pushToPath(routePaths.order.value, { order_status: 1 }),
+        path: routePaths.order.value, query: { biz_scope: 'all', order_status: 1 },
     },
     {
         key: 'pending_voucher',
         label: '待审收款凭证',
         count: workbenchData.todo.pending_voucher || 0,
         colorClass: 'text-rose-500',
-        onClick: () => pushToPath(routePaths.settlement.value),
+        path: routePaths.order.value, query: { biz_scope: 'all', has_voucher_pending: 1 },
     },
     {
         key: 'pending_refund',
         label: '待审核退款',
         count: workbenchData.todo.pending_refund || 0,
         colorClass: 'text-red-500',
-        onClick: () => pushToPath(routePaths.refund.value),
+        path: routePaths.refund.value, query: { refund_status: 0 },
     },
     {
         key: 'pending_settlement',
         label: '待处理结算',
         count: workbenchData.todo.pending_settlement || 0,
         colorClass: 'text-emerald-500',
-        onClick: () => pushToPath(routePaths.settlement.value),
+        path: routePaths.settlement.value, query: { status: 0 },
     },
     {
         key: 'near_service_risk_count',
         label: '婚期临期急件',
         count: workbenchData.todo.near_service_risk_count || 0,
         colorClass: 'text-purple-500',
-        onClick: () => pushToPath(routePaths.order.value, { payment_mode: 'deposit', deposit_paid: 1, balance_paid: 0 }),
+        path: routePaths.order.value, query: { biz_scope: 'all', near_service: 1 },
     },
     {
         key: 'in_service',
         label: '服务中订单',
         count: workbenchData.todo.in_service || 0,
         colorClass: 'text-indigo-500',
-        onClick: () => pushToPath(routePaths.order.value, { order_status: 3 }),
+        path: routePaths.order.value, query: { biz_scope: 'all', order_status: 3 },
     },
     {
         key: 'pending_staff',
         label: '待审核员工',
         count: workbenchData.todo.pending_staff || 0,
         colorClass: 'text-cyan-500',
-        onClick: () => pushToPath(routePaths.staff.value, { audit_status: 0 }),
+        path: routePaths.staff.value, query: { audit_status: 0 },
     },
     {
         key: 'pending_pause',
         label: '待审暂停申请',
         count: workbenchData.todo.pending_pause || 0,
         colorClass: 'text-orange-500',
-        onClick: () => pushToPath(routePaths.pause.value),
+        path: routePaths.pause.value, query: { pause_status: 0 },
     },
     {
         key: 'pending_change',
         label: '待审订单变更',
         count: workbenchData.todo.pending_change || 0,
         colorClass: 'text-sky-500',
-        onClick: () => pushToPath(routePaths.change.value),
+        path: routePaths.change.value, query: { change_status: 0 },
     },
     {
         key: 'pending_aftersale',
-        label: '待受理售后',
+        label: '待分配工单',
         count: workbenchData.todo.pending_aftersale || 0,
         colorClass: 'text-pink-500',
-        onClick: () => pushToPath(routePaths.aftersale.value),
+        path: routePaths.aftersale.value, query: { tab: 'ticket', status: 0 },
     },
     {
         key: 'expiring_waitlist',
         label: '候补即将到期',
         count: workbenchData.todo.expiring_waitlist || 0,
         colorClass: 'text-yellow-600',
-        onClick: () => pushToPath(routePaths.waitlist.value),
+        path: routePaths.waitlist.value, query: { status: 'expiring' },
     },
     {
-        key: 'pending_content_audit',
-        label: '待审作品/证书/动态',
-        count: workbenchData.todo.pending_content_audit || 0,
-        colorClass: 'text-teal-600',
-        onClick: () => pushToPath(routePaths.staffWork.value),
+        key: 'pending_works', label: '待审作品', count: workbenchData.todo.pending_works || 0,
+        colorClass: 'text-teal-600', path: routePaths.staffWork.value, query: { audit_status: 0 },
     },
-])
+    {
+        key: 'pending_certificates', label: '待审证书', count: workbenchData.todo.pending_certificates || 0,
+        colorClass: 'text-teal-600', path: routePaths.staffCertificate.value, query: { verify_status: 0 },
+    },
+    {
+        key: 'pending_dynamics', label: '待审动态', count: workbenchData.todo.pending_dynamics || 0,
+        colorClass: 'text-teal-600', path: routePaths.dynamic.value, query: { status: 0 },
+    },
+].filter(item => item.path))
+const todoTotal = computed(() => todoItems.value.reduce((total, item) => total + Number(item.count), 0))
 
 // 营收趋势图配置
 const revenueChartOption = computed(() => ({

@@ -239,6 +239,7 @@
 </template>
 
 <script lang="ts" setup name="refundLists">
+import { useRouteFilters } from '@/hooks/useRouteFilters'
 import { formatMoney } from '@shared/utils/format'
 import { computed } from 'vue'
 
@@ -448,8 +449,8 @@ const submitConfirm = async () => {
     }
 }
 
-onActivated(() => {
-    getLists()
+useRouteFilters(queryParams, ['refund_status'], () => {
+    resetPage()
     getStatistics()
 })
 

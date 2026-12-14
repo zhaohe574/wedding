@@ -137,23 +137,11 @@ class WorkbenchLogic extends BaseLogic
      */
     private static function todoData(): array
     {
-        $receiptPendingIds = Db::name('order_receipt_request')->where('status', 0)->column('order_id');
-        $voucherPendingIds = Order::where('pay_voucher_status', Order::VOUCHER_STATUS_PENDING)->column('id');
-        $allVoucherPendingCount = count(array_unique(array_merge($receiptPendingIds, $voucherPendingIds)));
+        $allVoucherPendingCount = count(\app\adminapi\lists\order\OrderLists::pendingVoucherIds());
         $pendingSettlementCount = (int)Db::name('staff_settlement')->where('status', 0)->count();
+        $nearServiceRiskCount = Order::where(\app\adminapi\lists\order\OrderLists::nearServiceConditions())->count();
 
-        $todayStr = date('Y-m-d');
-        $sevenDaysLater = date('Y-m-d', strtotime('+7 days'));
-        $nearServiceRiskCount = (int)Order::whereBetween('service_date', [$todayStr, $sevenDaysLater])
-            ->whereIn('order_status', [Order::STATUS_PENDING_CONFIRM, Order::STATUS_PENDING_PAY, Order::STATUS_PENDING_SERVICE])
-            ->where(function ($q) {
-                $q->where('balance_paid', 0)
-                  ->where('deposit_amount', '>', 0)
-                  ->where('deposit_paid', 1);
-            })
-            ->count();
-
-        // 售后待受理：工单/投诉/回访都走同一张表，status=0 是「待分配」
+        // 通用工单待分配。
         $pendingAftersale = (int)Db::name('after_sale_ticket')
             ->where('status', 0)->whereNull('delete_time')->count();
 
@@ -165,17 +153,17 @@ class WorkbenchLogic extends BaseLogic
 
         // 候补 24 小时内到期（已通知但还没下单的，最容易白白流失）
         $expiringWaitlist = (int)Db::name('waitlist')
+            ->where('schedule_date', '>=', date('Y-m-d'))
+            ->whereBetween('expire_time', [time() + 1, time() + 86400])
             ->where('notify_status', Waitlist::NOTIFY_STATUS_NOTIFIED)
-            ->whereNotNull('expire_time')
-            ->whereBetween('expire_time', [time(), time() + 86400])
             ->count();
 
         // 内容待审：作品 + 证书 + 动态，三处都要人盯
-        $pendingContentAudit = (int)Db::name('staff_work')
-            ->where('audit_status', 0)->whereNull('delete_time')->count()
-            + (int)Db::name('staff_certificate')
-            ->where('verify_status', 0)->whereNull('delete_time')->count()
-            + (int)Db::name('dynamic')
+        $pendingWorks = (int)Db::name('staff_work')
+            ->where('audit_status', 0)->whereNull('delete_time')->count();
+        $pendingCertificates = (int)Db::name('staff_certificate')
+            ->where('verify_status', 0)->whereNull('delete_time')->count();
+        $pendingDynamics = (int)Db::name('dynamic')
             ->where('status', 0)->whereNull('delete_time')->count();
 
         return [
@@ -204,7 +192,10 @@ class WorkbenchLogic extends BaseLogic
             // 24h 内到期的候补
             'expiring_waitlist' => $expiringWaitlist,
             // 待审内容（作品+证书+动态）
-            'pending_content_audit' => $pendingContentAudit,
+            'pending_content_audit' => $pendingWorks + $pendingCertificates + $pendingDynamics,
+            'pending_works' => $pendingWorks,
+            'pending_certificates' => $pendingCertificates,
+            'pending_dynamics' => $pendingDynamics,
         ];
     }
 

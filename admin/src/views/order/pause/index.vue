@@ -206,6 +206,7 @@
 </template>
 
 <script lang="ts" setup name="orderPause">
+import { useRouteFilters } from '@/hooks/useRouteFilters'
 /**
  * 订单暂停审核。
  *
@@ -362,6 +363,8 @@ async function loadOptions() {
     statusOptions.value = Array.isArray(status) ? status : (status?.lists ?? [])
     typeOptions.value = Array.isArray(type) ? type : (type?.lists ?? [])
 }
+
+useRouteFilters(queryParams, ['pause_status'], resetPage)
 
 onMounted(() => {
     loadOptions()

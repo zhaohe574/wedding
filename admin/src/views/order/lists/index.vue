@@ -29,171 +29,66 @@
 
         <!-- 订单主表格 -->
         <div class="admin-page-section mt-4">
-            <el-table size="large" v-loading="pager.loading" :data="pager.lists">
-                <el-table-column label="订单编号" min-width="200">
+            <el-table class="orders" v-loading="pager.loading" :data="pager.lists">
+                <el-table-column label="订单" :min-width="17">
                     <template #default="{ row }">
-                        <div class="flex flex-wrap items-center gap-1">
-                            <span>{{ row.order_sn }}</span>
-                            <el-tag v-if="Number(row.is_commercial) === 1" type="warning" size="small">商单</el-tag>
-                        </div>
-                        <div
-                            v-if="Number(row.is_commercial) === 1 && (row.commercial_title || row.main_package_name)"
-                            class="text-gray-400 text-xs"
-                        >
-                            {{ row.commercial_title || row.main_package_name }}
-                        </div>
+                        <button class="cell-link" :title="row.order_sn" @click="handleDetail(row)">{{ row.order_sn }}</button>
+                        <div class="secondary">{{ row.is_commercial ? '商单' : row.source_desc }} · {{ row.create_time }}</div>
                     </template>
                 </el-table-column>
-                <el-table-column label="用户信息" min-width="180">
+                <el-table-column label="新人或客户" :min-width="16">
                     <template #default="{ row }">
-                        <el-tag v-if="Number(row.is_commercial) === 1" type="warning" size="small">
-                            商单（不绑定）
-                        </el-tag>
-                        <div v-else-if="row.user" class="flex items-center">
-                            <el-avatar :src="row.user.avatar" :size="32" />
-                            <span class="ml-2">{{ row.user.nickname }}</span>
-                        </div>
-                        <div v-else class="flex items-center gap-1">
-                            <el-tag type="info" size="small">临时客户</el-tag>
-                            <el-button
-                                v-if="row.can_bind_user"
-                                type="primary"
-                                link
-                                size="small"
-                                @click="handleBindUser(row)"
-                            >
-                                绑定用户
-                            </el-button>
-                        </div>
+                        <button class="cell-link" @click="openWedding(row)">
+                            {{ row.contact_name || row.user?.nickname || (row.is_commercial ? '商单客户' : '临时客户') }}
+                        </button>
+                        <div class="secondary">{{ row.contact_mobile || '—' }}</div>
                     </template>
                 </el-table-column>
-                <el-table-column label="联系信息" min-width="140">
+                <el-table-column label="婚期场地" :min-width="15">
                     <template #default="{ row }">
-                        <div>{{ row.contact_name }}</div>
-                        <div class="text-gray-400 text-xs">{{ row.contact_mobile }}</div>
+                        <div>{{ row.service_date || '待定' }}</div>
+                        <div class="secondary" :title="row.service_address">{{ row.service_address || row.service_region_text || '场地待定' }}</div>
                     </template>
                 </el-table-column>
-                <el-table-column label="订单金额" width="140">
+                <el-table-column label="服务" :min-width="15">
                     <template #default="{ row }">
-                        <div class="text-red-500 font-bold">¥{{ row.pay_amount }}</div>
-                        <div class="text-gray-400 text-xs">{{ row.payment_mode_desc || '全款支付' }}</div>
+                        <div class="single" :title="row.main_package_name">{{ row.commercial_title || row.main_package_name || '—' }}</div>
+                        <div class="secondary">{{ row.main_staff_name || '待安排' }}</div>
                     </template>
                 </el-table-column>
-                <el-table-column label="支付进度" width="160">
+                <el-table-column label="履约" :min-width="10">
                     <template #default="{ row }">
-                        <div>已付：¥{{ row.paid_amount || '0.00' }}</div>
-                        <div class="text-gray-400 text-xs">待付：¥{{ row.unpaid_amount || '0.00' }}</div>
-                        <div class="mt-1 flex gap-1 flex-wrap">
-                            <el-tag size="small" :type="row.payment_mode === 'deposit' ? 'warning' : 'info'">
-                                {{ row.payment_mode_desc || '全款支付' }}
-                            </el-tag>
-                            <el-tag v-if="row.payment_mode === 'deposit'" size="small" :type="row.deposit_paid ? 'success' : 'info'">
-                                {{ row.deposit_paid ? '定金已付' : '定金未付' }}
-                            </el-tag>
-                            <el-tag v-if="row.payment_mode === 'deposit'" size="small" :type="row.balance_paid ? 'success' : 'info'">
-                                {{ row.balance_paid ? '尾款已付' : '尾款未付' }}
-                            </el-tag>
-                        </div>
+                        <div class="single">{{ row.fulfillment_text || row.order_status_desc }}</div>
+                        <div class="secondary" v-if="row.order_status === 0">{{ getConfirmRemainText(row) }}</div>
+                        <div class="secondary" v-else-if="row.order_status === 1">{{ getPayRemainText(row) }}</div>
                     </template>
                 </el-table-column>
-                <el-table-column label="付款渠道" width="110">
+                <el-table-column label="款项" align="right" :min-width="15">
                     <template #default="{ row }">
-                        <el-tag :type="Number(row.payment_channel || 1) === 2 ? 'success' : 'primary'" size="small">
-                            {{ row.payment_channel_desc || '线上支付' }}
-                        </el-tag>
+                        <button class="cell-link amount" :title="'已付 ¥' + row.paid_amount + '，待付 ¥' + row.unpaid_amount" @click="openFlow(row)">¥{{ row.pay_amount }}</button>
+                        <div class="secondary">{{ row.collection_text || row.pay_status_display_desc }}</div>
                     </template>
                 </el-table-column>
-                <el-table-column label="订单状态" width="100">
+                <el-table-column label="操作" align="center" :min-width="12">
                     <template #default="{ row }">
-                        <el-tag :type="getOrderStatusTagType(row.order_status)">
-                            {{ row.order_status_desc }}
-                        </el-tag>
-                    </template>
-                </el-table-column>
-                <el-table-column label="剩余确认时间" width="160">
-                    <template #default="{ row }">
-                        <span>{{ getConfirmRemainText(row) }}</span>
-                    </template>
-                </el-table-column>
-                <el-table-column label="超时处理" width="120">
-                    <template #default="{ row }">
-                        <span>{{ row.confirm_timeout_action_desc || '-' }}</span>
-                    </template>
-                </el-table-column>
-                <el-table-column label="剩余支付时间" width="160">
-                    <template #default="{ row }">
-                        <span>{{ getPayRemainText(row) }}</span>
-                    </template>
-                </el-table-column>
-                <el-table-column label="支付超时处理" width="120">
-                    <template #default="{ row }">
-                        <span>{{ row.pay_timeout_action_desc || '-' }}</span>
-                    </template>
-                </el-table-column>
-                <el-table-column label="支付状态" width="100">
-                    <template #default="{ row }">
-                        <el-tag :type="getPayStatusType(row.pay_status_display_key)" size="small">
-                            {{ row.pay_status_display_desc || row.pay_status_desc }}
-                        </el-tag>
-                    </template>
-                </el-table-column>
-                <el-table-column label="服务日期" prop="service_date" width="110" />
-                <el-table-column label="来源" width="110">
-                    <template #default="{ row }">
-                        <div class="flex flex-wrap gap-1">
-                            <el-tag v-if="Number(row.payment_channel || 1) === 2" size="small" type="success">线下付款</el-tag>
-                            <span>{{ row.source_desc }}</span>
-                            <el-tag v-if="row.receipt_pending" type="warning" size="small">收款待审核</el-tag>
-                        </div>
-                    </template>
-                </el-table-column>
-                <el-table-column label="创建时间" prop="create_time" width="170" />
-                <el-table-column label="操作" width="320" fixed="right">
-                    <template #default="{ row }">
-                        <el-button type="primary" link @click="handleDetail(row)">详情</el-button>
-                        <el-button
-                            v-if="!Number(row.is_commercial)"
-                            type="warning"
-                            link
-                            :loading="confirmLetterOpeningId === Number(row.id || 0)"
-                            @click="handleConfirmLetter(row)"
-                        >
-                            档期海报
-                        </el-button>
-                        <el-button
-                            v-if="row.can_upload_offline_voucher"
-                            type="warning"
-                            link
-                            @click="handleUploadVoucher(row)"
-                        >
-                            上传凭证
-                        </el-button>
-                        <el-button
-                            v-if="canAuditVoucher(row)"
-                            type="warning"
-                            link
-                            @click="handleAuditVoucher(row)"
-                        >
-                            审核凭证
-                        </el-button>
-                        <el-button
-                            v-if="canConfirmOfflinePay(row)"
-                            type="success"
-                            link
-                            @click="handleConfirmOfflinePay(row)"
-                        >
-                            确认收款
-                        </el-button>
+                        <el-button v-if="canAuditVoucher(row)" link type="primary" @click="handleAuditVoucher(row)">审凭证</el-button>
+                        <el-button v-else-if="row.has_pending_confirm" link type="primary" @click="handleConfirm(row)">确认</el-button>
+                        <el-button v-else-if="canConfirmOfflinePay(row)" link type="primary" @click="handleConfirmOfflinePay(row)">收款</el-button>
+                        <el-button v-else link type="primary" @click="handleDetail(row)">详情</el-button>
                         <el-dropdown
                             trigger="click"
                             class="inline-block ml-2 align-middle"
                             @command="(cmd: string) => handleOrderCommand(cmd, row)"
                         >
                             <el-button type="primary" link>
-                                更多<icon name="el-icon-ArrowDown" class="ml-0.5" />
+                                更多
                             </el-button>
                             <template #dropdown>
                                 <el-dropdown-menu>
+                                    <el-dropdown-item command="detail">订单详情</el-dropdown-item>
+                                    <el-dropdown-item v-if="!Number(row.is_commercial)" @click="handleConfirmLetter(row)" :disabled="confirmLetterOpeningId === row.id">档期海报</el-dropdown-item>
+                                    <el-dropdown-item v-if="row.can_upload_offline_voucher" command="upload">上传凭证</el-dropdown-item>
+                                    <el-dropdown-item v-if="canConfirmOfflinePay(row) && canAuditVoucher(row)" command="collect">确认收款</el-dropdown-item>
                                     <el-dropdown-item
                                         v-if="!Number(row.is_commercial)"
                                         command="questionnaire"
@@ -211,12 +106,6 @@
                                         command="bindUser"
                                     >
                                         绑定线上用户
-                                    </el-dropdown-item>
-                                    <el-dropdown-item
-                                        v-if="row.order_status === 0 && row.pending_confirm_count > 0"
-                                        command="confirm"
-                                    >
-                                        确认订单
                                     </el-dropdown-item>
                                     <el-dropdown-item
                                         v-if="Number(row.can_direct_reschedule || 0) === 1"
@@ -351,7 +240,7 @@
 </template>
 
 <script lang="ts" setup name="orderLists">
-import { onActivated, onDeactivated, onUnmounted, reactive, ref, watch } from 'vue'
+import { onDeactivated, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import {
@@ -370,7 +259,7 @@ import {
 } from '@/api/order'
 import { staffAll, staffGetAddonConfig } from '@/api/staff'
 import OfflineOrderDrawer from '@/components/order/offline-order-drawer.vue'
-import { getOrderStatusTagType } from '@/enums/orderEnums'
+import { useRouteFilters } from '@/hooks/useRouteFilters'
 import { usePaging } from '@/hooks/usePaging'
 import { getMenuPath, getRoutePath } from '@/router'
 import feedback from '@/utils/feedback'
@@ -400,6 +289,7 @@ const queryParams = reactive({
     deposit_paid: '' as string | number,
     balance_paid: '' as string | number,
     has_voucher_pending: '' as string | number,
+    near_service: '' as string | number,
     start_time: '',
     end_time: '',
     biz_scope: 'normal' as 'normal' | 'commercial' | 'all'
@@ -484,15 +374,16 @@ const directRescheduleForm = reactive({
 const getBizCount = (scope: 'normal' | 'commercial' | 'all') =>
     Number(statistics.value?.biz_summary?.[scope]?.orders || 0)
 
-const getPayStatusType = (statusKey: string): 'warning' | 'primary' | 'info' | 'success' | 'danger' => {
-    const types: Record<string, 'warning' | 'primary' | 'info' | 'success' | 'danger'> = {
-        unpaid: 'info',
-        deposit_paid: 'warning',
-        paid: 'success',
-        partial_refund: 'warning',
-        full_refund: 'danger'
-    }
-    return types[String(statusKey || '').trim()] || 'info'
+function openWedding(row: any) {
+    const path = !Number(row.is_commercial) && getRoutePath('ops.weddingWorkspace/orderLists')
+    if (path) return router.push({ path, query: { order_id: row.id } })
+    return handleDetail(row)
+}
+
+function openFlow(row: any) {
+    const path = getRoutePath('finance.flow/lists')
+    if (path) return router.push({ path, query: { order_id: row.id } })
+    return handleDetail(row)
 }
 
 const canAuditVoucher = (row: any) =>
@@ -812,6 +703,9 @@ const handleQuestionnaireTasks = (row: any) => {
 
 const handleOrderCommand = (command: string, row: any) => {
     switch (command) {
+        case 'detail': return handleDetail(row)
+        case 'upload': return handleUploadVoucher(row)
+        case 'collect': return handleConfirmOfflinePay(row)
         case 'questionnaire':
             handleQuestionnaireTasks(row)
             break
@@ -820,9 +714,6 @@ const handleOrderCommand = (command: string, row: any) => {
             break
         case 'bindUser':
             handleBindUser(row)
-            break
-        case 'confirm':
-            handleConfirm(row)
             break
         case 'reschedule':
             handleDirectReschedule(row)
@@ -875,35 +766,15 @@ watch(currentOrder, (value) => {
     startCountdownTimer()
 }, { deep: false })
 
-watch(() => route.query.detail_id, async (detailId) => {
-    const id = Number(detailId || 0)
-    if (!id) return
-    await openOrderDetail(id, true)
-}, { immediate: true })
+const detailId = Number(route.query.detail_id || 0)
+if (detailId) void openOrderDetail(detailId, true)
 
-// 档期日历等入口携带 biz_scope / order_sn 跳转时，自动切到对应口径并过滤订单
-watch(() => [route.query.biz_scope, route.query.order_sn], ([bizScope, orderSn]) => {
-    let dirty = false
-    const scope = String(bizScope || '').trim()
-    if (['normal', 'commercial', 'all'].includes(scope) && queryParams.biz_scope !== scope) {
-        queryParams.biz_scope = scope as 'normal' | 'commercial' | 'all'
-        queryParams.order_status = ''
-        dirty = true
-    }
-    const sn = String(orderSn || '').trim()
-    if (sn) {
-        queryParams.order_sn = sn
-        dirty = true
-    }
-    if (!dirty) return
+useRouteFilters(queryParams, [
+    'biz_scope', 'order_sn', 'order_status', 'payment_mode', 'deposit_paid', 'balance_paid',
+    'has_voucher_pending', 'near_service'
+], () => {
     resetPage()
     getStatistics()
-}, { immediate: true })
-
-onActivated(() => {
-    getLists()
-    getStatistics()
-    startCountdownTimer()
 })
 
 onDeactivated(() => {
@@ -919,4 +790,27 @@ getStatistics()
 </script>
 
 <style lang="scss" scoped>
+.orders {
+    :deep(.el-table__row) { height: 68px; }
+    :deep(.cell) { padding: 0 6px; line-height: 22px; white-space: nowrap; }
+    .single, .secondary, .cell-link {
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .cell-link {
+        display: block;
+        background: transparent;
+        border: 0;
+        padding: 0;
+        cursor: pointer;
+        color: var(--el-color-primary);
+        font-size: 13px;
+        line-height: 22px;
+    }
+    .amount { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 600; }
+    .secondary { font-size: 12px; color: var(--el-text-color-secondary); }
+    :deep(.el-button) { font-size: 13px; padding: 0; }
+}
 </style>

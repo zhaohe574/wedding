@@ -65,6 +65,9 @@
                     <el-option label="仅看待审核凭证" :value="1" />
                 </el-select>
             </el-form-item>
+            <el-form-item v-if="params.near_service" label="临期急件">
+                <el-tag closable @close="params.near_service = ''; emit('search')">七天内待收尾款</el-tag>
+            </el-form-item>
             <el-form-item class="w-[320px]" label="创建时间">
                 <el-date-picker
                     v-model="createTimeRange"
@@ -100,12 +103,13 @@ const props = defineProps<{
         deposit_paid: string | number
         balance_paid: string | number
         has_voucher_pending?: string | number
+        near_service?: string | number
         start_time: string
         end_time: string
     }
 }>()
 
-defineEmits<{
+const emit = defineEmits<{
     (e: 'search'): void
     (e: 'reset'): void
     (e: 'open-offline-drawer'): void

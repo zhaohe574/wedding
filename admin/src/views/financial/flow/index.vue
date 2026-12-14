@@ -3,6 +3,9 @@
         <!-- 搜索栏 -->
         <el-card class="!border-none mb-4" shadow="never">
             <el-form :model="queryParams" inline>
+                <el-form-item class="w-[180px]" label="订单 ID">
+                    <el-input v-model="queryParams.order_id" placeholder="输入订单 ID" clearable />
+                </el-form-item>
                 <el-form-item class="w-[200px]" label="流水编号">
                     <el-input v-model="queryParams.flow_sn" placeholder="请输入流水编号" clearable />
                 </el-form-item>
@@ -145,6 +148,7 @@
 </template>
 
 <script setup lang="ts">
+import { useRouteFilters } from '@/hooks/useRouteFilters'
 import { onMounted,reactive, ref } from 'vue'
 
 import { getBizTypeOptions,getFlowDetail, getFlowList, getFlowStatistics, getFlowTypeOptions } from '@/api/financial'
@@ -165,6 +169,7 @@ const queryParams = reactive({
     page_no: 1,
     page_size: 15,
     flow_sn: '',
+    order_id: '' as string | number,
     flow_type: '' as any,
     biz_type: '' as any,
     direction: '' as any,
@@ -206,6 +211,7 @@ const resetPage = () => {
 
 const resetSearch = () => {
     queryParams.flow_sn = ''
+    queryParams.order_id = ''
     queryParams.flow_type = ''
     queryParams.biz_type = ''
     queryParams.direction = ''
@@ -265,6 +271,8 @@ const showDetail = async (row: any) => {
         detailVisible.value = true
     }
 }
+
+useRouteFilters(queryParams, ['order_id'], resetPage)
 
 onMounted(() => {
     fetchOptions()

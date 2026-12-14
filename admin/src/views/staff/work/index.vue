@@ -333,6 +333,7 @@
 </template>
 
 <script lang="ts" setup name="staffWorkLists">
+import { useRouteFilters } from '@/hooks/useRouteFilters'
 import { reactive,ref } from 'vue'
 
 import {
@@ -449,6 +450,8 @@ const openDetail = async (row: any) => {
 }
 
 fetchStaffOptions()
+useRouteFilters(queryParams, ['audit_status'], resetPage)
+
 getLists()
 </script>
 

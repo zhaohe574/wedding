@@ -299,6 +299,7 @@
 </template>
 
 <script lang="ts" setup name="orderChange">
+import { useRouteFilters } from '@/hooks/useRouteFilters'
 import { Right } from '@element-plus/icons-vue'
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
@@ -496,8 +497,8 @@ const handleExecute = async (row: any) => {
     getStatistics()
 }
 
-onActivated(() => {
-    getLists()
+useRouteFilters(queryParams, ['change_status'], () => {
+    resetPage()
     getStatistics()
 })
 

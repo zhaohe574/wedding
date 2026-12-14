@@ -33,6 +33,13 @@
                             clearable
                         />
                     </el-form-item>
+                    <el-form-item class="w-[180px]" label="审核状态">
+                        <el-select v-model="queryParams.audit_status" placeholder="全部" clearable>
+                            <el-option label="待审核" :value="0" />
+                            <el-option label="已通过" :value="1" />
+                            <el-option label="已拒绝" :value="2" />
+                        </el-select>
+                    </el-form-item>
                     <el-form-item class="w-[160px]" label="状态">
                         <el-select v-model="queryParams.status" placeholder="选择状态" clearable>
                             <el-option label="全部" value="" />
@@ -374,6 +381,7 @@
 </template>
 
 <script lang="ts" setup name="staffLists">
+import { useRouteFilters } from '@/hooks/useRouteFilters'
 import { User } from '@element-plus/icons-vue'
 import { useRouter } from 'vue-router'
 
@@ -408,6 +416,7 @@ const queryParams = reactive({
     sn: '',
     category_id: '' as string | number,
     status: '' as string | number,
+    audit_status: '' as string | number,
     is_top: '' as string | number,
     is_recommend: '' as string | number,
     badge_id: '' as string | number,
@@ -531,6 +540,7 @@ const clearFilters = () => {
     queryParams.sn = ''
     queryParams.category_id = ''
     queryParams.status = ''
+    queryParams.audit_status = ''
     queryParams.is_top = ''
     queryParams.is_recommend = ''
     queryParams.badge_id = ''
@@ -672,8 +682,8 @@ const goCertificateList = (staffId: number) => {
     })
 }
 
-onActivated(() => {
-    getLists()
+useRouteFilters(queryParams, ['audit_status'], () => {
+    resetPage()
     getStatistics()
 })
 

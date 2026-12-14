@@ -37,6 +37,30 @@ class OrderLists extends BaseAdminDataLists implements ListsExcelInterface, List
         ];
     }
 
+    /** 工作台和订单页共用同一组可审核订单，兼容历史凭证。 */
+    public static function pendingVoucherIds(): array
+    {
+        return Order::whereNotIn('order_status', [Order::STATUS_CANCELLED, Order::STATUS_USER_DELETED])
+            ->where(function ($query) {
+                $query->whereIn('id', function ($sub) {
+                    $sub->name('order_receipt_request')->whereNotNull('pending_order_id')->where('pay_voucher', '<>', '')->field('pending_order_id');
+                })->whereOr(function ($legacy) {
+                    $legacy->where('pay_voucher_status', Order::VOUCHER_STATUS_PENDING)
+                        ->where('pay_voucher', '<>', '')->where('payment_channel', Order::PAYMENT_CHANNEL_OFFLINE)
+                        ->where('order_status', Order::STATUS_PENDING_PAY);
+                });
+            })->column('id');
+    }
+
+    public static function nearServiceConditions(): array
+    {
+        return [
+            ['service_date', 'between', [date('Y-m-d'), date('Y-m-d', strtotime('+7 days'))]],
+            ['order_status', 'in', [Order::STATUS_PENDING_CONFIRM, Order::STATUS_PENDING_PAY, Order::STATUS_PENDING_SERVICE]],
+            ['balance_paid', '=', 0], ['deposit_amount', '>', 0], ['deposit_paid', '=', 1],
+        ];
+    }
+
     /**
      * @notes 额外搜索条件
      * @return array
@@ -93,20 +117,11 @@ class OrderLists extends BaseAdminDataLists implements ListsExcelInterface, List
             $where[] = ['balance_paid', '=', (int) $this->params['balance_paid']];
         }
 
-        if (($this->params['has_voucher_pending'] ?? '') !== '') {
-            if ((int)$this->params['has_voucher_pending'] === 1) {
-                $receiptOrderIds = Db::name('order_receipt_request')->where('status', 0)->column('order_id');
-                $voucherOrderIds = Order::where('pay_voucher_status', Order::VOUCHER_STATUS_PENDING)
-                    ->where('pay_voucher', '<>', '')
-                    ->where('order_status', Order::STATUS_PENDING_PAY)
-                    ->column('id');
-                $targetIds = array_values(array_unique(array_merge($receiptOrderIds, $voucherOrderIds)));
-                if (!empty($targetIds)) {
-                    $where[] = ['id', 'in', $targetIds];
-                } else {
-                    $where[] = ['id', '=', 0];
-                }
-            }
+        if ((int)($this->params['has_voucher_pending'] ?? 0) === 1) {
+            $where[] = ['id', 'in', self::pendingVoucherIds() ?: [0]];
+        }
+        if ((int)($this->params['near_service'] ?? 0) === 1) {
+            $where = array_merge($where, self::nearServiceConditions());
         }
 
         if (($this->params['receipt_pending'] ?? '') !== '') {
@@ -244,6 +259,7 @@ class OrderLists extends BaseAdminDataLists implements ListsExcelInterface, List
             $item['payment_channel_desc'] = Order::getPaymentChannelText((int)$item['payment_channel']);
             $orderId = (int)$item['id'];
             $item['receipt_pending'] = !empty($receiptPendingMap[$orderId]);
+            $item = array_replace($item, Order::tracks($item));
             $item['pending_receipt'] = null;
             if ($item['receipt_pending'] && isset($latestPendingReceiptMap[$orderId])) {
                 $pendingReq = $latestPendingReceiptMap[$orderId];

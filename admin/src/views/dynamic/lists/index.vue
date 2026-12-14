@@ -656,6 +656,7 @@
 </template>
 
 <script lang="ts" setup name="dynamicLists">
+import { useRouteFilters } from '@/hooks/useRouteFilters'
 import { formatMoney } from '@shared/utils/format'
 
 import { 
@@ -1151,8 +1152,8 @@ const handleSuccess = () => {
     getStatistics()
 }
 
-onActivated(() => {
-    getLists()
+useRouteFilters(queryParams, ['status'], () => {
+    resetPage()
     getStatistics()
 })
 

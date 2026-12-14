@@ -321,6 +321,7 @@
 </template>
 
 <script lang="ts" setup name="staffCertificateLists">
+import { useRouteFilters } from '@/hooks/useRouteFilters'
 import type { FormInstance, FormRules } from 'element-plus'
 import { ElMessage } from 'element-plus'
 import { useRoute } from 'vue-router'
@@ -571,17 +572,9 @@ const handleBatchDelete = async () => {
     refreshLists()
 }
 
-syncRouteStaffId()
+useRouteFilters(queryParams, ['verify_status', 'staff_id'], resetPage)
 fetchStaffOptions()
 getLists()
-
-watch(
-    () => route.query.staff_id,
-    () => {
-        syncRouteStaffId()
-        resetPage()
-    }
-)
 
 watch(formVisible, (visible) => {
     if (!visible) {
@@ -591,8 +584,4 @@ watch(formVisible, (visible) => {
     }
 })
 
-onActivated(() => {
-    syncRouteStaffId()
-    getLists()
-})
 </script>

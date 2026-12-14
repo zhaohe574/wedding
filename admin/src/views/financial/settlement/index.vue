@@ -803,6 +803,7 @@
 </template>
 
 <script setup lang="ts">
+import { useRouteFilters } from '@/hooks/useRouteFilters'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed,onMounted, reactive, ref, watch } from 'vue'
 
@@ -1427,6 +1428,14 @@ watch(activeTab, (val) => {
     else if (val === 'vouchers') fetchVouchers()
     else if (val === 'batch') fetchBatchList()
     else if (val === 'config') fetchConfigList()
+})
+
+useRouteFilters(queryParams, ['status'], () => {
+    if (activeTab.value === 'records') resetPage()
+    else {
+        queryParams.page_no = 1
+        activeTab.value = 'records'
+    }
 })
 
 onMounted(() => {
