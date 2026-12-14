@@ -8,6 +8,41 @@ servers:
 security:
   - UserToken: []
 paths:
+  /staff_center/orderItemAction:
+    post:
+      summary: 登记本人到场、开工、完工或现场异常
+      description: id 为订单，item_id 为本单本人有效服务项，action 为 arrive、start、complete、exception 或 verify。异常和申请核实必填 note。服务项完成独立记录。
+      responses:
+        '200':
+          description: 按最新分工校验，操作后重新读取履约能力。
+  /staff_center/orderStartService:
+    post:
+      summary: 主服务人员逐单开工
+      description: id 指向本单，批量开工逐单提交及反馈，协作项由本人操作。
+      responses:
+        '200':
+          description: 返回单次开工结果。
+  /staff_center/orderComplete:
+    post:
+      summary: 核对单笔服务交接
+      description: 提交 id、execution_version 和 handover_confirmed。全部有效服务项已完成后核验版本及本人授权，欠尾款只开放尾款。
+      responses:
+        '200':
+          description: 重复确认返回既有完工结果。
+  /after_sale/createTicket:
+    post:
+      summary: 创建普通服务工单
+      description: 提交 type、title、content，可带本人 order_id 与本次 submit_key，重试返回同一记录。
+      responses:
+        '200':
+          description: data 返回 id 和 ticket_sn，通过 ticketDetail 与 ticketLists 查回。
+  /ops.waitlist/convert:
+    post:
+      summary: 确认候补意向并转待建单
+      description: 自助预约或代录时传 waitlist_id。真实建单返回 order_id，锁档由首款和该单已预约档期共同判定。
+      responses:
+        '200':
+          description: 返回 stage、stage_text、order_id 和预留截止时间，历史无关联记录为待核实。
   /staff_center/orderCustomerLookup:
     post:
       summary: 服务人员通过完整手机号精确选择客户
@@ -70,6 +105,7 @@ paths:
           description: data 为客户数组，仅包含 id、nickname、mobile；失败通过 code=0 返回。
   /order/detail:
     get:
+      description: 列表与详情保留原状态，追加履约 fulfillment、款项 collection、服务完成 service_completed、结清 settled 和备婚入口 can_access_wedding。服务人员另有 execution，含本人项、整单授权、核对版本和受限原因。
       summary: 查询本人订单及付款摘要
       parameters:
         - $ref: '#/components/parameters/Id'

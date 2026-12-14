@@ -30,6 +30,7 @@ const OUT_FILE = join(OUT_DIR, 'status.ts');
 const SPECS = [
     // ---------- 订单主链路 ----------
     { domain: 'order', file: 'order/Order.php', prefix: 'STATUS_', enumName: 'OrderStatus', mapName: 'ORDER_STATUS_NAME_MAP', note: '订单主状态机，对应 Order.php:51-77', legacy: 'OrderStatus' },
+    { domain: 'order', file: 'order/OrderItem.php', prefix: 'STATUS_', enumName: 'OrderItemStatus', mapName: 'ORDER_ITEM_STATUS_NAME_MAP' },
     { domain: 'order', file: 'order/Order.php', prefix: 'PAY_STATUS_', enumName: 'OrderPayStatus', mapName: 'ORDER_PAY_STATUS_NAME_MAP', legacy: 'OrderPayStatus' },
     { domain: 'order', file: 'order/Order.php', prefix: 'PAY_WAY_', enumName: 'OrderPayWay', mapName: 'ORDER_PAY_WAY_NAME_MAP' },
     { domain: 'order', file: 'order/Order.php', prefix: 'PAYMENT_CHANNEL_', enumName: 'PaymentChannel', mapName: 'PAYMENT_CHANNEL_NAME_MAP', legacy: 'PaymentChannelEnum' },

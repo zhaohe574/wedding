@@ -181,6 +181,7 @@ CREATE TABLE `la_after_sale_daily_stats` (
 CREATE TABLE `la_after_sale_ticket` (
   `id` int(11) unsigned NOT NULL AUTO_INCREMENT COMMENT '工单ID',
   `ticket_sn` varchar(32) NOT NULL DEFAULT '' COMMENT '工单编号',
+  `submit_key` varchar(64) DEFAULT NULL COMMENT '用户提交标识',
   `order_id` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '关联订单ID',
   `user_id` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '用户ID',
   `type` tinyint(1) unsigned NOT NULL DEFAULT '1' COMMENT '工单类型:1-投诉,2-咨询,3-售后,4-建议,5-其他',
@@ -210,6 +211,7 @@ CREATE TABLE `la_after_sale_ticket` (
   `delete_time` int(11) unsigned DEFAULT NULL COMMENT '删除时间',
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_ticket_sn` (`ticket_sn`),
+  UNIQUE KEY `uk_user_submit` (`user_id`,`submit_key`),
   KEY `idx_order_id` (`order_id`),
   KEY `idx_user_id` (`user_id`),
   KEY `idx_type` (`type`),
@@ -1466,6 +1468,12 @@ CREATE TABLE `la_order_change_log` (
   KEY `idx_related` (`related_type`,`related_id`),
   KEY `idx_create_time` (`create_time`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='订单变更日志表';
+CREATE TABLE `la_order_completion_step` (
+  `order_id` int unsigned NOT NULL,
+  `step` varchar(50) NOT NULL,
+  `create_time` int unsigned NOT NULL,
+  PRIMARY KEY (`order_id`,`step`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='履约和交易后置动作完成记录';
 CREATE TABLE `la_order_item` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT COMMENT '主键ID',
   `order_id` int(10) unsigned NOT NULL COMMENT '订单ID',
@@ -1483,6 +1491,7 @@ CREATE TABLE `la_order_item` (
   `item_type` tinyint(3) unsigned NOT NULL DEFAULT '1' COMMENT '订单项类型：1=主服务，2=预约附加项，3=关联服务人员',
   `item_meta` text COLLATE utf8mb4_general_ci COMMENT '订单项扩展信息(JSON)',
   `item_status` tinyint(3) unsigned NOT NULL DEFAULT '0' COMMENT '项状态：0=待服务,1=服务中,2=已完成,3=已取消',
+  `arrival_time` int unsigned NOT NULL DEFAULT '0' COMMENT '本人到场时间',
   `confirm_status` tinyint(3) unsigned NOT NULL DEFAULT '0' COMMENT '确认状态：0=待确认,1=已确认',
   `is_changed` tinyint(3) unsigned DEFAULT '0' COMMENT '是否变更过：0=否,1=是',
   `change_id` int(10) unsigned DEFAULT '0' COMMENT '关联变更记录ID',
@@ -3526,6 +3535,8 @@ CREATE TABLE `la_waitlist` (
   `package_id` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '套餐ID',
   `batch_no` varchar(32) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '候补批次号',
   `notify_status` tinyint(3) unsigned NOT NULL DEFAULT '0' COMMENT '通知状态：0=未通知,1=已通知,2=已下单,3=已过期',
+  `intent_time` int unsigned NOT NULL DEFAULT '0' COMMENT '确认意向时间',
+  `order_id` int unsigned NOT NULL DEFAULT '0' COMMENT '实际关联订单',
   `notify_time` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '通知时间',
   `expire_time` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '过期时间',
   `remark` varchar(255) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '备注',

@@ -34,6 +34,20 @@ export const ORDER_STATUS_NAME_MAP: Record<OrderStatus, string> = {
     [OrderStatus.REFUNDING]: '退款中',
 };
 
+export enum OrderItemStatus {
+    PENDING    = 0, // 待服务
+    IN_SERVICE = 1, // 服务中
+    COMPLETED  = 2, // 已完成
+    CANCELLED  = 3, // 已取消
+}
+
+export const ORDER_ITEM_STATUS_NAME_MAP: Record<OrderItemStatus, string> = {
+    [OrderItemStatus.PENDING]: '待服务',
+    [OrderItemStatus.IN_SERVICE]: '服务中',
+    [OrderItemStatus.COMPLETED]: '已完成',
+    [OrderItemStatus.CANCELLED]: '已取消',
+};
+
 export enum OrderPayStatus {
     UNPAID         = 0, // 未支付
     PAID           = 1, // 已支付

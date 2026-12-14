@@ -494,4 +494,12 @@ return [
         'depends_on' => ['20261207_staff_admin_badges_and_team_badge.php'],
         'summary' => '补齐官方头衔父菜单和七项操作',
     ],
+    [
+        'name' => '20261217_v11_fulfillment.php',
+        'type' => 'php',
+        'category' => 'schema',
+        'in_baseline' => true,
+        'depends_on' => [],
+        'summary' => '履约到场、后置动作去重、工单提交标识及候补建单映射',
+    ],
 ];

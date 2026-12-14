@@ -6,6 +6,7 @@
 // 字段命名以服务端返回为准；服务端未实现的字段一律标 optional，避免客户端假设。
 
 import type { OrderStatus, OrderPayStatus, AfterSaleTicketStatus, QuestionnaireTaskStatus } from './generated/status'
+import type { OrderTracks } from './core'
 import type { MoneyValue } from './core'
 
 /** 统一分页响应（v2 接口） */
@@ -257,7 +258,7 @@ export interface OrderPayInfo {
 
 /** GET /api/v2/order/:id */
 export interface OrderDetailResponse {
-    order: {
+    order: Partial<OrderTracks> & {
         id: number
         order_sn: string
         order_status: OrderStatus
@@ -398,7 +399,7 @@ export interface BookingPreviewResponse {
 }
 
 /** 订单列表行（复用列表接口，但收敛状态分组） */
-export interface OrderListItem {
+export interface OrderListItem extends Partial<OrderTracks> {
     id: number
     order_sn: string
     order_status: OrderStatus

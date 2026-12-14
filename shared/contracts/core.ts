@@ -26,7 +26,19 @@ export { PaymentWay as PaymentReceiptPayWayEnum } from './generated/status'
 export type MoneyValue = number | string
 export type PaymentStage = 'deposit' | 'full' | 'balance' | 'balance_after_service' | 'paid' | 'none'
 
-export interface OrderPaymentSummary {
+export interface OrderTracks {
+    fulfillment: 'confirm' | 'locking' | 'scheduled' | 'serving' | 'finished' | 'paused' | 'cancelled' | 'unknown'
+    fulfillment_text: string
+    collection: 'deposit' | 'full' | 'deposit_paid' | 'balance' | 'checking' | 'paid' | 'refunding' | 'partial_refund' | 'refunded' | 'closed' | 'verify'
+    collection_text: string
+    service_completed: boolean
+    settled: boolean
+    can_access_wedding: boolean
+    can_pay_now: boolean
+    can_review: boolean
+}
+
+export interface OrderPaymentSummary extends Partial<OrderTracks> {
     pay_amount?: MoneyValue
     paid_amount?: MoneyValue
     unpaid_amount?: MoneyValue

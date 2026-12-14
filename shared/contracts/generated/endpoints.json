@@ -1,8 +1,8 @@
 {
-  "generated_at": "2026-12-10T06:57:41.746Z",
+  "generated_at": "2026-12-14T08:11:02.435Z",
   "base": "/api",
   "controller_count": 30,
-  "endpoint_count": 313,
+  "endpoint_count": 314,
   "client_endpoint_count": 212,
   "endpoints": [
     {
@@ -1441,6 +1441,16 @@
       "path": "/api/staff_center/orderBindUser",
       "controller": "StaffCenter",
       "action": "orderBindUser",
+      "auth": true,
+      "client": false,
+      "source": "app/api/controller/StaffCenterController.php"
+    },
+    {
+      "id": "staff_center.orderItemAction",
+      "method": "ANY",
+      "path": "/api/staff_center/orderItemAction",
+      "controller": "StaffCenter",
+      "action": "orderItemAction",
       "auth": true,
       "client": false,
       "source": "app/api/controller/StaffCenterController.php"
