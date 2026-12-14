@@ -572,15 +572,16 @@ class OrderLogic extends BaseLogic
     /**
      * @notes 新增线下订单
      * @param array $params
-     * @return bool
+     * @return array|false
      */
-    public static function addOffline(array $params): bool
+    public static function addOffline(array $params): array|false
     {
         try {
             $source = (int)($params['source'] ?? Order::SOURCE_ADMIN);
             $creatorUserId = (int)($params['creator_user_id'] ?? 0);
-            \app\common\service\ManualOrderService::create($params, $source, $creatorUserId);
-            return true;
+            $result = \app\common\service\ManualOrderService::create($params, $source, $creatorUserId);
+            if (!empty($result['quote_changed'])) throw new \RuntimeException('报价已变化，请重新核价');
+            return $result;
         } catch (\Throwable $e) {
             self::setError($e->getMessage());
             return false;

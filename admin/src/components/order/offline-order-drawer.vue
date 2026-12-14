@@ -31,7 +31,7 @@
                     <div class="offline-section-card__title">客户信息</div>
                     <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
                         <el-form-item label="客户类型" prop="bind_mode">
-                            <el-radio-group v-model="offlineForm.bind_mode">
+                            <el-radio-group :disabled="!!waitlist" v-model="offlineForm.bind_mode">
                                 <el-radio-button value="user">线上用户</el-radio-button>
                                 <el-radio-button value="temp">临时客户</el-radio-button>
                             </el-radio-group>
@@ -73,6 +73,7 @@
                         <el-form-item label="服务日期" prop="service_date">
                             <el-date-picker
                                 v-model="offlineForm.service_date"
+                                :disabled="!!waitlist"
                                 type="date"
                                 value-format="YYYY-MM-DD"
                                 placeholder="选择服务日期"
@@ -126,6 +127,7 @@
                             <el-select
                                 v-else
                                 v-model="offlineForm.main_staff_id"
+                                :disabled="!!waitlist"
                                 filterable
                                 placeholder="请选择主服务人员"
                                 class="w-full"
@@ -140,7 +142,7 @@
                                 filterable
                                 placeholder="请选择主套餐"
                                 class="w-full"
-                                :disabled="!packageOptions.length"
+                                :disabled="!packageOptions.length || !!waitlist?.package_id"
                             >
                                 <el-option
                                     v-for="item in packageOptions"
@@ -418,6 +420,8 @@ type ApiFn = (params?: any) => Promise<any>
 
 const props = withDefaults(defineProps<{
     modelValue: boolean
+    waitlist?: { id: number; user_id: number; customer_name: string; customer_phone: string;
+        staff_id: number; package_id: number; schedule_date: string }
     addOffline: ApiFn
     estimateOffline: ApiFn
     offlineMainPackages: ApiFn
@@ -506,6 +510,7 @@ const submitting = ref(false)
 const formRef = ref<FormInstance>()
 const commercialFormRef = ref<FormInstance>()
 const estimate = reactive({
+    quote_hash: '',
     main_amount: 0,
     related_amount: 0,
     addon_amount: 0,
@@ -633,6 +638,7 @@ const formatAmount = (value: number | string | undefined) => formatMoney(value)
 
 const resetEstimate = () => {
     Object.assign(estimate, {
+        quote_hash: '',
         main_amount: 0,
         related_amount: 0,
         addon_amount: 0,
@@ -811,6 +817,10 @@ const buildPayload = () => {
         discount_amount: isFixedMainStaff.value ? 0 : Number(offlineForm.discount_amount || 0),
         admin_remark: offlineForm.admin_remark
     }
+    if (props.waitlist) {
+        payload.waitlist_id = props.waitlist.id
+        if (estimate.quote_hash) payload.quote_hash = estimate.quote_hash
+    }
     if (offlineForm.payment_entry_mode === 'offline_voucher' && inlineReceipt.enabled) {
         payload.receipt = {
             pay_type: Number(inlineReceipt.pay_type || 3),
@@ -863,8 +873,12 @@ const loadPackageOptions = async () => {
     }
     const list = await props.offlineMainPackages(buildPayload())
     packageOptions.value = Array.isArray(list) ? list : []
+    if (props.waitlist?.package_id) {
+        offlineForm.main_package_id = Number(props.waitlist.package_id)
+    }
     if (!packageOptions.value.some((item) => Number(item.id) === Number(offlineForm.main_package_id || 0))) {
         offlineForm.main_package_id = undefined
+        if (props.waitlist?.package_id) feedback.msgError('所选区域的候补套餐已不可用，请核对报价和档期')
     }
 }
 
@@ -903,13 +917,17 @@ const loadRoleCandidates = async (roleKey: RoleKey) => {
     }
 }
 
+let quoteVersion = 0
 const refreshEstimate = async () => {
     if (!drawerVisible.value) return
+    const version = ++quoteVersion
+    estimate.quote_hash = ''
     if (!offlineForm.main_package_id || !canLoadPackages()) {
         resetEstimate()
         return
     }
     const data = await props.estimateOffline(buildPayload())
+    if (version !== quoteVersion) return
     Object.assign(estimate, data || {})
 }
 
@@ -968,16 +986,30 @@ const handleRoleCandidateChange = (roleKey: RoleKey, value: number | undefined) 
 
 const submitOfflineOrder = async () => {
     await formRef.value?.validate()
+    if (submitting.value) return
+    const candidate = props.waitlist
+    if (candidate && Number(offlineForm.user_id) !== Number(candidate.user_id)) {
+        feedback.msgError('请用完整手机号查询并选择本次候补客户')
+        return
+    }
+    if (candidate && !estimate.quote_hash) {
+        feedback.msgError('请重新核价后确认金额')
+        await refreshEstimate()
+        return
+    }
     if (offlineForm.payment_entry_mode === 'offline_voucher' && inlineReceipt.enabled && !inlineReceipt.voucher) {
         feedback.msgError('请上传收款凭证')
         return
     }
     submitting.value = true
     try {
-        await props.addOffline(buildPayload())
-        feedback.msgSuccess(entryMeta.value.successText)
+        const result = await props.addOffline(buildPayload())
+        feedback.msgSuccess(candidate ? '已创建订单 ' + result.order_sn : entryMeta.value.successText)
         drawerVisible.value = false
         emit('created')
+    } catch (error) {
+        if (candidate) await refreshEstimate()
+        throw error
     } finally {
         submitting.value = false
     }
@@ -1015,6 +1047,16 @@ watch(drawerVisible, async (visible) => {
     resetForm()
     resetCommercialForm()
     await Promise.all([loadStaffList(), loadCityOptions()])
+    const candidate = props.waitlist
+    if (!candidate || !drawerVisible.value) return
+    offlineForm.main_staff_id = Number(candidate.staff_id)
+    offlineForm.service_date = candidate.schedule_date
+    offlineForm.contact_name = candidate.customer_name || ''
+    offlineForm.contact_mobile = candidate.customer_phone || ''
+    await remoteUserSearch(offlineForm.contact_mobile)
+    if (candidate.id === props.waitlist?.id && userOptions.value.some(user => user.id === Number(candidate.user_id))) {
+        offlineForm.user_id = Number(candidate.user_id)
+    }
 })
 
 watch(() => props.fixedMainStaff?.id, (id) => {

@@ -44,6 +44,8 @@ class OrderValidate extends BaseValidate
         'receipt' => 'array',
         'approved' => 'require|integer|in:0,1',
         'payment_entry_mode' => 'require|in:online_pending,offline_voucher,offline_paid',
+        'waitlist_id' => 'integer|gt:0',
+        'quote_hash' => 'max:64',
         'role_key' => 'require|in:butler,director',
         'main_staff_id' => 'require|integer|gt:0',
         'main_package_id' => 'require|integer|gt:0',
@@ -244,6 +246,8 @@ class OrderValidate extends BaseValidate
     {
         return $this->only([
             'bind_mode',
+            'waitlist_id',
+            'quote_hash',
             'user_id',
             'contact_name',
             'contact_mobile',

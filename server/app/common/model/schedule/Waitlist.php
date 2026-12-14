@@ -15,6 +15,9 @@ use app\common\model\wechat\OaNotificationTemplate;
 use app\common\model\user\User;
 use app\common\service\WechatNotificationService;
 use app\common\service\StationNotificationService;
+use app\common\model\order\Order;
+use app\common\model\order\OrderItem;
+use think\facade\Db;
 
 /**
  * 候补订单模型
@@ -75,7 +78,7 @@ class Waitlist extends BaseModel
         $map = [
             self::NOTIFY_STATUS_PENDING => '等待中',
             self::NOTIFY_STATUS_NOTIFIED => '已通知',
-            self::NOTIFY_STATUS_ORDERED => '已转正',
+            self::NOTIFY_STATUS_ORDERED => '建单记录',
             self::NOTIFY_STATUS_EXPIRED => '已过期',
         ];
         return $map[(int)($data['notify_status'] ?? -1)] ?? '未知';
@@ -295,19 +298,57 @@ class Waitlist extends BaseModel
         ]);
     }
 
-    /**
-     * @notes 标记为已下单
-     * @param int $waitlistId
-     * @return bool
-     */
-    public static function markAsOrdered(int $waitlistId): bool
+    /** 存量仅接受原建单日志中的精确关联，再复核订单归属、本人项、服务日期及档期。 */
+    public static function progress(array $row): array
     {
-        return self::where('id', $waitlistId)->update([
-            'notify_status' => self::NOTIFY_STATUS_ORDERED,
-            'expire_time' => 0,
-            'update_time' => time(),
-        ]) > 0;
+        $status = (int)$row['notify_status'];
+        $orderId = (int)($row['order_id'] ?? 0);
+        $date = (string)$row['schedule_date'];
+        $staffId = (int)$row['staff_id'];
+        if ($status === self::NOTIFY_STATUS_ORDERED && !$orderId) {
+            $ids = Db::name('order_log')->where('action', 'waitlist_convert')
+                ->where('content', '候补转正式预约，候补ID：' . (int)$row['id'])->limit(2)->column('order_id');
+            if (count($ids) === 1) $orderId = (int)$ids[0];
+        }
+        $schedule = Schedule::where('staff_id', $staffId)->where('schedule_date', $date)
+            ->where('time_slot', Schedule::TIME_SLOT_ALL)->find();
+        $reserved = $schedule && (
+            ((int)$schedule->status === Schedule::STATUS_RESERVED && (($orderId && (int)$schedule->order_id === $orderId)
+                || (!$schedule->order_id && $status === self::NOTIFY_STATUS_ORDERED)))
+            || ((int)$schedule->status === Schedule::STATUS_LOCKED && (int)$schedule->lock_user_id === (int)$row['user_id'])
+        );
+        $result = ['order_id' => 0, 'reserved_until' => $reserved ? (int)$schedule->lock_expire_time : 0,
+            'has_reservation' => $reserved];
+        if ($status === self::NOTIFY_STATUS_ORDERED) {
+            $order = $orderId ? Order::where('id', $orderId)->where('user_id', (int)$row['user_id'])
+                ->where('order_type', '<>', Order::TYPE_COMMERCIAL)->where('service_date', $date)->find() : null;
+            $item = OrderItem::where('order_id', $orderId)->where('staff_id', $staffId)->where('service_date', $date)
+                ->where('item_type', OrderItem::TYPE_SERVICE);
+            if (!empty($row['package_id'])) $item->where('package_id', (int)$row['package_id']);
+            $main = $order ? $item->find() : null;
+            if (!$main) return $result + ['stage' => 'verify', 'stage_text' => '待核实'];
+            $result['order_id'] = $orderId;
+            if ((int)$main->item_status === OrderItem::STATUS_CANCELLED || in_array((int)$order->order_status,
+                [Order::STATUS_CANCELLED, Order::STATUS_REFUNDED, Order::STATUS_USER_DELETED], true)) {
+                return $result + ['stage' => 'closed', 'stage_text' => '订单已关闭'];
+            }
+            $booked = $schedule && (int)$schedule->status === Schedule::STATUS_BOOKED
+                && (int)$schedule->order_id === $orderId && Order::tracks($order->getData())['can_access_wedding'];
+            return $result + ($booked ? ['stage' => 'booked', 'stage_text' => '已锁档']
+                : ['stage' => 'ordered', 'stage_text' => '已建单·待锁档']);
+        }
+        if ($status === self::NOTIFY_STATUS_EXPIRED || self::isScheduleDatePast($date)
+            || ((int)$row['expire_time'] > 0 && (int)$row['expire_time'] <= time())) {
+            return $result + ['stage' => 'closed', 'stage_text' => '已失效'];
+        }
+        if ($status === self::NOTIFY_STATUS_NOTIFIED) {
+            return $result + (!empty($row['intent_time']) ? ['stage' => 'pending_order', 'stage_text' => '待建单']
+                : ['stage' => 'notified', 'stage_text' => '已通知']);
+        }
+        [$available] = self::canNotifyWaitlist(new self($row));
+        return $result + ($available ? ['stage' => 'available', 'stage_text' => '可邀约'] : ['stage' => 'waiting', 'stage_text' => '候补中']);
     }
+
 
     /**
      * @notes 在订单创建成功时消耗已通知候补
@@ -340,7 +381,7 @@ class Waitlist extends BaseModel
         }
 
         if ((int)$waitlist->notify_status === self::NOTIFY_STATUS_ORDERED) {
-            return [false, '该候补已完成转正，请勿重复提交'];
+            return [false, '该候补已有建单记录，请先核实'];
         }
 
         if ((int)$waitlist->notify_status !== self::NOTIFY_STATUS_NOTIFIED) {
@@ -355,17 +396,21 @@ class Waitlist extends BaseModel
             return [false, '候补通知已失效'];
         }
 
+        $order = Order::where('id', $orderId)->where('user_id', $userId)->where('service_date', $scheduleDate)
+            ->where('order_type', '<>', Order::TYPE_COMMERCIAL)->find();
+        $main = OrderItem::where('order_id', $orderId)->where('staff_id', $staffId)
+            ->where('item_type', OrderItem::TYPE_SERVICE)->where('item_status', '<>', OrderItem::STATUS_CANCELLED)
+            ->where('service_date', $scheduleDate)->find();
+        if (!$userId || !$order || !$main || ($waitlist->package_id && (int)$waitlist->package_id !== (int)$main->package_id)) {
+            return [false, '请核对候补客户、服务人员、日期和套餐'];
+        }
+        if ((int)$order->source !== Order::SOURCE_MINIAPP && !$waitlist->intent_time) return [false, '请先确认候补意向'];
         $waitlist->notify_status = self::NOTIFY_STATUS_ORDERED;
+        $waitlist->intent_time = $waitlist->intent_time ?: time();
+        $waitlist->order_id = $orderId;
         $waitlist->expire_time = 0;
         $waitlist->update_time = time();
-        $waitlist->remark = trim(implode('；', array_filter([
-            (string)$waitlist->remark,
-            $orderId > 0 ? '已关联订单#' . $orderId : '',
-        ])));
-
-        return $waitlist->save()
-            ? [true, '']
-            : [false, '候补转正状态保存失败'];
+        return $waitlist->save() ? [true, ''] : [false, '候补建单关联失败'];
     }
 
     /**
@@ -426,7 +471,13 @@ class Waitlist extends BaseModel
             $waitlist->notify_status = self::NOTIFY_STATUS_EXPIRED;
             $waitlist->expire_time = max((int)$waitlist->expire_time, $now);
             $waitlist->update_time = $now;
-            if ($waitlist->save()) {
+            $updated = self::where('id', $waitlist->id)->whereIn('notify_status', [self::NOTIFY_STATUS_PENDING, self::NOTIFY_STATUS_NOTIFIED])
+                ->where(function ($q) use ($now, $today) {
+                    $q->where('schedule_date', '<', $today)->whereOr(function ($expired) use ($now) {
+                        $expired->where('expire_time', '>', 0)->where('expire_time', '<=', $now);
+                    });
+                })->update(['notify_status' => self::NOTIFY_STATUS_EXPIRED, 'update_time' => $now, 'expire_time' => $waitlist->expire_time]);
+            if ($updated) {
                 self::dispatchExpiredNotifications($waitlist);
                 $handled++;
             }
@@ -472,13 +523,15 @@ class Waitlist extends BaseModel
             ->toArray();
 
         foreach ($lists as &$item) {
+            $item = array_replace($item, self::progress($item));
+            $item['notify_status_desc'] = $item['stage_text'];
             unset($item['time_slot']);
             $item['notify_time_text'] = self::formatTimestamp($item['notify_time'] ?? 0);
             $item['expire_time_text'] = self::formatTimestamp($item['expire_time'] ?? 0);
             $item['can_cancel'] = in_array((int)($item['notify_status'] ?? -1), [self::NOTIFY_STATUS_PENDING, self::NOTIFY_STATUS_NOTIFIED], true);
             $item['can_book_now'] = false;
             $item['book_block_reason'] = '';
-            $item['status_hint'] = self::buildStatusHint($item, $userId);
+            $item['status_hint'] = (int)$item['notify_status'] === self::NOTIFY_STATUS_ORDERED ? $item['stage_text'] : self::buildStatusHint($item, $userId);
 
             if ((int)($item['notify_status'] ?? -1) === self::NOTIFY_STATUS_NOTIFIED) {
                 [$canBook, $message] = Schedule::checkAvailabilityForUserWithReason(
@@ -522,10 +575,12 @@ class Waitlist extends BaseModel
         }
 
         if ((int)$waitlist->notify_status === self::NOTIFY_STATUS_ORDERED) {
-            return [false, '已下单的候补不能取消'];
+            return [false, '已有建单或待核实记录，无法取消'];
         }
 
-        $waitlist->delete();
+        $deleted = self::where('id', $waitlistId)->where('user_id', $userId)
+            ->where('notify_status', '<>', self::NOTIFY_STATUS_ORDERED)->delete();
+        if (!$deleted) return [false, '候补已变更，请刷新'];
         return [true, '取消成功'];
     }
 
@@ -538,7 +593,7 @@ class Waitlist extends BaseModel
         return [
             ['value' => self::NOTIFY_STATUS_PENDING, 'label' => '等待中'],
             ['value' => self::NOTIFY_STATUS_NOTIFIED, 'label' => '已通知'],
-            ['value' => self::NOTIFY_STATUS_ORDERED, 'label' => '已转正'],
+            ['value' => self::NOTIFY_STATUS_ORDERED, 'label' => '建单记录'],
             ['value' => self::NOTIFY_STATUS_EXPIRED, 'label' => '已过期'],
         ];
     }
@@ -592,11 +647,19 @@ class Waitlist extends BaseModel
     public static function markWaitlistAsNotified(Waitlist $waitlist, ?int $notifyTime = null): bool
     {
         $notifyTime = $notifyTime ?? time();
-        $waitlist->notify_status = self::NOTIFY_STATUS_NOTIFIED;
-        $waitlist->notify_time = $notifyTime;
-        $waitlist->expire_time = self::buildNotifiedExpireTime((string)$waitlist->schedule_date, $notifyTime);
-        $waitlist->update_time = $notifyTime;
-        return (bool)$waitlist->save();
+        $changes = [
+            'notify_status' => self::NOTIFY_STATUS_NOTIFIED,
+            'notify_time' => $notifyTime,
+            'expire_time' => self::buildNotifiedExpireTime((string)$waitlist->schedule_date, $notifyTime),
+            'update_time' => $notifyTime,
+        ];
+        $updated = self::where('id', $waitlist->id)->where('notify_status', self::NOTIFY_STATUS_PENDING)
+            ->where(function ($query) use ($notifyTime) {
+                $query->where('expire_time', 0)->whereOr('expire_time', '>', $notifyTime);
+            })->update($changes);
+        if (!$updated) return false;
+        foreach ($changes as $field => $value) $waitlist->$field = $value;
+        return true;
     }
 
     /**
@@ -636,9 +699,6 @@ class Waitlist extends BaseModel
             return $message ?: '当前档期暂不可预约';
         }
 
-        if ($status === self::NOTIFY_STATUS_ORDERED) {
-            return '已完成候补转正，请在订单中继续跟进';
-        }
 
         return '本次候补已结束';
     }

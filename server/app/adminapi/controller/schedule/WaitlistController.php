@@ -101,7 +101,7 @@ class WaitlistController extends BaseAdminController
     }
 
     /**
-     * @notes 转正预约
+     * @notes 确认候补意向
      * @return \think\response\Json
      */
     public function convert()
@@ -115,8 +115,8 @@ class WaitlistController extends BaseAdminController
             }
         }
         $result = WaitlistLogic::convert($params);
-        if (true === $result) {
-            return $this->success('转正成功');
+        if ($result !== false) {
+            return $this->success(empty($params['invite']) ? '已确认意向' : '已登记自助预约邀请', $result, 1, 1);
         }
         return $this->fail(WaitlistLogic::getError());
     }
@@ -234,7 +234,7 @@ class WaitlistController extends BaseAdminController
     }
 
     /**
-     * @notes 我的候补转正
+     * @notes 我的候补意向确认
      * @return \think\response\Json
      */
     public function myWaitlistConvert()
@@ -249,8 +249,8 @@ class WaitlistController extends BaseAdminController
             return $this->fail('无权限操作');
         }
         $result = WaitlistLogic::convert($params);
-        if (true === $result) {
-            return $this->success('转正成功', [], 1, 1);
+        if ($result !== false) {
+            return $this->success(empty($params['invite']) ? '已确认意向' : '已登记自助预约邀请', $result, 1, 1);
         }
         return $this->fail(WaitlistLogic::getError());
     }

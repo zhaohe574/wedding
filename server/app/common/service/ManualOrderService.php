@@ -171,7 +171,8 @@ class ManualOrderService
         $discountAmount = round(max((float) ($params['discount_amount'] ?? 0), 0), 2);
         $entryMode = self::resolveOfflinePaymentEntryMode($params);
 
-        return self::buildOfflineEstimatePayload($selection['summary'], $discountAmount, $entryMode);
+        $quote = OrderCreationService::buildQuote($selection, $discountAmount, $entryMode, (int)($params['source'] ?? Order::SOURCE_ADMIN));
+        return self::buildOfflineEstimatePayload($selection['summary'], $discountAmount, $entryMode) + ['quote_hash' => $quote['quote_hash']];
     }
 
     public static function create(array $params, int $source = Order::SOURCE_ADMIN, int $creatorUserId = 0): array

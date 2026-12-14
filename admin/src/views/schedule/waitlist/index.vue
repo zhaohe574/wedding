@@ -21,9 +21,12 @@
                 </el-form-item>
                 <el-form-item label="候补状态">
                     <el-select v-model="queryParams.status" placeholder="请选择" clearable style="width: 150px">
-                        <el-option label="等待中" :value="0" />
-                        <el-option label="已通知" :value="1" />
-                        <el-option label="已转正" :value="2" />
+                        <el-option label="待跟进" value="active" />
+                        <el-option label="候补中或可邀约" :value="0" />
+                        <el-option label="已通知" value="notified" />
+                        <el-option label="待建单" value="pending_order" />
+                        <el-option label="24 小时内到期" value="expiring" />
+                        <el-option label="建单与核实记录" :value="2" />
                         <el-option label="已失效" :value="3" />
                     </el-select>
                 </el-form-item>
@@ -81,8 +84,8 @@
                             <el-icon class="text-green-500 text-xl"><CircleCheck /></el-icon>
                         </div>
                         <div>
-                            <div class="text-gray-500 text-sm">已转正</div>
-                            <div class="text-2xl font-bold text-green-500">{{ statistics.converted || 0 }}</div>
+                            <div class="text-gray-500 text-sm">待建单</div>
+                            <div class="text-2xl font-bold text-green-500">{{ statistics.pending_order || 0 }}</div>
                         </div>
                     </div>
                 </el-card>
@@ -112,13 +115,8 @@
                 <el-table-column prop="staff_name" label="服务人员" width="120" />
                 <el-table-column prop="schedule_date" label="期望日期" width="120" />
                 <el-table-column prop="service_name" label="候补服务" min-width="150" />
-                <el-table-column prop="notify_status" label="状态" width="100">
-                    <template #default="{ row }">
-                        <el-tag v-if="row.notify_status === 0" type="warning">等待中</el-tag>
-                        <el-tag v-else-if="row.notify_status === 1" type="primary">已通知</el-tag>
-                        <el-tag v-else-if="row.notify_status === 2" type="success">已转正</el-tag>
-                        <el-tag v-else type="info">已过期</el-tag>
-                    </template>
+                <el-table-column label="进度" min-width="155">
+                    <template #default="{ row }"><waitlist-stage :row="row" /></template>
                 </el-table-column>
                 <el-table-column prop="notify_time" label="通知时间" width="160">
                     <template #default="{ row }">
@@ -132,18 +130,19 @@
                 </el-table-column>
                 <el-table-column prop="remark" label="备注" min-width="150" show-overflow-tooltip />
                 <el-table-column prop="create_time" label="申请时间" width="160" />
-                <el-table-column label="操作" width="200" fixed="right">
+                <el-table-column label="操作" width="260" fixed="right">
                     <template #default="{ row }">
                         <el-button link type="primary" size="small" @click="handleView(row)">查看</el-button>
-                        <el-button v-if="row.notify_status === 0" link type="success" size="small" @click="handleNotify(row)">
+                        <el-button v-if="row.stage === 'available'" link type="success" size="small" @click="handleNotify(row)">
                             通知
                         </el-button>
-                        <el-button v-if="row.notify_status === 0 || row.notify_status === 1" link type="warning" size="small" @click="handleConvert(row)">
-                            转正
-                        </el-button>
-                        <el-button v-if="row.notify_status === 0" link type="danger" size="small" @click="handleInvalidate(row)">
-                            失效
-                        </el-button>
+                        <el-button v-if="row.stage === 'notified'" type="primary" link @click="handleConvert(row)">确认意向</el-button>
+                        <template v-if="row.stage === 'pending_order'">
+                            <el-button type="primary" link @click="handleConvert(row, true)">邀自助预约</el-button>
+                            <el-button type="primary" link @click="openBooking(row)">代客录单</el-button>
+                        </template>
+                        <el-button v-if="['waiting', 'available', 'notified', 'pending_order'].includes(row.stage)"
+                            link type="danger" @click="handleInvalidate(row)">关闭</el-button>
                     </template>
                 </el-table-column>
             </el-table>
@@ -163,16 +162,16 @@
             </div>
         </el-card>
 
-        <!-- 查看详情弹窗 -->
+        <offline-order-drawer v-model="bookingVisible" :waitlist="candidate"
+            :add-offline="orderAddOffline" :estimate-offline="orderEstimateOffline"
+            :offline-main-packages="orderOfflineMainPackages" :offline-role-candidates="orderOfflineRoleCandidates"
+            :get-addon-config="staffGetAddonConfig" :load-staff-options="staffAll" @created="handleQuery" />
         <el-dialog v-model="viewDialogVisible" title="候补详情" width="600px">
             <div v-if="currentRow" class="space-y-4">
                 <el-descriptions :column="2" border>
                     <el-descriptions-item label="候补编号">{{ currentRow.id }}</el-descriptions-item>
                     <el-descriptions-item label="候补状态">
-                        <el-tag v-if="currentRow.notify_status === 0" type="warning">等待中</el-tag>
-                        <el-tag v-else-if="currentRow.notify_status === 1" type="primary">已通知</el-tag>
-                        <el-tag v-else-if="currentRow.notify_status === 2" type="success">已转正</el-tag>
-                        <el-tag v-else type="info">已过期</el-tag>
+                        <waitlist-stage :row="currentRow" />
                     </el-descriptions-item>
                     <el-descriptions-item label="客户姓名">{{ currentRow.customer_name }}</el-descriptions-item>
                     <el-descriptions-item label="联系电话">{{ currentRow.customer_phone }}</el-descriptions-item>
@@ -190,10 +189,22 @@
 </template>
 
 <script setup lang="ts">
+import { useRouteFilters } from '@/hooks/useRouteFilters'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { onMounted,reactive, ref } from 'vue'
 
 import { waitlistBatchNotify, waitlistConvert, waitlistInvalidate,waitlistLists, waitlistNotify } from '@/api/waitlist'
+import { orderAddOffline, orderEstimateOffline, orderOfflineMainPackages, orderOfflineRoleCandidates } from '@/api/order'
+import { staffAll, staffGetAddonConfig } from '@/api/staff'
+import WaitlistStage from '@/components/order/waitlist-stage.vue'
+import OfflineOrderDrawer from '@/components/order/offline-order-drawer.vue'
+
+const bookingVisible = ref(false)
+const candidate = ref<any>()
+const openBooking = (row: any) => {
+    candidate.value = row
+    bookingVisible.value = true
+}
 
 // 查询参数
 const queryParams = reactive({
@@ -216,7 +227,7 @@ const pager = reactive({
 const statistics = reactive({
     total: 0,
     waiting: 0,
-    converted: 0,
+    pending_order: 0,
     expired: 0
 })
 
@@ -322,20 +333,10 @@ const handleNotify = async (row: any) => {
     }
 }
 
-// 转正预约
-const handleConvert = async (row: any) => {
-    try {
-        await ElMessageBox.confirm('确认将该候补转为正式预约吗？', '提示', {
-            confirmButtonText: '确认',
-            cancelButtonText: '取消',
-            type: 'warning'
-        })
-        await waitlistConvert({ id: row.id })
-        ElMessage.success('转正成功')
-        handleQuery()
-    } catch (error) {
-        // 用户取消
-    }
+const handleConvert = async (row: any, invite = false) => {
+    await ElMessageBox.confirm(invite ? '通过站内消息邀请客户自助预约？' : '已与客户确认意向，进入待建单？', '候补确认')
+    await waitlistConvert({ id: row.id, invite: invite ? 1 : 0 })
+    await handleQuery()
 }
 
 // 标记失效
@@ -353,6 +354,12 @@ const handleInvalidate = async (row: any) => {
         // 用户取消
     }
 }
+
+useRouteFilters(queryParams, ['status'], () => {
+    dateRange.value = []
+    pager.page_no = 1
+    handleQuery()
+})
 
 onMounted(() => {
     handleQuery()

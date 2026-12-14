@@ -42,6 +42,7 @@ export interface WaitlistVO {
     create_time: TimeText
     notify_status: WaitlistNotifyStatus | number
     notify_status_desc?: string
+    stage_text?: string
     /** 映射出的展示阶段 */
     stage?: WaitlistStageKey
     /** ✘ G-19 位次 */

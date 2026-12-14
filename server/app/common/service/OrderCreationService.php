@@ -557,6 +557,9 @@ class OrderCreationService
             ? round(max((float)($context['discount_amount'] ?? ($params['discount_amount'] ?? 0)), 0.0), 2)
             : 0.0;
         $verifyQuoteHash = trim((string)($context['verify_quote_hash'] ?? ''));
+        if (!empty($params['waitlist_id']) && $verifyQuoteHash === '') {
+            throw new \InvalidArgumentException('候补预约请先核对最新报价');
+        }
         $rawSubmitKey = trim((string)($context['submit_key'] ?? ''));
         $receiptInput = !empty($context['receipt']) && is_array($context['receipt']) ? $context['receipt'] : null;
 
@@ -573,6 +576,7 @@ class OrderCreationService
             'service_address' => trim((string)($params['service_address'] ?? '')),
             'admin_remark' => trim((string)($params['admin_remark'] ?? '')),
         ];
+        if (!empty($params['waitlist_id'])) $details['waitlist_id'] = (int)$params['waitlist_id'];
         if ($rawSubmitKey !== '') {
             $ownerKey = $creatorUserId > 0 ? $creatorUserId : ($adminId > 0 ? $adminId : $userId);
             $submitKeyHash = hash('sha256', $source . ':' . $ownerKey . ':' . $rawSubmitKey);
@@ -792,9 +796,9 @@ class OrderCreationService
                 Order::syncPendingPayDeadline($order, $now);
             }
 
-            // 候补转正（仅 C 端）
+            // 自助及代录使用同一候补归属校验，任何失败随建单事务回滚。
             $waitlistId = (int)($params['waitlist_id'] ?? 0);
-            if ($source === Order::SOURCE_MINIAPP && $waitlistId > 0) {
+            if ($waitlistId > 0) {
                 [$consumed, $consumeMessage] = Waitlist::consumeForOrder(
                     $waitlistId,
                     (int)$order->id,
@@ -803,7 +807,7 @@ class OrderCreationService
                     $selection['service_date']
                 );
                 if (!$consumed) {
-                    throw new \RuntimeException($consumeMessage ?: '候补转正失败');
+                    throw new \RuntimeException($consumeMessage ?: '关联候补失败');
                 }
                 OrderLog::addLog(
                     (int)$order->id,
@@ -812,7 +816,7 @@ class OrderCreationService
                     'waitlist_convert',
                     $initialStatus,
                     $initialStatus,
-                    '候补转正式预约，候补ID：' . $waitlistId
+                    '候补已关联订单，候补ID：' . $waitlistId
                 );
             }
 

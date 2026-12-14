@@ -20,7 +20,7 @@ export function waitlistNotify(params: any) {
     return request.post({ url: '/ops.waitlist/notify', params })
 }
 
-// 转正
+// 确认意向或邀请客户自助预约
 export function waitlistConvert(params: any) {
     return request.post({ url: '/ops.waitlist/convert', params })
 }

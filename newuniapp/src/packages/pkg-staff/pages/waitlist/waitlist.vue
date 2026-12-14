@@ -165,7 +165,7 @@ const TABS = [
     { key: 'all', label: '全部', status: undefined as number | undefined },
     { key: 'pending', label: '等待中', status: WaitlistNotifyStatus.PENDING },
     { key: 'notified', label: '已通知', status: WaitlistNotifyStatus.NOTIFIED },
-    { key: 'ordered', label: '已转正', status: WaitlistNotifyStatus.ORDERED },
+    { key: 'ordered', label: '建单记录', status: WaitlistNotifyStatus.ORDERED },
     { key: 'expired', label: '已过期', status: WaitlistNotifyStatus.EXPIRED }
 ]
 
@@ -227,6 +227,7 @@ function waitlistTone(status: unknown): Tone {
 }
 
 function statusLabel(item: any) {
+    if (item?.stage_text) return String(item.stage_text)
     if (item?.notify_status_desc) return String(item.notify_status_desc)
     return resolveStatusLabel(
         WAITLIST_NOTIFY_STATUS_NAME_MAP as any,

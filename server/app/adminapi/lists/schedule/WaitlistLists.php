@@ -51,9 +51,20 @@ class WaitlistLists extends BaseAdminDataLists implements ListsExtendInterface
             $where[] = ['w.staff_id', '=', $this->params['staff_id']];
         }
         
-        // 状态搜索（前端传的是status，需要映射到notify_status）
-        if (isset($this->params['status']) && $this->params['status'] !== '') {
-            $where[] = ['w.notify_status', '=', $this->params['status']];
+        $status = $this->params['status'] ?? '';
+        if ($status === 'active') {
+            $where[] = ['w.notify_status', 'in', [Waitlist::NOTIFY_STATUS_PENDING, Waitlist::NOTIFY_STATUS_NOTIFIED]];
+        } elseif (in_array($status, ['notified', 'pending_order', 'expiring'], true)) {
+            $where[] = ['w.notify_status', '=', Waitlist::NOTIFY_STATUS_NOTIFIED];
+            $where[] = ['w.schedule_date', '>=', date('Y-m-d')];
+            if ($status === 'expiring') {
+                $where[] = ['w.expire_time', 'between', [time() + 1, time() + 86400]];
+            } else {
+                $where[] = ['w.intent_time', $status === 'notified' ? '=' : '>', 0];
+                $where[] = ['w.expire_time', 'not between', [1, time()]];
+            }
+        } elseif ($status !== '') {
+            $where[] = ['w.notify_status', '=', (int)$status];
         }
         
         // 客户姓名搜索
@@ -122,19 +133,12 @@ class WaitlistLists extends BaseAdminDataLists implements ListsExtendInterface
      */
     private function formatWaitlist(array $item): array
     {
+        $item = array_replace($item, Waitlist::progress($item));
         // 基本格式化 - 转换为整数
         $item['create_time'] = $this->formatTimeValue($item['create_time'] ?? null);
         $item['notify_time'] = $this->formatTimeValue($item['notify_time'] ?? null);
         $item['expire_time'] = $this->formatTimeValue($item['expire_time'] ?? null);
-
-        // 状态描述
-        $statusMap = [
-            0 => '等待中',
-            1 => '已通知',
-            2 => '已下单',
-            3 => '已过期'
-        ];
-        $item['notify_status_desc'] = $statusMap[$item['notify_status']] ?? '未知';
+        $item['notify_status_desc'] = $item['stage_text'];
 
         return $item;
     }
@@ -164,25 +168,7 @@ class WaitlistLists extends BaseAdminDataLists implements ListsExtendInterface
      */
     public function countExtend(): array
     {
-        $staffScopeId = $this->getStaffScopeId();
-        $baseQuery = Waitlist::where([]);
-        if ($staffScopeId > 0) {
-            $baseQuery->where('staff_id', $staffScopeId);
-        }
-
-        $total = (clone $baseQuery)->count();
-        $waiting = (clone $baseQuery)->where('notify_status', 0)->count();
-        $notified = (clone $baseQuery)->where('notify_status', 1)->count();
-        $ordered = (clone $baseQuery)->where('notify_status', 2)->count();
-        $expired = (clone $baseQuery)->where('notify_status', 3)->count();
-
-        return [
-            'total' => $total,
-            'waiting' => $waiting,
-            'notified' => $notified,
-            'converted' => $ordered,
-            'expired' => $expired,
-        ];
+        return \app\adminapi\logic\schedule\WaitlistLogic::statistics(['staff_id' => $this->getStaffScopeId()]);
     }
 
     /**

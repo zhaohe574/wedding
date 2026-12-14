@@ -15,10 +15,12 @@
                 </el-form-item>
                 <el-form-item class="w-[150px]" label="候补状态">
                     <el-select v-model="queryParams.status" placeholder="选择状态" clearable>
-                        <el-option label="等待中" :value="0" />
-                        <el-option label="已通知" :value="1" />
-                        <el-option label="已下单" :value="2" />
-                        <el-option label="已过期" :value="3" />
+                        <el-option label="候补中或可邀约" :value="0" />
+                        <el-option label="已通知" value="notified" />
+                        <el-option label="待建单" value="pending_order" />
+                        <el-option label="24 小时内到期" value="expiring" />
+                        <el-option label="建单与核实记录" :value="2" />
+                        <el-option label="已失效" :value="3" />
                     </el-select>
                 </el-form-item>
                 <el-form-item class="w-[320px]" label="候补日期">
@@ -53,8 +55,8 @@
             </el-card>
             <el-card class="!border-none" shadow="never">
                 <div class="text-center">
-                    <div class="text-gray-500 text-sm">已下单</div>
-                    <div class="text-2xl font-bold mt-2 text-green-500">{{ statistics.converted || 0 }}</div>
+                    <div class="text-gray-500 text-sm">待建单</div>
+                    <div class="text-2xl font-bold mt-2 text-green-500">{{ statistics.pending_order || 0 }}</div>
                 </div>
             </el-card>
             <el-card class="!border-none" shadow="never">
@@ -77,42 +79,29 @@
                 </el-table-column>
                 <el-table-column label="期望日期" prop="schedule_date" width="120" />
                 <el-table-column label="候补服务" prop="service_name" min-width="160" />
-                <el-table-column label="状态" width="110">
-                    <template #default="{ row }">
-                        <el-tag :type="getStatusType(row.notify_status)">
-                            {{ row.notify_status_desc }}
-                        </el-tag>
-                    </template>
+                <el-table-column label="进度" min-width="155">
+                    <template #default="{ row }"><waitlist-stage :row="row" /></template>
                 </el-table-column>
                 <el-table-column label="备注" prop="remark" min-width="180" show-overflow-tooltip />
                 <el-table-column label="申请时间" prop="create_time" width="170" />
-                <el-table-column label="操作" width="200" fixed="right">
+                <el-table-column label="操作" width="260" fixed="right">
                     <template #default="{ row }">
                         <el-button type="primary" link @click="handleView(row)">详情</el-button>
                         <el-button
-                            v-if="row.notify_status === 0"
+                            v-if="row.stage === 'available'"
                             type="success"
                             link
                             @click="handleNotify(row)"
                         >
                             通知
                         </el-button>
-                        <el-button
-                            v-if="row.notify_status === 0 || row.notify_status === 1"
-                            type="warning"
-                            link
-                            @click="handleConvert(row)"
-                        >
-                            转正
-                        </el-button>
-                        <el-button
-                            v-if="row.notify_status === 0"
-                            type="danger"
-                            link
-                            @click="handleInvalidate(row)"
-                        >
-                            失效
-                        </el-button>
+                        <el-button v-if="row.stage === 'notified'" type="primary" link @click="handleConvert(row)">确认意向</el-button>
+                        <template v-if="row.stage === 'pending_order'">
+                            <el-button type="primary" link @click="handleConvert(row, true)">邀自助预约</el-button>
+                            <el-button type="primary" link @click="openBooking(row)">代客录单</el-button>
+                        </template>
+                        <el-button v-if="['waiting', 'available', 'notified', 'pending_order'].includes(row.stage)"
+                            link type="danger" @click="handleInvalidate(row)">关闭</el-button>
                     </template>
                 </el-table-column>
             </el-table>
@@ -121,10 +110,15 @@
             </div>
         </el-card>
 
+        <offline-order-drawer v-model="bookingVisible" :waitlist="candidate"
+            :add-offline="myOrderAddOffline" :estimate-offline="myOrderEstimateOffline"
+            :offline-main-packages="myOrderOfflineMainPackages" :offline-role-candidates="myOrderOfflineRoleCandidates"
+            :get-addon-config="myOrderAddonConfig" :fixed-main-staff="candidate && { id: candidate.staff_id, name: candidate.staff_name }"
+            @created="getLists" />
         <el-dialog v-model="detailVisible" title="候补详情" width="680px">
             <el-descriptions v-if="currentDetail" :column="2" border>
                 <el-descriptions-item label="候补编号">{{ currentDetail.id }}</el-descriptions-item>
-                <el-descriptions-item label="状态">{{ currentDetail.notify_status_desc }}</el-descriptions-item>
+                <el-descriptions-item label="进度"><waitlist-stage :row="currentDetail" /></el-descriptions-item>
                 <el-descriptions-item label="客户姓名">{{ currentDetail.customer_name || '-' }}</el-descriptions-item>
                 <el-descriptions-item label="联系电话">{{ currentDetail.customer_phone || '-' }}</el-descriptions-item>
                 <el-descriptions-item label="期望日期">{{ currentDetail.schedule_date }}</el-descriptions-item>
@@ -140,18 +134,28 @@
 
 <script setup lang="ts" name="staffCenterWaitlist">
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { onActivated, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 
 import {
+    myOrderAddOffline, myOrderEstimateOffline, myOrderOfflineMainPackages, myOrderOfflineRoleCandidates, myOrderAddonConfig,
     myWaitlist,
     myWaitlistBatchNotify,
     myWaitlistConvert,
     myWaitlistDetail,
     myWaitlistInvalidate,
-    myWaitlistNotify,
-    myWaitlistStatistics
+    myWaitlistNotify
 } from '@/api/staff-center'
 import { usePaging } from '@/hooks/usePaging'
+import { useRouteFilters } from '@/hooks/useRouteFilters'
+import WaitlistStage from '@/components/order/waitlist-stage.vue'
+import OfflineOrderDrawer from '@/components/order/offline-order-drawer.vue'
+
+const bookingVisible = ref(false)
+const candidate = ref<any>()
+const openBooking = (row: any) => {
+    candidate.value = row
+    bookingVisible.value = true
+}
 
 const queryParams = reactive({
     id: '',
@@ -163,13 +167,12 @@ const queryParams = reactive({
 
 const dateRange = ref<string[]>([])
 const selectedRows = ref<any[]>([])
-const statistics = ref<any>({})
 const detailVisible = ref(false)
 const currentDetail = ref<any>(null)
 
 const {
     pager,
-    getLists: fetchLists,
+    getLists,
     resetPage,
     resetParams
 } = usePaging({
@@ -177,23 +180,13 @@ const {
     params: queryParams
 })
 
-const getStatistics = async () => {
-    statistics.value = (await myWaitlistStatistics()) || {}
-}
-
-const getLists = async () => {
-    const res = await fetchLists()
-    if (res?.extend) {
-        statistics.value = res.extend
-    }
-}
+const statistics = computed(() => pager.extend || {})
 
 const handleReset = () => {
     dateRange.value = []
     queryParams.start_date = ''
     queryParams.end_date = ''
     resetParams()
-    getStatistics()
 }
 
 const handleSelectionChange = (selection: any[]) => {
@@ -209,7 +202,6 @@ const handleBatchNotify = async () => {
     await myWaitlistBatchNotify({ ids: selectedRows.value.map((item) => item.id) })
     ElMessage.success('通知成功')
     getLists()
-    getStatistics()
 }
 
 const handleView = async (row: any) => {
@@ -222,15 +214,12 @@ const handleNotify = async (row: any) => {
     await myWaitlistNotify({ id: row.id })
     ElMessage.success('通知成功')
     getLists()
-    getStatistics()
 }
 
-const handleConvert = async (row: any) => {
-    await ElMessageBox.confirm('确定将该候补转为正式预约吗？', '提示')
-    await myWaitlistConvert({ id: row.id })
-    ElMessage.success('转正成功')
-    getLists()
-    getStatistics()
+const handleConvert = async (row: any, invite = false) => {
+    await ElMessageBox.confirm(invite ? '通过站内消息邀请客户自助预约？' : '已与客户确认意向，进入待建单？', '候补确认')
+    await myWaitlistConvert({ id: row.id, invite: invite ? 1 : 0 })
+    await getLists()
 }
 
 const handleInvalidate = async (row: any) => {
@@ -238,18 +227,8 @@ const handleInvalidate = async (row: any) => {
     await myWaitlistInvalidate({ id: row.id })
     ElMessage.success('操作成功')
     getLists()
-    getStatistics()
 }
 
-const getStatusType = (status: number): 'warning' | 'primary' | 'success' | 'info' | 'danger' => {
-    const map: Record<number, 'warning' | 'primary' | 'success' | 'info' | 'danger'> = {
-        0: 'warning',
-        1: 'primary',
-        2: 'success',
-        3: 'info'
-    }
-    return map[status] || 'info'
-}
 
 watch(
     dateRange,
@@ -260,11 +239,6 @@ watch(
     { deep: true }
 )
 
-onActivated(() => {
-    getLists()
-    getStatistics()
-})
-
+useRouteFilters(queryParams, ['status', 'id'], resetPage)
 getLists()
-getStatistics()
 </script>

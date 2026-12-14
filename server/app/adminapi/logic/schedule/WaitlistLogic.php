@@ -35,8 +35,12 @@ class WaitlistLogic extends BaseLogic
         if (!$waitlist) {
             return null;
         }
-
-        return $waitlist->toArray();
+        $data = $waitlist->toArray();
+        $stage = Waitlist::progress($waitlist->getData());
+        return array_replace($data, $stage, [
+            'customer_name' => $data['user']['nickname'] ?? '', 'customer_phone' => $data['user']['mobile'] ?? '',
+            'service_name' => $data['package']['name'] ?? '', 'notify_status_desc' => $stage['stage_text'],
+        ]);
     }
 
     /**
@@ -178,102 +182,39 @@ class WaitlistLogic extends BaseLogic
         Waitlist::dispatchReleaseNotifications($waitlist);
     }
 
-    /**
-     * @notes 转正预约
-     * @param array $params
-     * @return bool
-     */
-    public static function convert(array $params): bool
+    /** 确认意向只进入待建单，实际订单由统一建单事务关联。 */
+    public static function convert(array $params): array|false
     {
-        $waitlist = Waitlist::where('id', $params['id'])->find();
-
-        if (!$waitlist) {
-            self::setError('候补记录不存在');
-            return false;
-        }
-
-        if ($waitlist->notify_status != Waitlist::NOTIFY_STATUS_NOTIFIED) {
-            self::setError('只能转正已通知的候补');
-            return false;
-        }
-
-        if (strtotime((string)$waitlist->schedule_date) < strtotime(date('Y-m-d'))) {
-            self::setError('候补日期已过，不能转正');
-            return false;
-        }
-
-        Db::startTrans();
         try {
-            $schedule = Schedule::where('staff_id', (int)$waitlist->staff_id)
-                ->where('schedule_date', (string)$waitlist->schedule_date)
-                ->where('time_slot', Schedule::TIME_SLOT_ALL)
-                ->find();
-
-            if ($schedule && (int)$schedule->status === Schedule::STATUS_LOCKED && (int)$schedule->lock_expire_time > 0 && (int)$schedule->lock_expire_time < time()) {
-                Schedule::releaseLock((int)$schedule->id);
-                $schedule = Schedule::where('id', (int)$schedule->id)->find();
-            }
-
-            if ($schedule) {
-                if ((int)$schedule->status === Schedule::STATUS_BOOKED) {
-                    Db::rollback();
-                    self::setError('当前档期已被预约，无法转正');
-                    return false;
+            return Db::transaction(static function () use ($params) {
+                $waitlist = Waitlist::where('id', (int)$params['id'])->lock(true)->find();
+                if (!$waitlist) throw new \RuntimeException('候补记录不存在');
+                $progress = Waitlist::progress($waitlist->getData());
+                $invite = !empty($params['invite']);
+                if ($progress['stage'] === 'pending_order' && !$invite) return $progress;
+                if ($progress['stage'] !== ($invite ? 'pending_order' : 'notified')) {
+                    throw new \RuntimeException('候补阶段已变化，请重新核对');
                 }
-
-                if ((int)$schedule->status === Schedule::STATUS_RESERVED) {
-                    Db::rollback();
-                    self::setError('当前档期已被内部预留，无法转正');
-                    return false;
+                [$ok, $reason] = Schedule::checkAvailabilityForUserWithReason((int)$waitlist->staff_id,
+                    (string)$waitlist->schedule_date, (int)$waitlist->user_id, Schedule::TIME_SLOT_ALL);
+                if (!$ok) throw new \RuntimeException($reason ?: '档期不可用');
+                if ($invite) {
+                    $sent = StationNotificationService::sendUnique((int)$waitlist->user_id, Notification::TYPE_ORDER,
+                        '请确认候补预约', '请在候补截止前核对' . $waitlist->schedule_date . '的服务和报价，提交预约。',
+                        StationNotificationService::TARGET_WAITLIST, (int)$waitlist->id, 0,
+                        ['event' => 'waitlist_invite', 'instance' => (string)$waitlist->id]);
+                    if (!$sent) throw new \RuntimeException('预约邀请发送失败，请重试');
+                    return $progress;
                 }
-
-                if (
-                    (int)$schedule->status === Schedule::STATUS_LOCKED
-                    && (int)$schedule->lock_user_id > 0
-                    && (int)$schedule->lock_user_id !== (int)$waitlist->user_id
-                    && (int)$schedule->lock_expire_time > time()
-                ) {
-                    Db::rollback();
-                    self::setError('当前档期已被其他用户锁定，无法转正');
-                    return false;
-                }
-
-                $schedule->status = Schedule::STATUS_RESERVED;
-                $schedule->lock_type = Schedule::LOCK_TYPE_INTERNAL;
-                $schedule->lock_user_id = 0;
-                $schedule->lock_expire_time = 0;
-                $schedule->lock_reason = '候补转正占位';
-                $schedule->update_time = time();
-                $schedule->save();
-            } else {
-                Schedule::create([
-                    'staff_id' => (int)$waitlist->staff_id,
-                    'schedule_date' => (string)$waitlist->schedule_date,
-                    'time_slot' => Schedule::TIME_SLOT_ALL,
-                    'status' => Schedule::STATUS_RESERVED,
-                    'lock_type' => Schedule::LOCK_TYPE_INTERNAL,
-                    'lock_user_id' => 0,
-                    'lock_expire_time' => 0,
-                    'lock_reason' => '候补转正占位',
-                    'version' => 1,
-                    'create_time' => time(),
-                    'update_time' => time(),
-                ]);
-            }
-
-            $waitlist->notify_status = Waitlist::NOTIFY_STATUS_ORDERED;
-            $waitlist->expire_time = 0;
-            $waitlist->update_time = time();
-            $waitlist->save();
-
-            Db::commit();
-            return true;
+                $waitlist->save(['intent_time' => time(), 'update_time' => time()]);
+                return Waitlist::progress($waitlist->getData());
+            });
         } catch (\Throwable $e) {
-            Db::rollback();
-            self::setError('转正失败：' . $e->getMessage());
+            self::setError($e->getMessage());
             return false;
         }
     }
+
 
     /**
      * @notes 标记失效
@@ -290,7 +231,7 @@ class WaitlistLogic extends BaseLogic
         }
 
         if ($waitlist->notify_status == Waitlist::NOTIFY_STATUS_ORDERED) {
-            self::setError('已下单的候补不能标记为失效');
+            self::setError('已有建单或待核实记录，请核对候补详情');
             return false;
         }
 
@@ -298,13 +239,10 @@ class WaitlistLogic extends BaseLogic
             self::setError('该候补已是失效状态');
             return false;
         }
-
-        $waitlist->notify_status = Waitlist::NOTIFY_STATUS_EXPIRED;
-        $waitlist->expire_time = max((int)$waitlist->expire_time, time());
-        $waitlist->update_time = time();
-        $waitlist->save();
-
-        return true;
+        $updated = Waitlist::where('id', $waitlist->id)->whereIn('notify_status', [Waitlist::NOTIFY_STATUS_PENDING, Waitlist::NOTIFY_STATUS_NOTIFIED])
+            ->update(['notify_status' => Waitlist::NOTIFY_STATUS_EXPIRED, 'expire_time' => time(), 'update_time' => time()]);
+        if (!$updated) self::setError('候补已变更，请刷新');
+        return (bool)$updated;
     }
 
     /**
@@ -321,8 +259,11 @@ class WaitlistLogic extends BaseLogic
 
         $total = (clone $baseQuery)->count();
         $waiting = (clone $baseQuery)->where('notify_status', \app\common\model\schedule\Waitlist::NOTIFY_STATUS_PENDING)->count();
-        $notified = (clone $baseQuery)->where('notify_status', \app\common\model\schedule\Waitlist::NOTIFY_STATUS_NOTIFIED)->count();
-        $ordered = (clone $baseQuery)->where('notify_status', \app\common\model\schedule\Waitlist::NOTIFY_STATUS_ORDERED)->count();
+        $notified = (clone $baseQuery)->where('notify_status', Waitlist::NOTIFY_STATUS_NOTIFIED)->count();
+        $ordered = (clone $baseQuery)->where('notify_status', Waitlist::NOTIFY_STATUS_ORDERED)->where('order_id', '>', 0)->count();
+        $pending = (clone $baseQuery)->where('notify_status', Waitlist::NOTIFY_STATUS_NOTIFIED)
+            ->where('intent_time', '>', 0)->where('schedule_date', '>=', date('Y-m-d'))
+            ->where(function ($q) { $q->where('expire_time', 0)->whereOr('expire_time', '>', time()); })->count();
         $expired = (clone $baseQuery)->where('notify_status', \app\common\model\schedule\Waitlist::NOTIFY_STATUS_EXPIRED)->count();
 
         return [
@@ -330,6 +271,7 @@ class WaitlistLogic extends BaseLogic
             'waiting' => $waiting,
             'notified' => $notified,
             'converted' => $ordered,
+            'pending_order' => $pending,
             'expired' => $expired,
         ];
     }

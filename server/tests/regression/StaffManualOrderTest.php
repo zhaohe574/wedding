@@ -225,8 +225,10 @@ try {
         'main_staff_id' => (int)$staff->id, 'butler_staff_id' => 0, 'bind_mode' => 'temp', 'admin_id' => (int)$reviewer->id,
         'payment_entry_mode' => 'offline_voucher', 'quote_hash' => '', 'submit_key' => 'admin_review_order_001',
         'pay_type' => 3, 'discount_amount' => 50, 'collection_owner' => 1, 'voucher' => 'uploads/admin.png']);
-    $check(\app\adminapi\logic\order\OrderLogic::addOffline($legacyParams), '后台手动建单失败：' . \app\adminapi\logic\order\OrderLogic::getError());
-    $legacyOrder = Order::where('source', Order::SOURCE_ADMIN)->order('id desc')->find();
+    $created = \app\adminapi\logic\order\OrderLogic::addOffline($legacyParams);
+    $check(!empty($created['order_id']), '后台手动建单失败：' . \app\adminapi\logic\order\OrderLogic::getError());
+    $legacyOrder = Order::where('source', Order::SOURCE_ADMIN)->find($created['order_id']);
+    $check((string)$legacyOrder->order_sn === $created['order_sn'], '返回真实订单号');
     $check($legacyOrder && (float)$legacyOrder->paid_amount === 0.0 && (float)$legacyOrder->pay_amount === 950.0, '后台改价后待审，未记实收');
     $requests = Db::name('order_receipt_request')->where('order_id', $legacyOrder->id)->select()->toArray();
     $check(count($requests) === 1 && (int)$requests[0]['status'] === 0, '仅生成一条待审申请');

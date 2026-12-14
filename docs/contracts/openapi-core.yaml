@@ -39,7 +39,7 @@ paths:
   /ops.waitlist/convert:
     post:
       summary: 确认候补意向并转待建单
-      description: 自助预约或代录时传 waitlist_id。真实建单返回 order_id，锁档由首款和该单已预约档期共同判定。
+      description: 首次确认意向，待建单时可传 invite=1 登记自助邀请。自助预约或代录时传 waitlist_id 和 quote_hash。真实建单返回 order_id，锁档由首款和该单已预约档期共同判定。
       responses:
         '200':
           description: 返回 stage、stage_text、order_id 和预留截止时间，历史无关联记录为待核实。

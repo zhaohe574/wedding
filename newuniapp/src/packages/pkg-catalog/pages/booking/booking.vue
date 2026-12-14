@@ -433,6 +433,7 @@ const addons = ref<any[]>([])
 const roleConfigs = ref<any[]>([])
 
 const packageId = ref(0)
+const waitlistId = ref(0)
 const selectedAddons = ref<number[]>([])
 
 const staffName = ref('')
@@ -632,6 +633,7 @@ function buildParams() {
         ...regionParams(region.value)
     }
     if (date.value) params.date = date.value
+    if (waitlistId.value > 0) params.waitlist_id = waitlistId.value
     if (selectedAddons.value.length) params.addon_ids = [...selectedAddons.value]
     for (const r of flowRoles.value) {
         const key = r.role_key
@@ -1370,8 +1372,9 @@ onLoad((options: any) => {
     if (!appStore.configLoaded) appStore.getConfig().catch(() => undefined)
     // 提前预热订单进度订阅模板缓存，确保用户点击提交预约时 requestSubscribe 留在手势同步栈内
     preloadSubscribeTemplates(['order_update']).catch(() => undefined)
-    staffId.value = Number(options?.staff_id || 0)
-    packageId.value = Number(options?.package_id || 0)
+    staffId.value = Number(options?.staff_id || options?.staffId || 0)
+    packageId.value = Number(options?.package_id || options?.packageId || 0)
+    waitlistId.value = Number(options?.waitlist_id || options?.waitlistId || 0)
     // 分享 / 扫码进入：只锁到这位服务人员，防止顺着返回与站内链接溜进别人的主页
     if (
         staffId.value > 0 &&

@@ -4,7 +4,7 @@
         ⚠ 口径：
         · 后端**没有排队位次模型**（G-13/G19），列表不显示「第 N 位」，副文案一律用后端 `status_hint`；
         · 倒计时以服务端 `expire_time` 绝对时间为基准，每次 onShow 重算，不靠 interval 累积（R6）；
-        · 「立即预约锁定」亮不亮只由 `can_book_now` 决定，置灰原因原样用 `book_block_reason`，前端不自己判定。
+        · 「提交预约」亮不亮只由 `can_book_now` 决定，置灰原因原样用 `book_block_reason`，前端不自己判定。
     -->
     <page-shell bg="page" title="我的候补">
         <view v-if="loading" class="pad sk">
@@ -36,22 +36,23 @@
         />
 
         <view v-else class="wl">
+            <base-button v-if="targetId" text="查看全部候补" variant="ghost" size="sm" @click="showAll" />
             <!-- 释放横幅：紧迫感来自数字本身 -->
             <view v-if="banner" class="rel">
                 <view class="rel__top">
                     <view class="rel__badge">
                         <view class="rel__badge-dot" />
-                        <text class="rel__badge-text">档期已释放</text>
+                        <text class="rel__badge-text">候补邀约</text>
                     </view>
                     <text class="rel__time t-num">{{ banner.remainText }}</text>
                 </view>
                 <text class="rel__desc">
                     <text class="rel__desc-b">{{ banner.title }}</text>
-                    的档期已释放，请在倒计时内完成锁定，超时将顺延给下一位。
+                    的档期已开放申请，提交预约后请按订单提示完成首款锁档。
                 </text>
             </view>
 
-            <!-- 待锁定卡 -->
+            <!-- 有效邀约 -->
             <base-card v-for="item in releasedList" :key="`r-${item.id}`" class="blk">
                 <view class="row">
                     <image
@@ -67,19 +68,19 @@
                         <text class="row__name">{{ item.staff_name || '服务人员' }}</text>
                         <text class="row__sub">{{ metaOf(item) }}</text>
                     </view>
-                    <status-tag label="待锁定" tone="warning" />
+                    <status-tag :label="item.stage_text || '已通知'" tone="warning" />
                 </view>
 
                 <view class="prog">
                     <text class="prog__s prog__s--done">已排队</text>
                     <view class="prog__line" />
-                    <text class="prog__s prog__s--now">已释放</text>
+                    <text class="prog__s prog__s--now">已通知</text>
                     <view class="prog__line" />
-                    <text class="prog__s">待锁定</text>
+                    <text class="prog__s">待建单</text>
                 </view>
 
                 <text class="meta"
-                    >提交于 <text class="t-num">{{ item.create_time }}</text> · 已释放，请在倒计时内锁定</text
+                    >提交于 <text class="t-num">{{ item.create_time }}</text> · 请在截止前提交预约</text
                 >
 
                 <view class="acts">
@@ -94,7 +95,7 @@
                     />
                     <view class="acts__main">
                         <base-button
-                            :text="canBook(item) ? '立即预约锁定' : '暂不可锁定'"
+                            :text="canBook(item) ? '自助预约' : '暂不可预约'"
                             variant="ink"
                             size="md"
                             :disabled="!canBook(item)"
@@ -131,7 +132,7 @@
                     <view class="prog__line" />
                     <text class="prog__s">等待释放</text>
                     <view class="prog__line" />
-                    <text class="prog__s">待锁定</text>
+                    <text class="prog__s">待邀约</text>
                 </view>
 
                 <!-- 副文案取后端 status_hint，没有就只写提交时间；不编位次 -->
@@ -167,11 +168,13 @@
                             <text class="row__sub">{{ metaOf(item) }}</text>
                         </view>
                         <status-tag
-                            :label="stageOf(item) === 'ordered' ? '已下单' : '已失效'"
+                            :label="stageOf(item) === 'ordered' ? item.stage_text || '待核实' : '已失效'"
                             tone="neutral"
                         />
                     </view>
                     <text class="meta meta--flush">{{ historyLine(item) }}</text>
+                    <base-button v-if="item.order_id" text="查看订单" size="sm" variant="ghost"
+                        @click="navigate({ path: '/packages/pkg-order/pages/detail/detail', query: { id: item.order_id } })" />
                 </base-card>
             </template>
 
@@ -198,7 +201,7 @@
 
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue'
-import { onShow } from '@dcloudio/uni-app'
+import { onLoad, onShow } from '@dcloudio/uni-app'
 import { getMyWaitlist, cancelWaitlist } from '@/api/catalog'
 import { navigate } from '@/utils/link'
 import { toast } from '@/composables/useToast'
@@ -219,6 +222,9 @@ interface WlItem {
     create_time?: string
     notify_status: number
     notify_status_desc?: string
+    stage_text?: string
+    order_id?: number
+    stage?: string
     status_hint?: string
     expire_time?: number | string
     expire_time_text?: string
@@ -266,6 +272,7 @@ function remainMs(item: WlItem): number {
 
 /** 展示阶段：notify_status 为主；已通知但倒计时归零 → 当场降级为 expired */
 function stageOf(item: WlItem): Stage {
+    if (item.stage === 'closed') return 'expired'
     const s = Number(item.notify_status)
     if (s === WaitlistNotifyStatus.ORDERED) return 'ordered'
     if (s === WaitlistNotifyStatus.EXPIRED) return 'expired'
@@ -315,7 +322,7 @@ const banner = computed(() => {
         title: `${first.staff_name || '服务人员'}${
             first.schedule_date || first.date ? ` · ${shortDate(first)}` : ''
         }`,
-        remainText: d ? fmtRemain(remainMs(first)) : first.expire_time_text || '请尽快锁定'
+        remainText: d ? fmtRemain(remainMs(first)) : first.expire_time_text || '请尽快预约'
     }
 })
 
@@ -352,18 +359,24 @@ function canBook(item: WlItem) {
 }
 
 function blockReason(item: WlItem) {
-    return item.book_block_reason || '当前不可锁定，请以客服告知为准'
+    return item.book_block_reason || '当前不可预约，请以客服告知为准'
 }
 
 function historyLine(item: WlItem) {
     if (stageOf(item) === 'ordered') {
-        return `${item.released_at || item.create_time || ''} 释放 · 已下单`.trim()
+        return item.order_id ? '订单 #' + item.order_id : '历史预留记录，请联系顾问核实'
     }
     if (item.status_hint) return item.status_hint
     const d = item.released_at || item.expire_time_text
-    return d ? `${d} 释放 · 超时未锁定，名额已顺延给下一位` : '超时未锁定，名额已顺延给下一位'
+    return d ? d + ' 候补已截止' : '候补已截止'
 }
 
+const targetId = ref(0)
+function showAll() {
+    targetId.value = 0
+    void load()
+}
+onLoad((options) => { targetId.value = Number(options?.id || 0) })
 async function load() {
     loading.value = true
     rawError.value = null
@@ -386,6 +399,11 @@ async function load() {
                       Number(item?.staff_id || item?.staff?.id || 0) === lockedStaffId.value
               )
             : rawList
+        if (targetId.value) {
+            const selected = list.value.filter(item => Number(item.id) === targetId.value)
+            if (selected.length) list.value = selected
+            else targetId.value = 0
+        }
         // 新加载后允许重新提示一次
         expiredNotified.clear()
         syncTimer()
@@ -397,7 +415,7 @@ async function load() {
     }
 }
 
-/** 只在有「待锁定」时才跑心跳，其余情况不占 CPU */
+/** 只在有「有效邀约」时才跑心跳，其余情况不占 CPU */
 function syncTimer() {
     const need = releasedList.value.some((i) => deadlineOf(i) > 0)
     if (need && !timer) {
@@ -424,7 +442,7 @@ function checkExpired() {
         if (stageOf(item) !== 'expired') continue
         if (expiredNotified.has(item.id)) continue
         expiredNotified.add(item.id)
-        toast.info('锁定时间到了，名额已顺延给下一位')
+        toast.info('本次候补邀约已截止')
     }
 }
 
@@ -473,10 +491,10 @@ function bookNow(item: WlItem) {
     navigate({
         path: '/packages/pkg-catalog/pages/booking/booking',
         query: {
-            staffId: item.staff_id || item.staff?.id || '',
-            packageId: item.package_id || '',
+            staff_id: item.staff_id || item.staff?.id || '',
+            package_id: item.package_id || '',
             date: item.schedule_date || item.date || '',
-            waitlistId: item.id
+            waitlist_id: item.id
         }
     })
 }
@@ -623,7 +641,7 @@ onUnmounted(() => stopTimer())
 }
 
 /* ---------- 三段进度 ----------
-   只用后端真实阶段（已排队 / 等待释放 / 已释放 / 待锁定），不出现「第 N 位」这类前端编造位次 */
+   只用后端真实阶段（已排队 / 等待释放 / 已释放 / 待建单），不出现「第 N 位」这类前端编造位次 */
 .prog {
     display: flex;
     align-items: center;

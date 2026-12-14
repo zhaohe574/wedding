@@ -598,6 +598,7 @@ class OrderController extends BaseAdminController
             if ((int) $params['main_staff_id'] <= 0) {
                 return $this->fail('无权限操作');
             }
+            $params['source'] = StaffService::isStaffRole($this->adminInfo) ? Order::SOURCE_STAFF : Order::SOURCE_ADMIN;
             $result = OrderLogic::estimateOffline($params);
             return $this->data($result);
         } catch (\Throwable $e) {
@@ -640,8 +641,8 @@ class OrderController extends BaseAdminController
         }
         $params['admin_id'] = $this->adminId;
         $result = OrderLogic::addOffline($params);
-        if (true === $result) {
-            return $this->success('创建成功');
+        if ($result !== false) {
+            return $this->success('创建成功', $result, 1, 1);
         }
         return $this->fail(OrderLogic::getError());
     }

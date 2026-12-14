@@ -29,6 +29,7 @@ export interface WaitlistProgress {
     stage_text: string
     order_id: number
     reserved_until: number
+    has_reservation: boolean
 }
 
 export const notificationAliases = {

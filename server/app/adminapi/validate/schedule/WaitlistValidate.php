@@ -19,6 +19,7 @@ class WaitlistValidate extends BaseValidate
     protected $rule = [
         'id' => 'require|integer|gt:0',
         'ids' => 'require|array',
+        'invite' => 'in:0,1',
         'remark' => 'max:255',
     ];
 
@@ -58,12 +59,12 @@ class WaitlistValidate extends BaseValidate
     }
 
     /**
-     * @notes 转正场景
+     * @notes 确认意向或发送自助邀约
      * @return WaitlistValidate
      */
     public function sceneConvert()
     {
-        return $this->only(['id']);
+        return $this->only(['id', 'invite']);
     }
 
     /**
