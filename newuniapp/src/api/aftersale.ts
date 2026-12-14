@@ -19,6 +19,7 @@ export interface TicketListItem {
 }
 
 export interface CreateTicketParams {
+    submit_key?: string
     type: number
     title: string
     content?: string
@@ -47,7 +48,7 @@ export function getTicketDetail(params: { id: number }) {
 
 /** 提交工单（需幂等，避免重复建单） @endpoint after_sale.createTicket */
 export function createTicket(data: CreateTicketParams) {
-    return request.post<{ id: number }>('/after_sale/createTicket', data as any, {
+    return request.post<{ id: number; ticket_sn: string }>('/after_sale/createTicket', data as any, {
         auth: true,
         idempotent: true,
         dedupe: false,

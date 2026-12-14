@@ -250,7 +250,8 @@ function goDetail(item: any) {
 }
 
 function goCreate() {
-    navigate({ path: '/packages/pkg-service/pages/aftersale/ticket-create' })
+    activeTab.value = 'all'
+    navigate({ path: '/packages/pkg-service/pages/aftersale/ticket-create', query: { type: 'ticket' } })
 }
 
 onLoad((options: any) => {

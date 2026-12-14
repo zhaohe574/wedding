@@ -9,7 +9,7 @@
         2. 退款**不出现可退金额输入框**，金额由服务端算；只读展示 `refundable_amount`
         3. 改期接口只收**一个** new_date，所以新档期是单选；备选日期写进说明里
     -->
-    <page-shell title="售后申请" bg="page" :show-back="true" :bottom-bar="showBottomBar">
+    <page-shell :title="general ? '提交服务工单' : '售后申请'" bg="page" :show-back="true" :bottom-bar="showBottomBar">
         <view v-if="loading" class="pad">
             <base-skeleton :rows="5" />
         </view>
@@ -25,17 +25,21 @@
             @primary="onPrimary"
             @retry="load"
         />
-
-        <!-- 没有订单：先选单，不在没有上下文的情况下让用户填表 -->
-        <base-empty
-            v-else-if="!orderId"
-            status="empty"
-            empty-text="请先选择要申请的订单"
-            action-text="去我的订单"
-            :show-action="true"
-            fixed
-            @action="goOrders"
-        />
+        <view v-else-if="general" class="tc-body">
+            <view class="seg">
+                <view v-for="kind in ticketTypes" :key="kind" class="seg__item"
+                    :class="{ 'is-on': ticket.type === kind }" @tap="ticket.type = kind">
+                    <text class="seg__text">{{ AFTER_SALE_TICKET_TYPE_NAME_MAP[kind] }}</text>
+                </view>
+            </view>
+            <view class="card">
+                <form-field v-model="ticket.title" label="标题" layout="stack" :maxlength="80" placeholder="需要我们协助什么？" />
+                <form-field v-model="form.remark" label="具体情况" type="textarea" layout="stack" count
+                    :maxlength="1000" placeholder="请描述遇到的问题和希望的处理方式" />
+                <form-field v-model="form.images" label="补充图片" type="upload" layout="stack" :max="6" />
+            </view>
+            <base-button text="提交工单" variant="ink" :loading="submitting" @click="submitTicket" />
+        </view>
 
         <view v-else class="tc-body">
             <!-- 订单摘要：一行的成本，避免「申请错单」 -->
@@ -256,7 +260,8 @@ import { computed, reactive, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { getOrderDetail } from '@/api/order'
 import { checkCanChange, applyDateChange } from '@/api/change'
-import { applyRefund, buildRefundReason } from '@/api/aftersale'
+import { applyRefund, buildRefundReason, createTicket } from '@/api/aftersale'
+import { AfterSaleTicketType, AFTER_SALE_TICKET_TYPE_NAME_MAP } from '@shared/contracts'
 import { navigate } from '@/utils/link'
 import { toast } from '@/composables/useToast'
 import { resolveErrorView } from '@/utils/resolveErrorView'
@@ -277,7 +282,11 @@ const loading = ref(true)
 const rawError = ref<unknown>(null)
 const error = computed(() => !!rawError.value)
 const view = computed(() => resolveErrorView(rawError.value as any, { hasForm: true }))
-const showBottomBar = computed(() => Boolean(orderId.value && !loading.value && !error.value))
+const general = ref(false)
+const showBottomBar = computed(() => !general.value && Boolean(orderId.value && !loading.value && !error.value))
+const ticketTypes = [AfterSaleTicketType.CONSULT, AfterSaleTicketType.AFTER_SALE, AfterSaleTicketType.SUGGEST, AfterSaleTicketType.OTHER]
+const ticket = reactive({ type: AfterSaleTicketType.CONSULT, title: '' })
+const ticketKey = 'ticket_' + Date.now() + '_' + Math.random().toString(36).slice(2)
 
 const mode = ref<'change' | 'refund'>('change')
 const canChange = ref(false)
@@ -497,8 +506,25 @@ async function onSubmit() {
     }
 }
 
-function goOrders() {
-    navigate({ path: '/pages/order/order' })
+async function submitTicket() {
+    if (submitting.value) return
+    const title = ticket.title.trim()
+    const content = form.remark.trim()
+    if (!title || !content) return toast.info('请填写标题和具体情况')
+    submitting.value = true
+    try {
+        const created = await createTicket({
+            submit_key: ticketKey, title, content, type: ticket.type, images: form.images,
+            ...(orderId.value ? { order_id: orderId.value } : {})
+        })
+        const id = Number(created?.id)
+        const page = id > 0 ? 'ticket-detail?id=' + id : 'ticket-list'
+        uni.redirectTo({ url: '/packages/pkg-service/pages/aftersale/' + page })
+    } catch (e: any) {
+        toast.error(e?.message || '提交失败，请重试')
+    } finally {
+        submitting.value = false
+    }
 }
 
 onLoad((options: any) => {
@@ -506,7 +532,8 @@ onLoad((options: any) => {
     orderId.value = Number(options?.orderId || options?.id || 0)
     const t = String(options?.type || '')
     if (t === 'refund') mode.value = 'refund'
-    if (!orderId.value) {
+    general.value = t === 'ticket' || !orderId.value
+    if (general.value) {
         loading.value = false
         return
     }

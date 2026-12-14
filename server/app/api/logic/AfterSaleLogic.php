@@ -97,7 +97,7 @@ class AfterSaleLogic extends BaseLogic
     /**
      * @notes 创建工单
      * @param array $params
-     * @return bool|string
+     * @return array|string
      */
     public static function createTicket(array $params)
     {
@@ -106,18 +106,8 @@ class AfterSaleLogic extends BaseLogic
             return $result[1];
         }
 
-        $ticket = $result[2] ?? null;
-        if ($ticket) {
-            OrderNotificationService::notifyUserOnTicketCreated((int)$ticket->id);
-            $assignAdminId = (int)($ticket->assign_admin_id ?? 0);
-            if ($assignAdminId > 0) {
-                OrderNotificationService::notifyAssigneeOnTicketAssigned((int)$ticket->id, $assignAdminId);
-            } else {
-                OrderNotificationService::notifyInternalOnTicketCreated((int)$ticket->id);
-            }
-        }
-
-        return true;
+        $ticket = $result[2];
+        return ['id' => (int)$ticket->id, 'ticket_sn' => (string)$ticket->ticket_sn];
     }
 
     /**

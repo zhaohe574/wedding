@@ -17,6 +17,7 @@ use app\common\validate\BaseValidate;
 class AfterSaleValidate extends BaseValidate
 {
     protected $rule = [
+        'submit_key' => 'alphaDash|max:64',
         'id' => 'require|integer|gt:0',
         'order_id' => 'integer|egt:0',
         'staff_id' => 'integer|egt:0',
@@ -68,6 +69,7 @@ class AfterSaleValidate extends BaseValidate
     protected $scene = [
         'detail' => ['id'],
         'createTicket' => [
+            'submit_key',
             'order_id',
             'type',
             'priority',

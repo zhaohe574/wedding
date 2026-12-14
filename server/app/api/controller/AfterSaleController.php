@@ -58,8 +58,8 @@ class AfterSaleController extends BaseApiController
         $params['user_id'] = $this->userId;
         $params['source'] = 1;  // 小程序
         $result = AfterSaleLogic::createTicket($params);
-        if ($result === true) {
-            return $this->success('提交成功');
+        if (is_array($result)) {
+            return $this->success('提交成功', $result, 1, 1);
         }
         return $this->fail($result);
     }

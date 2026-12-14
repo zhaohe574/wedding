@@ -176,6 +176,8 @@ class AfterSaleTicket extends BaseModel
             return [false, '用户不存在', null];
         }
 
+        $key = trim((string)($data['submit_key'] ?? ''));
+        if (trim((string)($data['title'] ?? '')) === '') return [false, '请填写工单标题', null];
         $orderId = (int)($data['order_id'] ?? 0);
         $order = null;
         if ($orderId > 0) {
@@ -187,6 +189,23 @@ class AfterSaleTicket extends BaseModel
 
         Db::startTrans();
         try {
+            if ($key !== '') {
+                // 锁住提交人，避免弱网重试并发创建两份工单。
+                Db::name('user')->where('id', $userId)->lock(true)->find();
+                $existing = self::where('user_id', $userId)->where('submit_key', $key)->lock(true)->find();
+                if ($existing) {
+                    Db::commit();
+                    if ((int)$existing->order_id !== $orderId || (int)$existing->getData('type') !== (int)($data['type'] ?? self::TYPE_AFTER_SALE)
+                        || $existing->title !== $data['title'] || (string)$existing->content !== (string)($data['content'] ?? '')
+                        || (int)$existing->priority !== (int)($data['priority'] ?? self::PRIORITY_MEDIUM)
+                        || $existing->contact_name !== ($data['contact_name'] ?? '')
+                        || $existing->contact_phone !== ($data['contact_phone'] ?? $data['contact_mobile'] ?? '')
+                        || $existing->images !== ($data['images'] ?? [])) {
+                        return [false, '本次申请内容已变更，请核对工单列表', null];
+                    }
+                    return [true, '已提交', $existing];
+                }
+            }
             // 计算截止时间（根据优先级）
             $deadlineHours = [
                 self::PRIORITY_LOW => 72,
@@ -203,6 +222,7 @@ class AfterSaleTicket extends BaseModel
 
             $ticket = self::create([
                 'ticket_sn' => self::generateTicketSn(),
+                'submit_key' => $key === '' ? null : $key,
                 'order_id' => $orderId,
                 'user_id' => $userId,
                 'type' => $data['type'] ?? self::TYPE_AFTER_SALE,
@@ -233,7 +253,11 @@ class AfterSaleTicket extends BaseModel
             }
 
             \app\common\service\OrderNotificationService::notifyUserOnTicketCreated((int)$ticket->id);
-            \app\common\service\OrderNotificationService::notifyInternalOnTicketCreated((int)$ticket->id);
+            if ($assignAdminId > 0) {
+                \app\common\service\OrderNotificationService::notifyAssigneeOnTicketAssigned((int)$ticket->id, $assignAdminId);
+            } else {
+                \app\common\service\OrderNotificationService::notifyInternalOnTicketCreated((int)$ticket->id);
+            }
             Db::commit();
 
             // 工单图片异步送检；失败只记日志，不影响工单创建
