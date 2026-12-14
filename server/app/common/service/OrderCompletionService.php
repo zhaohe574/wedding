@@ -11,6 +11,7 @@ use app\common\model\aftersale\ServiceCallback;
 use app\common\model\order\Order;
 use app\common\model\staff\Staff;
 use think\facade\Log;
+use think\facade\Db;
 
 /**
  * 完单后置单一权威管线
@@ -69,21 +70,25 @@ class OrderCompletionService
 
         $handlers = $options['handlers'] ?? null;
         $excludeSteps = (array)($options['exclude_steps'] ?? []);
-
+        $production = $handlers === null;
+        $pipeline = self::STEPS;
         if (array_key_exists('order_status', $options)) {
             $status = (int)$options['order_status'];
         } elseif ($handlers === null) {
-            $raw = Order::where('id', $orderId)->value('order_status');
-            if ($raw === null) {
-                return ['executed' => false, 'reason' => 'order_not_found', 'steps' => []];
+            $order = Order::find($orderId);
+            if (!$order) return ['executed' => false, 'reason' => 'order_not_found', 'steps' => []];
+            $status = (int)$order->order_status;
+            if ($order->isInBalancePendingPaymentStage() && (int)$order->complete_time > 0) {
+                $pipeline = [self::STEP_SERVICE_CALLBACK, self::STEP_WEDDING_MEMORIAL, 'service_notice'];
+            } elseif (!Order::isSettled($order->getData())) {
+                return ['executed' => false, 'reason' => 'unsettled', 'steps' => []];
             }
-            $status = (int)$raw;
         } else {
             // 注入 handlers 但未注入 order_status：无法判定完成状态，保守不执行。
             return ['executed' => false, 'reason' => 'status_unknown', 'steps' => []];
         }
 
-        if (!in_array($status, [Order::STATUS_COMPLETED, Order::STATUS_REVIEWED], true)) {
+        if ($pipeline === self::STEPS && !in_array($status, [Order::STATUS_COMPLETED, Order::STATUS_REVIEWED], true)) {
             return ['executed' => false, 'reason' => 'status_not_completed', 'order_status' => $status, 'steps' => []];
         }
 
@@ -92,7 +97,7 @@ class OrderCompletionService
         }
 
         $steps = [];
-        foreach (self::STEPS as $step) {
+        foreach ($pipeline as $step) {
             if (in_array($step, $excludeSteps, true)) {
                 $steps[$step] = ['ok' => true, 'skipped' => true, 'error' => ''];
                 continue;
@@ -105,8 +110,13 @@ class OrderCompletionService
             }
 
             try {
-                $handler($orderId);
-                $steps[$step] = ['ok' => true, 'skipped' => false, 'error' => ''];
+                $skipped = false;
+                if ($production) {
+                    $skipped = !self::runOnce($orderId, $step, $handler);
+                } else {
+                    $handler($orderId);
+                }
+                $steps[$step] = ['ok' => true, 'skipped' => $skipped, 'error' => ''];
             } catch (\Throwable $e) {
                 $steps[$step] = ['ok' => false, 'skipped' => false, 'error' => $e->getMessage()];
                 if (empty($options['suppress_log'])) {
@@ -123,11 +133,33 @@ class OrderCompletionService
     }
 
     /**
-     * @notes 默认真实 5 步处理器（按 STEPS 顺序）
+     * 每个动作单独加订单行锁，动作与完成标记在同一事务提交，失败时允许单独重试。
+     */
+    private static function runOnce(int $orderId, string $step, callable $handler): bool
+    {
+        return Db::transaction(static function () use ($orderId, $step, $handler) {
+            $order = Order::where('id', $orderId)->lock(true)->find();
+            if (!$order) return false;
+            $settled = Order::isSettled($order->getData())
+                && in_array((int)$order->order_status, [Order::STATUS_COMPLETED, Order::STATUS_REVIEWED], true);
+            $serviceOnly = $order->isInBalancePendingPaymentStage() && (int)$order->complete_time > 0;
+            if ($step === 'service_notice' && !$serviceOnly) return false;
+            if (!$settled && (!$serviceOnly || !in_array($step, [self::STEP_SERVICE_CALLBACK, self::STEP_WEDDING_MEMORIAL, 'service_notice'], true))) return false;
+            $key = ['order_id' => $orderId, 'step' => $step];
+            if (Db::name('order_completion_step')->where($key)->find()) return false;
+            $handler($orderId);
+            Db::name('order_completion_step')->insert($key + ['create_time' => time()]);
+            return true;
+        });
+    }
+
+    /**
+     * 默认后置动作。
      */
     private static function defaultHandlers(): array
     {
         return [
+            'service_notice' => [OrderNotificationService::class, 'notifyOnOrderServiceCompleted'],
             self::STEP_STAFF_STATS => static function (int $orderId): void {
                 Staff::refreshServiceStatsByOrder($orderId);
             },

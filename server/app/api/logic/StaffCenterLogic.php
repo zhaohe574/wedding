@@ -48,6 +48,7 @@ use app\common\service\StaffPriceService;
 use app\common\service\StaffMiniappCodeService;
 use app\common\service\StaffScheduleConfirmLetterService;
 use app\common\service\StaffService;
+use app\common\service\OrderExecutionService;
 use app\common\service\StaffSettlementService;
 use app\common\service\StaffTagReviewService;
 use app\common\service\StaffTeamService;
@@ -2158,8 +2159,11 @@ class StaffCenterLogic extends BaseLogic
             ->toArray();
 
         $pendingReceiptMap = \app\common\service\OrderReceiptService::pendingMap(array_column($list['data'], 'id'));
-
+        $executionItems = OrderExecutionService::items(array_column($list['data'], 'id'));
         foreach ($list['data'] as &$item) {
+            $item['receipt_pending'] = !empty($pendingReceiptMap[$item['id']]);
+            $item += Order::tracks($item);
+            $item['execution'] = OrderExecutionService::summary($item, $executionItems[$item['id']] ?? [], $staffId);
             $item = self::applyStaffOrderAmounts($item);
             $item['order_status_desc'] = self::getStatusDesc((int) $item['order_status']);
             $item['pay_status_desc'] = self::getPayStatusDesc((int) $item['pay_status']);
@@ -2169,7 +2173,6 @@ class StaffCenterLogic extends BaseLogic
             $item['order_type_desc'] = Order::getOrderTypeText($orderType);
             $item['is_commercial'] = $isCommercial;
             $item['is_temp_customer'] = !$isCommercial && (int)($item['user_id'] ?? 0) === 0;
-            $item['receipt_pending'] = !empty($pendingReceiptMap[(int)($item['id'] ?? 0)]);
             $item['is_offline_voucher_pending'] = (int)($item['payment_channel'] ?? 0) === Order::PAYMENT_CHANNEL_OFFLINE
                 && trim((string)($item['pay_voucher'] ?? '')) !== ''
                 && (int)($item['pay_voucher_status'] ?? -1) === Order::VOUCHER_STATUS_PENDING;
@@ -2193,15 +2196,9 @@ class StaffCenterLogic extends BaseLogic
             if (trim((string)($item['service_date'] ?? '')) === '') {
                 $item['service_date'] = $item['items'][0]['service_date'] ?? '';
             }
-            $canManageWholeOrder = Order::isWholeOrderOwnedByStaff((int)($item['id'] ?? 0), $staffId);
-            $item['can_staff_confirm'] = self::canStaffConfirmOrder((int)($item['order_status'] ?? -1), (array)($item['items'] ?? []));
-            $item['can_staff_start'] = (int)($item['order_status'] ?? -1) === Order::STATUS_PENDING_SERVICE
-                && $canManageWholeOrder
-                ? 1
-                : 0;
-            $item['can_staff_complete'] = (int)($item['order_status'] ?? -1) === Order::STATUS_IN_SERVICE
-                && $canManageWholeOrder
-                && Order::canStaffCompleteService();
+            $item['can_staff_confirm'] = self::canStaffConfirmOrder((int)$item['order_status'], $item['items'] ?? []);
+            $item['can_staff_start'] = (int)$item['execution']['can_start'];
+            $item['can_staff_complete'] = $item['execution']['can_complete'];
             $item = array_merge($item, Order::buildPayTimeoutSummaryFromState(
                 (int) ($item['order_status'] ?? Order::STATUS_PENDING_PAY),
                 (int) ($item['pay_deadline_time'] ?? 0),
@@ -2403,13 +2400,11 @@ class StaffCenterLogic extends BaseLogic
             }
         }
         $data['can_staff_confirm'] = self::canStaffConfirmOrder((int)$order->order_status, (array)($data['items'] ?? []));
-        $data['can_staff_start'] = (int)$order->order_status === Order::STATUS_PENDING_SERVICE
-            && $canManageWholeOrder
-            ? 1
-            : 0;
-        $data['can_staff_complete'] = (int)$order->order_status === Order::STATUS_IN_SERVICE
-            && $canManageWholeOrder
-            && Order::canStaffCompleteService();
+        $data += Order::tracks($order->getData() + ['receipt_pending' => $data['receipt_pending']]);
+        $data['execution'] = OrderExecutionService::summary($order->getData(),
+            OrderExecutionService::items([$orderId])[$orderId] ?? [], $staffId);
+        $data['can_staff_start'] = (int)$data['execution']['can_start'];
+        $data['can_staff_complete'] = $data['execution']['can_complete'];
         $data['changes'] = self::getOrderChangesForStaff((int)$order->id);
         $data['has_pending_change'] = OrderChange::hasPendingChange((int)$order->id) ? 1 : 0;
 
@@ -2595,26 +2590,9 @@ class StaffCenterLogic extends BaseLogic
     /**
      * @notes 完成服务
      */
-    public static function orderComplete(int $userId, int $orderId): bool
+    public static function orderComplete(int $userId, int $orderId, string $version = '', bool $handover = false): bool
     {
-        $staffId = self::getStaffId($userId);
-        if ($staffId <= 0) {
-            self::setError('未绑定服务人员');
-            return false;
-        }
-
-        $order = Order::with(['items'])->find($orderId);
-        if (!$order) {
-            self::setError('订单不存在');
-            return false;
-        }
-
-        if (!Order::isWholeOrderOwnedByStaff((int)$order->id, $staffId)) {
-            self::setError('共享订单不支持当前整单履约操作');
-            return false;
-        }
-
-        [$success, $message] = Order::completeOrder($orderId, $userId, OrderLog::OPERATOR_USER, 'staff');
+        [$success, $message] = Order::completeOrder($orderId, $userId, OrderLog::OPERATOR_STAFF, 'staff', $version, $handover);
         if (!$success) {
             self::setError($message);
             return false;
@@ -2628,29 +2606,7 @@ class StaffCenterLogic extends BaseLogic
      */
     public static function orderStartService(int $userId, int $orderId): bool
     {
-        $staffId = self::getStaffId($userId);
-        if ($staffId <= 0) {
-            self::setError('未绑定服务人员');
-            return false;
-        }
-
-        $order = Order::with(['items'])->find($orderId);
-        if (!$order) {
-            self::setError('订单不存在');
-            return false;
-        }
-
-        if (!Order::isWholeOrderOwnedByStaff((int)$order->id, $staffId)) {
-            self::setError('共享订单不支持当前整单履约操作');
-            return false;
-        }
-
-        [$success, $message] = Order::startService(
-            $orderId,
-            $userId,
-            OrderLog::OPERATOR_USER,
-            '服务人员开始履约'
-        );
+        [$success, $message] = Order::startService($orderId, $userId, OrderLog::OPERATOR_STAFF, '服务人员开始履约');
         if (!$success) {
             self::setError($message);
             return false;
@@ -4271,6 +4227,7 @@ class StaffCenterLogic extends BaseLogic
             $orderIds[] = (int)$orderModel->id;
         }
 
+        $executionItems = OrderExecutionService::items($orderIds);
         $teammatesMap = self::loadServiceDayTeammatesMap($orderIds, $staffId);
         $questionnaireMap = self::loadServiceDayQuestionnaireMap($orderIds, $staffId);
         $orderLetterMap = self::loadConfirmLetterMapByOrder($orderIds, $staffId);
@@ -4296,7 +4253,7 @@ class StaffCenterLogic extends BaseLogic
 
             $rawArr = $orderModel->toArray();
             $staffItems = array_values((array)($rawArr['items'] ?? []));
-            $canManageWholeOrder = Order::isWholeOrderOwnedByStaff($oid, $staffId);
+            $execution = OrderExecutionService::summary($orderModel->getData(), $executionItems[$oid] ?? [], $staffId);
             $paymentSummary = Order::getPaymentSummary($orderModel);
             $startTs = (int)($orderModel->getData('start_service_time') ?: 0);
             $remark = trim((string)($orderModel->user_remark ?? ''));
@@ -4327,7 +4284,7 @@ class StaffCenterLogic extends BaseLogic
             $orderType = (int)($orderModel->order_type ?? Order::TYPE_NORMAL);
             $isCommercial = $orderModel->isCommercialOrder();
 
-            $orders[] = [
+            $orders[] = Order::tracks($rawArr + $paymentSummary) + [
                 'order_id' => $oid,
                 'order_sn' => (string)($orderModel->order_sn ?? ''),
                 'order_status' => $status,
@@ -4347,8 +4304,9 @@ class StaffCenterLogic extends BaseLogic
                 'start_service_time_text' => $startTs > 0 ? date('Y-m-d H:i', $startTs) : '',
                 'has_pending_change' => OrderChange::hasPendingChange($oid) ? 1 : 0,
                 'can_staff_confirm' => self::canStaffConfirmOrder($status, $staffItems),
-                'can_staff_start' => ($status === Order::STATUS_PENDING_SERVICE && $canManageWholeOrder) ? 1 : 0,
-                'can_staff_complete' => ($status === Order::STATUS_IN_SERVICE && $canManageWholeOrder && Order::canStaffCompleteService()) ? 1 : 0,
+                'execution' => $execution,
+                'can_staff_start' => (int)$execution['can_start'],
+                'can_staff_complete' => (int)$execution['can_complete'],
                 'items' => $formattedItems,
                 'teammates' => $teammatesMap[$oid] ?? [],
                 'questionnaire' => $questionnaireMap[$oid] ?? null,

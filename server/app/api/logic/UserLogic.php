@@ -514,10 +514,7 @@ class UserLogic extends BaseLogic
     /**
      * @notes 获取用户「已预约」婚期信息
      *
-     * 婚期只认已支付的预约订单，不再读客户资料里手填的 wedding_date：
-     *   - 取最近一笔已支付、待服务/服务中的订单；
-     *   - 服务日期必须 >= 今天，已完成的旧订单不参与倒计时；
-     *   - 没有符合条件订单时返回空，前端显示「去预约」引导。
+     * 与备婚进度复用同一订单筛选与排序。
      *
      * @param int $userId 用户ID
      * @return array 婚期信息
@@ -536,15 +533,7 @@ class UserLogic extends BaseLogic
         ];
 
         try {
-            $order = Order::where('user_id', $userId)
-                ->where('pay_status', Order::PAY_STATUS_PAID)
-                ->whereIn('order_status', [Order::STATUS_PENDING_SERVICE, Order::STATUS_IN_SERVICE])
-                ->whereNotNull('service_date')
-                ->where('service_date', '<>', '')
-                ->where('service_date', '>=', date('Y-m-d'))
-                ->order('service_date', 'asc')
-                ->field('id, order_sn, service_date, service_address, service_city, service_district, contact_name')
-                ->findOrEmpty();
+            $order = Order::weddingForUser($userId);
 
             $serviceDate = trim((string)($order->service_date ?? ''));
             if ($serviceDate === '') {
@@ -572,6 +561,7 @@ class UserLogic extends BaseLogic
 
             return [
                 'has_order' => true,
+                'order_id' => (int)$order->id,
                 'wedding_date' => $serviceDate,
                 'wedding_date_text' => date('Y年m月d日', $weddingTimestamp),
                 'days_remaining' => max(0, $daysRemaining),

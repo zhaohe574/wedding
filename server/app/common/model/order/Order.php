@@ -9,6 +9,8 @@ namespace app\common\model\order;
 
 use app\common\exception\ScheduleOccupancyException;
 use app\common\model\BaseModel;
+use app\common\service\OrderExecutionService;
+use app\common\service\StaffService;
 use app\common\model\user\User;
 use app\common\model\schedule\Schedule;
 use app\common\model\schedule\Waitlist;
@@ -276,11 +278,104 @@ class Order extends BaseModel
         return $map[$status] ?? '未知';
     }
 
-    /**
-     * @notes 构建订单支付展示态
-     * @param array $state
-     * @return array{key:string,desc:string}
-     */
+    /** 已结清订单允许保留部分退款事实。 */
+    public static function isSettled(array $state): bool
+    {
+        return in_array((int)($state['pay_status'] ?? -1), [self::PAY_STATUS_PAID, self::PAY_STATUS_PARTIAL_REFUND], true)
+            && ((float)($state['balance_amount'] ?? 0) <= 0 || !empty($state['balance_paid']));
+    }
+
+    public static function itemsReady(array $items): bool
+    {
+        $found = false;
+        foreach ($items as $item) {
+            if ((int)$item['item_status'] === OrderItem::STATUS_CANCELLED
+                || (int)$item['item_type'] === OrderItem::TYPE_CUSTOM_OPTION) continue;
+            if ((int)$item['item_status'] !== OrderItem::STATUS_COMPLETED) return false;
+            $found = true;
+        }
+        return $found;
+    }
+
+    /** 保留原交易枚举，分别读取履约事实、应收阶段及当前可执行动作。 */
+    public static function tracks(array $state): array
+    {
+        $status = (int)($state['order_status'] ?? -1);
+        $pay = (int)($state['pay_status'] ?? self::PAY_STATUS_UNPAID);
+        $settled = self::isSettled($state);
+        $deposit = !empty($state['deposit_paid']);
+        $hasBalance = (float)($state['balance_amount'] ?? 0) > 0 && empty($state['balance_paid']);
+        $balance = $status === self::STATUS_PENDING_PAY && $deposit && $hasBalance;
+        $closed = in_array($status, [self::STATUS_CANCELLED, self::STATUS_REFUNDED, self::STATUS_USER_DELETED], true);
+        $paused = !empty($state['is_paused']) || $status === self::STATUS_PAUSED;
+        $finished = $balance || (int)($state['complete_time'] ?? 0) > 0
+            || in_array($status, [self::STATUS_COMPLETED, self::STATUS_REVIEWED], true);
+        $checking = !empty($state['receipt_pending']) || (!empty($state['pay_voucher'])
+            && (int)($state['pay_voucher_status'] ?? -1) === self::VOUCHER_STATUS_PENDING);
+        [$fulfillment, $label] = match (true) {
+            $finished => ['finished', '服务已完成'],
+            $closed => ['cancelled', '已取消'],
+            $paused => ['paused', '已暂停'],
+            $status === self::STATUS_PENDING_CONFIRM => ['confirm', '待接单'],
+            $status === self::STATUS_PENDING_PAY => ['locking', '待锁档'],
+            $status === self::STATUS_PENDING_SERVICE => ['scheduled', '待服务'],
+            $status === self::STATUS_IN_SERVICE => ['serving', '服务中'],
+            default => ['unknown', '待核实'],
+        };
+        [$collection, $paymentLabel] = match (true) {
+            $pay === self::PAY_STATUS_FULL_REFUND || $status === self::STATUS_REFUNDED => ['refunded', '已全额退款'],
+            $status === self::STATUS_REFUNDING => ['refunding', '退款中'],
+            $pay === self::PAY_STATUS_PARTIAL_REFUND => ['partial_refund', '部分退款'],
+            $settled => ['paid', '已付清'],
+            $closed => ['closed', '已关闭'],
+            $checking => ['checking', '凭证核验中'],
+            $balance => ['balance', '待付尾款'],
+            $finished => ['verify', '款项待核实'],
+            $deposit => ['deposit_paid', '定金已付'],
+            (float)($state['deposit_amount'] ?? 0) > 0 => ['deposit', '待付定金'],
+            default => ['full', '待付全款'],
+        };
+        $active = in_array($status, [self::STATUS_PENDING_SERVICE, self::STATUS_IN_SERVICE,
+            self::STATUS_COMPLETED, self::STATUS_REVIEWED], true) || $balance;
+        return [
+            'fulfillment' => $fulfillment, 'fulfillment_text' => $label,
+            'collection' => $collection, 'collection_text' => $paymentLabel,
+            'service_completed' => $finished, 'settled' => $settled,
+            'can_access_wedding' => $active && !$paused && ($deposit || $settled)
+                && $pay !== self::PAY_STATUS_FULL_REFUND && (int)($state['order_type'] ?? 0) !== self::TYPE_COMMERCIAL,
+            'can_pay_now' => $status === self::STATUS_PENDING_PAY && !$paused
+                && in_array($collection, ['deposit', 'balance', 'full'], true),
+            'can_review' => $status === self::STATUS_COMPLETED && $settled,
+        ];
+    }
+
+    /** 当天优先，其次最近待服务，最后回到最近一笔已履约待尾款的婚礼。 */
+    public static function weddingForUser(int $userId): ?self
+    {
+        if ($userId <= 0) return null;
+        $today = date('Y-m-d');
+        return self::where('user_id', $userId)
+            ->where('order_type', '<>', self::TYPE_COMMERCIAL)
+            ->where('pay_status', '<>', self::PAY_STATUS_FULL_REFUND)
+            ->where('is_paused', 0)
+            ->whereNotNull('service_date')
+            ->where(function ($query) use ($today) {
+                $query->where(function ($active) use ($today) {
+                    $active->whereIn('order_status', [self::STATUS_PENDING_SERVICE, self::STATUS_IN_SERVICE])
+                        ->where('service_date', '>=', $today)
+                        ->where(function ($payment) {
+                            $payment->where('deposit_paid', 1)
+                                ->whereOr('pay_status', 'in', [self::PAY_STATUS_PAID, self::PAY_STATUS_PARTIAL_REFUND]);
+                        });
+                })->whereOr(function ($balance) {
+                    $balance->where('order_status', self::STATUS_PENDING_PAY)->where('deposit_paid', 1)
+                        ->where('balance_amount', '>', 0)->where('balance_paid', 0);
+                });
+            })
+            ->orderRaw("CASE WHEN service_date >= '{$today}' THEN service_date END IS NULL, CASE WHEN service_date >= '{$today}' THEN service_date END ASC, service_date DESC, id DESC")
+            ->find();
+    }
+
     public static function buildPayStatusDisplayFromState(array $state): array
     {
         $payStatus = (int)($state['pay_status'] ?? self::PAY_STATUS_UNPAID);
@@ -2744,7 +2839,8 @@ class Order extends BaseModel
      * @param int $operatorType
      * @return array [bool $success, string $message]
      */
-    public static function completeOrder(int $orderId, int $operatorId, int $operatorType = 1, string $triggerRole = 'admin'): array
+    public static function completeOrder(int $orderId, int $operatorId, int $operatorType = 1,
+        string $triggerRole = 'admin', string $version = '', bool $handover = false): array
     {
         Db::startTrans();
         try {
@@ -2753,16 +2849,33 @@ class Order extends BaseModel
                 throw new \RuntimeException('订单不存在');
             }
 
-            if ((int)$order->order_status !== self::STATUS_IN_SERVICE) {
+            $items = OrderExecutionService::items([$orderId], true)[$orderId] ?? [];
+            $data = $order->getData();
+            if ($triggerRole === 'user' && ((int)$order->user_id !== $operatorId || !self::canUserCompleteService())) {
+                throw new \RuntimeException('当前不可确认完成服务');
+            }
+            if ($triggerRole === 'staff') {
+                $staffId = $operatorType === OrderLog::OPERATOR_ADMIN
+                    ? StaffService::getStaffIdByAdminId($operatorId) : StaffService::getStaffIdByUserId($operatorId);
+                $execution = OrderExecutionService::summary($data, $items, $staffId);
+                if (!$execution['responsible']) throw new \RuntimeException('仅本单负责人可完工');
+            }
+            if ($order->isInBalancePendingPaymentStage() || in_array((int)$order->order_status, [self::STATUS_COMPLETED, self::STATUS_REVIEWED], true)) {
+                Db::commit();
+                return [true, '本单已完成服务'];
+            }
+            if ((int)$order->order_status !== self::STATUS_IN_SERVICE || $order->is_paused) {
                 throw new \RuntimeException('当前订单状态不可完成');
             }
-
-            if ($triggerRole === 'user' && !self::canUserCompleteService()) {
-                throw new \RuntimeException('管理员未开启用户完成服务');
+            if (!self::itemsReady($items)) throw new \RuntimeException('请先完成全部有效服务项');
+            if ($triggerRole === 'staff') {
+                if (!$execution['can_complete']) throw new \RuntimeException($execution['blocked_reason']);
+                if ($operatorType !== OrderLog::OPERATOR_ADMIN && (!$handover || !hash_equals($execution['version'], $version))) {
+                    throw new \RuntimeException('请重新核对本单服务项、交接及尾款');
+                }
             }
-
-            if ($triggerRole === 'staff' && !self::canStaffCompleteService()) {
-                throw new \RuntimeException('管理员未开启服务人员完成服务');
+            if (!self::isSettled($data) && (empty($data['deposit_paid']) || (float)$order->balance_amount <= 0 || $order->balance_paid)) {
+                throw new \RuntimeException('订单收款状态待核实');
             }
 
             $beforeStatus = (int)$order->order_status;
@@ -2777,21 +2890,12 @@ class Order extends BaseModel
                 $afterStatus = self::STATUS_PENDING_PAY;
                 $message = '服务已完成，待支付尾款';
                 $logContent = '服务完成，进入尾款待支付';
-                $order->complete_time = $now;
-            } else {
-                $order->complete_time = $now;
             }
+            $order->complete_time = $now;
 
             $order->order_status = $afterStatus;
             $order->update_time = $now;
             $order->save();
-
-            OrderItem::where('order_id', $orderId)
-                ->where('item_status', '<>', OrderItem::STATUS_CANCELLED)
-                ->update([
-                    'item_status' => OrderItem::STATUS_COMPLETED,
-                    'update_time' => $now,
-                ]);
 
             self::syncPendingPayDeadline($order, $now);
 
@@ -2799,11 +2903,8 @@ class Order extends BaseModel
 
             Db::commit();
 
-            if ($afterStatus === self::STATUS_COMPLETED) {
-                self::handleCompletedPostCommit($orderId);
-            } else {
-                OrderNotificationService::notifyOnOrderServiceCompleted($orderId);
-            }
+            // 事务提交后执行，后置失败不得回滚或重复完工。
+            self::handleCompletedPostCommit($orderId);
 
             return [true, $message];
         } catch (\Throwable $e) {
@@ -2817,7 +2918,11 @@ class Order extends BaseModel
      */
     public static function handleCompletedPostCommit(int $orderId, array $options = []): void
     {
-        \app\common\service\OrderCompletionService::handlePostCommit($orderId, $options);
+        try {
+            \app\common\service\OrderCompletionService::handlePostCommit($orderId, $options);
+        } catch (\Throwable $e) {
+            Log::error('订单完工后置动作待重试 order_id=' . $orderId . ' ' . $e->getMessage());
+        }
     }
 
     /**
@@ -2841,7 +2946,13 @@ class Order extends BaseModel
                 throw new \RuntimeException('订单不存在');
             }
 
-            if (!$order->canStartService()) {
+            if ($operatorType === OrderLog::OPERATOR_STAFF) {
+                $staffId = StaffService::getStaffIdByUserId($operatorId);
+                $items = OrderExecutionService::items([$orderId], true)[$orderId] ?? [];
+                $execution = OrderExecutionService::summary($order->getData(), $items, $staffId);
+                if (!$execution['can_start']) throw new \RuntimeException('仅本单负责人可开工，请刷新核对');
+            }
+            if (!$order->canStartService() || $order->is_paused) {
                 throw new \RuntimeException('只有待服务的订单才能开始服务');
             }
 
@@ -2852,13 +2963,6 @@ class Order extends BaseModel
             $order->start_service_time = $now;
             $order->update_time = $now;
             $order->save();
-
-            OrderItem::where('order_id', $orderId)
-                ->where('item_status', '<>', OrderItem::STATUS_CANCELLED)
-                ->update([
-                    'item_status' => OrderItem::STATUS_IN_SERVICE,
-                    'update_time' => $now,
-                ]);
 
             OrderLog::addLog(
                 $orderId,

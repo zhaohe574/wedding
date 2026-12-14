@@ -94,6 +94,8 @@ class ReviewLogic extends BaseLogic
         $where = [
             ['order.user_id', '=', $params['user_id']],
             ['order.order_status', '=', Order::STATUS_COMPLETED],
+            ['order.pay_status', 'in', [Order::PAY_STATUS_PAID, Order::PAY_STATUS_PARTIAL_REFUND]],
+            ['item.item_status', '=', OrderItem::STATUS_COMPLETED],
         ];
 
         $orderId = (int)($params['order_id'] ?? 0);
@@ -104,7 +106,10 @@ class ReviewLogic extends BaseLogic
         $query = OrderItem::alias('item')
             ->join('order', 'order.id = item.order_id')
             ->with(['staff', 'order'])
-            ->where($where);
+            ->where($where)
+            ->where(function ($query) {
+                $query->where('order.balance_amount', '<=', 0)->whereOr('order.balance_paid', 1);
+            });
 
         if (!empty($reviewedItemIds)) {
             $query->whereNotIn('item.id', $reviewedItemIds);
@@ -268,7 +273,8 @@ class ReviewLogic extends BaseLogic
             }
 
             // 检查订单状态
-            if ((int)$orderItem->order->order_status !== Order::STATUS_COMPLETED) {
+            if ((int)$orderItem->order->order_status !== Order::STATUS_COMPLETED
+                || !Order::isSettled($orderItem->order->getData()) || (int)$orderItem->item_status !== OrderItem::STATUS_COMPLETED) {
                 self::setError('订单未完成，不能评价');
                 return false;
             }

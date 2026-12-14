@@ -68,9 +68,11 @@ class WeddingProgressLogic
             ? (float)$order['pay_amount']
             : (float)($order['total_amount'] ?? 0);
 
-        // 1. 锁定档期：已支付，且定金已收或已付满应付金额
-        $depositDone = $payStatus === Order::PAY_STATUS_PAID
-            && ((int)($order['deposit_paid'] ?? 0) === 1 || ($payable > 0 && $paidAmount >= $payable));
+        // 分期首款到账后，整单仍可处于未结清状态。
+        $depositDone = $payStatus !== Order::PAY_STATUS_FULL_REFUND && (
+            !empty($order['deposit_paid']) || ($payStatus === Order::PAY_STATUS_PAID && $payable > 0 && $paidAmount >= $payable)
+        );
+        $serviceCompleted = Order::tracks($order)['service_completed'];
 
         // 2. 新人问卷：由调用方查询后传入
 
@@ -86,17 +88,15 @@ class WeddingProgressLogic
             && $serviceTimestamp !== false
             && $todayTimestamp !== false
             && $serviceTimestamp <= $todayTimestamp
-            && $status >= Order::STATUS_IN_SERVICE
+            && ($status === Order::STATUS_IN_SERVICE || $serviceCompleted)
             && !in_array($status, self::TERMINAL_STATUSES, true);
         // 已有确定婚期就展示预期日期（即使还没到当天，符合 §4.4 示例）
         $weddingDateText = $serviceDate !== '' ? str_replace('-', '.', $serviceDate) : '';
 
-        // 5. 服务完成：订单已完成/已评价，或存在有效评价
-        $completedDone = in_array($status, [Order::STATUS_COMPLETED, Order::STATUS_REVIEWED], true)
-            || $hasReview;
+        $completedDone = $serviceCompleted || $hasReview;
 
         $reviewTime = (int)($dates['review_time'] ?? 0);
-        $completedTime = $reviewTime > 0 ? $reviewTime : (int)($order['update_time'] ?? 0);
+        $completedTime = (int)($order['complete_time'] ?? 0) ?: ($reviewTime ?: (int)($order['update_time'] ?? 0));
 
         $milestones = [
             [
@@ -166,20 +166,8 @@ class WeddingProgressLogic
     {
         $today = date('Y-m-d');
 
-        $order = Order::where('user_id', $userId)
-            ->where('pay_status', Order::PAY_STATUS_PAID)
-            ->whereIn('order_status', [Order::STATUS_PENDING_SERVICE, Order::STATUS_IN_SERVICE])
-            ->whereNotNull('service_date')
-            ->where('service_date', '<>', '')
-            ->where('service_date', '>=', $today)
-            ->order('service_date', 'asc')
-            ->field(
-                'id, order_sn, service_date, order_status, pay_status, deposit_paid, balance_paid,'
-                . ' balance_amount, paid_amount, pay_amount, total_amount, pay_time, update_time'
-            )
-            ->findOrEmpty();
-
-        $orderData = $order->toArray();
+        $order = Order::weddingForUser($userId);
+        $orderData = $order ? $order->toArray() : [];
         $orderId = (int)($orderData['id'] ?? 0);
         if ($orderId <= 0) {
             return null;

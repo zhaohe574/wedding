@@ -111,6 +111,7 @@ class V2Logic
             'todo' => $todo,
             'staff_todo' => $staffTodo,
             'wedding' => [
+                'order_id' => (int)($wedding['order_id'] ?? 0),
                 'date' => (string)($wedding['wedding_date'] ?? ''),
                 'days_remaining' => (int)($wedding['days_remaining'] ?? 0),
                 'venue' => (string)($wedding['wedding_venue'] ?? ''),
@@ -277,7 +278,7 @@ class V2Logic
         );
 
         $actions = [
-            'pay' => $status === Order::STATUS_PENDING_PAY && $needPay > 0 && !$offlineActive,
+            'pay' => $detail['can_pay_now'] && $needPay > 0 && !$offlineActive,
             'cancel' => in_array($status, [Order::STATUS_PENDING_CONFIRM, Order::STATUS_PENDING_PAY], true)
                 && (int)($detail['complete_time'] ?? 0) === 0
                 && !$receiptPending,
@@ -291,9 +292,9 @@ class V2Logic
             ], true),
             'change_date' => (bool)$canChange,
             'pause' => (bool)$canChange && (int)($detail['is_paused'] ?? 0) === 0,
-            'review' => $status === Order::STATUS_COMPLETED,
+            'review' => $detail['can_review'],
             'fill_questionnaire' => !empty($pendingQuestionnaire) && (int)($pendingQuestionnaire['is_issued'] ?? 0) === 1,
-            'upload_voucher' => $status === Order::STATUS_PENDING_PAY
+            'upload_voucher' => $detail['can_pay_now']
                 && $needPay > 0
                 && $offlineActive
                 && !$receiptPending
@@ -324,7 +325,7 @@ class V2Logic
         $items = is_array($detail['items'] ?? null) ? $detail['items'] : [];
 
         return [
-            'order' => [
+            'order' => Order::tracks($detail) + [
                 'id' => (int)$detail['id'],
                 'order_sn' => (string)($detail['order_sn'] ?? ''),
                 'order_status' => $status,
@@ -349,7 +350,7 @@ class V2Logic
             'actions' => $actions,
             'action_reasons' => $reasons,
             'pending_reselect_items' => $pendingReselectItems,
-            'pending_review' => $status === Order::STATUS_COMPLETED
+            'pending_review' => $actions['review']
                 ? self::safe('pending_review', static fn () => self::buildPendingReview($orderId, $userId, $items), null)
                 : null,
             'pending_questionnaire' => $pendingQuestionnaire,

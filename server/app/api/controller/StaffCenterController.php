@@ -44,6 +44,21 @@ class StaffCenterController extends BaseApiController
     public function manualCommercialCreate() { return $this->manualOrderAction('createCommercial'); }
     public function orderBindUser() { return $this->manualOrderAction('bindUser'); }
 
+    /** 登记本人服务项或向运营申请核实。 */
+    public function orderItemAction()
+    {
+        if (!$this->checkFeatureSwitch()) return $this->fail('服务人员中心已关闭');
+        if (!$this->request->isPost()) return $this->fail('请使用 POST 请求');
+        $params = $this->request->post();
+        try {
+            \app\common\service\OrderExecutionService::act($this->userId, (int)($params['id'] ?? 0),
+                (int)($params['item_id'] ?? 0), (string)($params['action'] ?? ''), (string)($params['note'] ?? ''));
+            return $this->success('已登记', [], 1, 1);
+        } catch (\Throwable $e) {
+            return $this->fail($e->getMessage());
+        }
+    }
+
     /**
      * @notes 功能开关校验
      */
@@ -658,7 +673,8 @@ class StaffCenterController extends BaseApiController
         }
 
         $params = (new StaffCenterValidate())->post()->goCheck('orderComplete');
-        $result = StaffCenterLogic::orderComplete($this->userId, (int) $params['id']);
+        $result = StaffCenterLogic::orderComplete($this->userId, (int)$params['id'],
+            (string)$this->request->post('execution_version', ''), (int)$this->request->post('handover_confirmed', 0) === 1);
         if (true === $result) {
             return $this->success('操作成功', [], 1, 1);
         }

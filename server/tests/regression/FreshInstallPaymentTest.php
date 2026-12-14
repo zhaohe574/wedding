@@ -359,6 +359,10 @@ try {
         '重复定金回调不得重复入账或通知');
     [$started, $message] = Order::startService((int)$wechatOrder->id, 1);
     $check($started, '开始履约失败：' . $message);
+    [$premature] = Order::completeOrder((int)$wechatOrder->id, 1);
+    $check(!$premature, '缺少有效服务项不得完工');
+    Db::name('order_item')->insert(['order_id' => $wechatOrder->id, 'staff_id' => 1, 'service_date' => date('Y-m-d'),
+        'item_status' => \app\common\model\order\OrderItem::STATUS_COMPLETED]);
     [$finished, $message] = Order::completeOrder((int)$wechatOrder->id, 1);
     $check($finished, '完成履约失败：' . $message);
     $completedService = Order::find($wechatOrder->id);

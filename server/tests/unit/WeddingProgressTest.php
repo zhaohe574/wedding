@@ -103,6 +103,14 @@ try {
     $assertSame('2026.09.12', $milestoneOf($result, 'deposit')['date_text'], '定金日期为 Y.m.d');
     $assertSame(false, $milestoneOf($result, 'wedding_day')['done'], '未来婚期不算婚礼当天完成');
     $assertSame('2026.12.20', $milestoneOf($result, 'wedding_day')['date_text'], '已有婚期即展示预期日期');
+    $split = $baseOrder;
+    $split['pay_status'] = Order::PAY_STATUS_UNPAID;
+    $assertSame(true, $milestoneOf($build($split, false, false), 'deposit')['done'], '定金到账、整单未结清仍计锁档');
+    $split['order_status'] = Order::STATUS_PENDING_PAY;
+    $split['complete_time'] = time();
+    $duringBalance = $build($split, false, false);
+    $assertSame(true, $milestoneOf($duringBalance, 'completed')['done'], '待尾款保留服务完成节点');
+    $assertSame(false, $milestoneOf($duringBalance, 'balance')['done'], '待尾款不计结清');
 
     // ----------------------------------------------------------------
     // 3. 40%：定金 + 问卷

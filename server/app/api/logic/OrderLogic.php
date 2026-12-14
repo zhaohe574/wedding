@@ -355,6 +355,7 @@ class OrderLogic extends BaseLogic
             ->toArray();
 
         // 添加状态描述
+        $receipts = OrderReceiptService::pendingMap(array_column($list['data'], 'id'));
         foreach ($list['data'] as &$item) {
             $item['order_status_desc'] = self::getStatusDesc($item['order_status']);
             $item['pay_status_desc'] = self::getPayStatusDesc($item['pay_status']);
@@ -385,8 +386,10 @@ class OrderLogic extends BaseLogic
                 (int)($item['pay_deadline_time'] ?? 0),
                 $item
             ));
+            $item['receipt_pending'] = !empty($receipts[$item['id']]);
+            $item += Order::tracks($item);
             $item['can_user_complete'] = (int)($item['order_status'] ?? -1) === Order::STATUS_IN_SERVICE
-                && Order::canUserCompleteService();
+                && Order::canUserCompleteService() && Order::itemsReady($item['items']);
 
         }
 
@@ -460,8 +463,9 @@ class OrderLogic extends BaseLogic
         $data = array_merge($data, Order::getPaymentSummary($order));
         $data = array_merge($data, Order::getPayTimeoutSummary($order));
         $data = array_merge($data, Order::getConfirmTimeoutSummary($order));
+        $data += Order::tracks($data);
         $data['can_user_complete'] = (int)$order->order_status === Order::STATUS_IN_SERVICE
-            && Order::canUserCompleteService();
+            && Order::canUserCompleteService() && Order::itemsReady($data['items']);
         $data = array_merge($data, self::buildOrderStatusGuide($data));
         $data['service_amount'] = round(
             max(0, (float)($data['total_amount'] ?? 0) - (float)($data['addon_amount'] ?? 0)),
