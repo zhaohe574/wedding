@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>订单审核与装修联动 · 格林社运营后台</title>
+<link rel="stylesheet" href="assets/offline.css"><link rel="stylesheet" href="assets/ivory.css">
+<style>
+:root{--accent:#1f4d7a;--blueTint:#eaf1f9;--gray:#606e83;--rule:#e6ebf2;--navw:236px;--gap:20px;--shadow:0 8px 24px rgba(16,24,40,.045)}
+body{background:linear-gradient(130deg,#f6f8fc,#eef2f8) fixed;color:#1f2937;min-height:100vh}a,button{color:var(--accent)}button{min-height:33px;padding:4px 9px;border-radius:8px;font-weight:500;line-height:1.55}button:hover{background:#edf3fa}button:disabled{opacity:.55}button:focus-visible,select:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #3374b6;outline-offset:2px}h1{font-size:23px}h2{font-size:17px}h3{font-size:15px}small,.muted{color:var(--gray);font-size:13px;font-weight:400}small{display:block;font-size:12px;margin-top:3px}.num{font-variant-numeric:tabular-nums}.gap{height:16px}.strong{color:var(--accent);font-weight:600}.push{margin-left:auto}
+#side{position:fixed;inset:0 auto 0 0;width:var(--navw);background:white;display:flex;flex-direction:column;padding:0 14px 18px;border-right:1px solid var(--rule);overflow-y:auto;z-index:3}
+.brand{display:flex;align-items:center;font-size:18px;font-weight:650;gap:12px;height:72px;margin:0 10px 12px;color:var(--accent)}.brand i{background:var(--accent);color:white;padding:7px;border-radius:11px;font-size:23px}
+#side button{padding:9px 16px;justify-content:flex-start;gap:13px;min-height:44px;margin:2px 0;color:#435169;border-radius:10px}#side button.current{background:var(--blueTint);color:var(--accent);font-weight:600}#side i{font-size:18px}#side h4{margin:18px 16px 7px;font-size:12px;color:var(--gray);font-weight:500}#side .bottom{margin-top:auto;border-top:1px solid var(--rule);padding:14px 10px 0}#side .bottom a{display:flex;align-items:center;gap:10px;padding:8px}
+main{margin-left:var(--navw)}header{display:flex;align-items:center;gap:10px;height:58px;background:white;padding:0 var(--gap);position:sticky;top:0;z-index:4;border-bottom:1px solid var(--rule)}.avatar{width:32px;height:32px;background:var(--accent);border-radius:50%;display:inline-grid;place-items:center;color:white;font-size:13px}#page{padding:var(--gap);max-width:1700px;margin:auto}.title{margin-bottom:16px}.title>div:first-child{display:flex;align-items:baseline;gap:13px}.title small{font-size:13px}
+.card{background:white;border-radius:14px;border:1px solid var(--rule);padding:20px;box-shadow:var(--shadow);min-width:0}.card+.card,.stats+.card,.twocol{margin-top:16px}.primary,.plain,.subtle{padding:7px 14px;min-height:36px;border-radius:9px;white-space:nowrap}.primary{background:var(--accent);color:white}.primary:hover{background:#2e608e}.plain{border:1px solid #d5deea;background:white}.subtle{background:var(--blueTint)}.flat{padding:0 2px;min-height:26px}.flat:hover{background:none;text-decoration:underline}.flat b{color:var(--accent)}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}.stat{padding:15px 17px;border-radius:14px;background:white;justify-content:flex-start;text-align:left;color:#414f65;border:1px solid var(--rule);gap:14px;box-shadow:var(--shadow)}.stat.selected,.stat:hover{background:white;border-color:#98b3ce;box-shadow:0 3px 14px #1f4d7a10}.stat .value{display:block;font-size:24px;color:#1f2937;font-weight:650;line-height:1.35}.stat i:first-child{background:var(--blueTint);color:var(--accent);border-radius:12px;padding:12px;font-size:22px}.stat:nth-child(2) i:first-child{color:#995d0a;background:#fff2dc}.stat:nth-child(3) i:first-child{background:#fdf0ed;color:#b42318}.stat:nth-child(4) i:first-child{color:#24714c;background:#e6f4ed}.stat i:last-child{font-size:14px;color:#738398}
+.tag{font-size:12px;padding:3px 8px;border-radius:6px;line-height:1.55}.ok{background:#e8f6ef;color:#216b49}.bad{background:#fff0ed;color:#ae251c}.info{background:var(--blueTint);color:var(--accent)}.warn{color:#905909;background:#fff3dc}.idle{background:#eff2f7;color:#52617a}
+.tabs{display:flex;gap:20px;align-items:center;border-bottom:1px solid var(--rule);margin:0 0 16px}.tabs button{border-radius:0;color:#49586e;position:relative;padding:0 4px 13px;min-height:39px;white-space:nowrap}.tabs button:hover{background:none;color:var(--accent)}.tabs .selected{color:var(--accent);font-weight:650}.tabs .selected:after{content:'';position:absolute;inset:auto 0 -1px;height:3px;border-radius:2px;background:var(--accent)}
+.segment{display:flex;gap:3px;background:#eff3f8;border-radius:10px;padding:4px;max-width:100%}.segment button{color:#506078;white-space:nowrap;flex:1;font-size:13px;min-height:30px}.segment .selected{background:white;box-shadow:0 2px 5px #1f4d7a14;color:var(--accent);font-weight:650}
+form{margin:0}.filters{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 16px}.filters input{width:268px}.filters select{min-width:128px;width:auto}input,select,textarea{min-width:0;width:100%;padding:8px 11px;background:white;border:1px solid #d6deea;color:#263650;border-radius:8px}textarea{resize:vertical;min-height:86px}input[readonly]{background:#f5f7fb}input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent);flex:none}.field{display:grid;gap:7px;margin:14px 0;color:#45526a;font-size:13px}.field>*{font-size:14px}#createForm .field{margin:8px 0}#createForm .check{margin:10px 0}.check{display:flex;align-items:center;gap:8px;margin:14px 0;cursor:pointer}
+table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:13px;text-align:left}th,td{padding:10px 12px;overflow-wrap:anywhere}th{height:44px;background:#f5f7fb;font-weight:500;color:#526078}th:first-child{border-radius:8px 0 0 8px}th:last-child{border-radius:0 8px 8px 0}td{height:68px;border-bottom:1px solid #edf0f5}tr:hover td{background:#f8fafc}td button{font-size:13px}td .tag{font-size:12px}.orders td{padding-block:7px}.orders td:nth-child(6),.orders th:nth-child(6){text-align:right}.orders td:last-child,.orders th:last-child{text-align:center}.orders td .tag{white-space:nowrap}.orders .actions{white-space:nowrap}.actions button:last-child{padding:3px;min-width:27px}.orders td:first-child .flat{font-weight:600;font-size:14px}.footnote{padding-top:16px;color:var(--gray);font-size:13px}.empty{padding:46px 8px;text-align:center;color:var(--gray)}
+.twocol{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:16px;align-items:start}.twocol>.card+.card,.workspace>.card+.card{margin-top:0}.grid{display:grid;grid-template-columns:1fr 1fr;gap:4px 18px}.row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:43px;padding:9px 0}.row+.row{border-top:1px solid var(--rule)}.row>span:first-child{color:var(--gray)}.row b{font-weight:550;overflow-wrap:anywhere;text-align:right}.note{border-radius:9px;padding:12px 14px;font-size:13px;line-height:1.8;margin:14px 0}.steps{display:flex;margin:22px 0 14px}.step{flex:1;position:relative;text-align:center;font-size:13px;color:var(--gray)}.step span{margin:0 auto 9px;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:#f1f4f9;font-weight:650}.step:not(:last-child):after{position:absolute;content:'';height:2px;top:15px;left:calc(50% + 24px);width:calc(100% - 48px);background:#e7edf5}.step.done span{color:#287453;background:#e6f5ee}.step.done:after{background:#9dc8b4}.step.active{color:var(--accent);font-weight:650}.step.active span{color:white;background:var(--accent);box-shadow:0 0 0 4px var(--blueTint)}.history{display:flex;gap:10px;align-items:center;padding:11px 0}.history i{color:#267954}.history+.history{border-top:1px solid var(--rule)}
+#shade{position:fixed;inset:0;background:#10182857;z-index:7;display:flex;justify-content:flex-end}#drawer{width:min(490px,100%);background:white;max-height:100dvh;overflow-y:auto;box-shadow:-10px 0 32px rgba(16,24,40,.13);padding:22px;animation:slide .23s ease-out}#drawer h3{margin:18px 0 8px}#drawer footer{position:sticky;bottom:-22px;background:#fff;margin-inline:-22px;padding:14px 22px 18px;display:flex;gap:9px;justify-content:flex-end;border-top:1px solid var(--rule);padding-top:17px;margin-top:18px}#toast{position:fixed;top:14px;left:50%;transform:translateX(-50%);background:var(--accent);color:white;border-radius:9px;padding:10px 18px;z-index:11;pointer-events:none;box-shadow:var(--shadow)}@keyframes slide{from{transform:translateX(90px);opacity:.1}}
+#portal{position:fixed;inset:0;background:white;z-index:10;display:flex;flex-direction:column}#portal>div{height:48px;display:flex;align-items:center;gap:12px;padding:0 18px;border-bottom:1px solid var(--rule)}iframe{flex:1;border:0;width:100%}
+.workspace{margin-top:16px;display:grid;grid-template-columns:minmax(178px,.78fr) minmax(356px,1.45fr) minmax(252px,1fr);gap:15px;align-items:start}.workspace .card{padding:16px}.tree{display:flex;flex-direction:column;gap:6px}.tree button{justify-content:flex-start;gap:9px;min-height:42px;width:100%;padding:8px 10px;color:#435169}.tree button.selected{background:var(--blueTint);color:var(--accent);font-weight:650}.legend{margin-top:20px;border-top:1px solid var(--rule);padding-top:13px}.legend p{margin:8px 0;font-size:13px}.legend .tag{margin-right:5px}.mirrorBox{display:flex;justify-content:center;position:relative;padding:4px 0}.previewLabel{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.modebar{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}.modebar .segment:first-child{flex:1}
+#mirror{width:326px;max-width:100%;height:clamp(414px,calc(100dvh - 335px),635px);border:6px solid #292722;box-shadow:0 12px 28px #45321e26;border-radius:36px;overflow:hidden;background:var(--bg);color:var(--ink);font-size:13px;position:relative}#mirror small{color:var(--ink3);font-size:11.5px}#mirror .phoneNav{display:flex;justify-content:space-between;padding:11px 19px;font-weight:600}.inner{height:100%;overflow:auto;scrollbar-width:none;padding-bottom:72px}.photo{background:linear-gradient(0deg,#21130680,#17100d35),var(--photo) center/cover;color:#fff;height:155px;border-radius:0 0 12px 12px}.photo strong{font:20px SimSun,serif;letter-spacing:3px;margin:32px 16px 0;display:block;text-shadow:0 2px 5px #170e08}.miniCard{margin:12px 14px;padding:14px;border-radius:16px;background:var(--surface);box-shadow:var(--card-shadow)}.miniCard.gold{color:#f5e3bf;background:linear-gradient(125deg,#2c261e,#151311);box-shadow:0 7px 15px #16120d28}#mirror .gold small{color:#e7d6ba}.miniCard h3{margin:6px 0;font-size:18px;font-family:SimSun,serif}.pill{display:flex;align-items:center;gap:4px;justify-content:space-around;position:absolute;bottom:12px;left:13px;right:13px;box-shadow:var(--float-shadow);background:var(--glass-bg);backdrop-filter:blur(16px);border:1px solid var(--tabbar-border);border-radius:30px;padding:4px}.pill span{font-size:10px;text-align:center;flex:1;border-radius:24px;padding:4px;color:var(--tab-idle)}.pill .chosen{color:var(--tab-on);background:var(--tab-thumb)}.pill i,.miniGrid i{display:block;font-size:18px;margin-bottom:3px}.miniGrid{display:grid;grid-template-columns:repeat(4,1fr);text-align:center;margin:15px 10px;font-size:11px}.miniGrid i{color:var(--brand-text)}.splash{height:100%;background:linear-gradient(0deg,#18140fbb,#100c0a36),var(--photo) center/cover;color:white;display:flex;flex-direction:column;justify-content:space-between;padding-bottom:60px;text-align:center}.splash strong{font:26px Georgia,SimSun,serif}.miniHint{font-size:11px;padding:3px 8px;border-radius:9px;color:#edd6a5;background:#ffffff16}.cfg{margin-top:15px;border-top:1px solid var(--rule);padding-top:14px}.cfg p{font-size:13px;margin:8px 0;color:var(--gray)}.switch{padding:0;width:39px;min-height:22px;border-radius:15px;justify-content:flex-start;background:#909cac;flex:none}.switch:hover{background:#778597}.switch:before{content:'';background:white;width:16px;height:16px;border-radius:50%;margin:3px;transition:transform .2s}.switch.on{background:var(--accent)}.switch.on:before{transform:translateX(17px)}.cfg .row{font-size:13px}.cfg .row span{color:#354862}.cfg .tag{font-size:11px}.previewName{font-weight:600;font-size:15px}.bigAvatar{width:40px;height:40px;display:grid;place-items:center;background:var(--brand-bg);color:var(--brand-text);border-radius:50%;font:20px SimSun,serif}
+@media(max-width:1350px){:root{--gap:16px}.card{padding:16px}th,td{padding-inline:8px}.stat{padding:13px;gap:11px}.segment button{padding-inline:8px}.tabs{gap:15px}.workspace{gap:12px}.workspace .card{padding:14px}}
+@media(max-width:1210px){:root{--navw:68px}#side{padding:0 7px 16px}#side button,#side .brand,#side .bottom a{justify-content:center;margin-inline:0;padding:5px}#side span,#side h4{display:none}.stat{padding:12px}.stat i:first-child{padding:8px}}
+@media(max-width:1000px){:root{--gap:12px}.tabs{flex-wrap:wrap;gap:10px}.workspace{grid-template-columns:1fr 1.4fr}.workspace .config{grid-column:1/-1}.stats{grid-template-columns:repeat(2,1fr)}.modebar .segment{flex-wrap:wrap}.orders td,.orders th{padding:6px 4px;font-size:12px}.orders td .tag{white-space:normal}.orders .actions{white-space:normal}.step{font-size:12px}.orders td button{font-size:12px}}
+@media(max-width:760px){:root{--navw:0px}#side{display:none}header .crumb,header small,.desk{display:none}header{gap:5px}header select{width:auto}.title>div:first-child{display:block}.grid,.twocol,.workspace{grid-template-columns:1fr}.steps{flex-wrap:wrap;row-gap:14px}.step{min-width:25%}.stats{gap:8px}.stat i:last-child{display:none}.stat{gap:6px}.stat span{font-size:12px}table,tbody,tr,td{display:block;width:100%}colgroup,thead{display:none}tr{padding:10px;border-bottom:1px solid var(--rule)}td,.orders td{height:auto;min-height:34px;border:0;display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:right}td:before{content:attr(data-label);color:var(--gray)}td small{display:inline;margin-left:4px}.title{flex-wrap:wrap}.segment{flex-wrap:wrap}.modebar{display:grid}.tree{display:grid;grid-template-columns:1fr 1fr}.tree h3,.legend{grid-column:1/-1}.stat i:first-child{font-size:16px;padding:5px}#portal .muted{display:none}.filters input{width:100%}}
+@media(min-width:761px){#smallNav{display:none}}
+</style></head><body>
+<div id="app"><nav id="side"></nav><main><header id="top"></header><div id="page"></div></main></div>
+<div hidden id="shade"><aside id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle"></aside></div>
+<div id="toast" role="status" hidden></div>
+<section hidden id="portal"><div><button data-act="return"><i class="tn-icon-left"></i>返回订单与审核</button><b>婚礼 360°</b><span class="muted">本地独立样例</span><a class="push" href="03-运营后台婚礼360.html" target="_blank" rel="noopener">单独打开 ↗</a></div><iframe title="婚礼 360° 预览"></iframe></section>
+<script src="assets/demo.js"></script>
+<script>
+
+const titles=['订单管理','候补与建单','审核中心','小程序装修']
+const menus=['order','calendar','seal','module'],types=['全部','婚礼','商单','异常']
+const states=['候补中','可邀约','已通知','确认有意向','待建单','已建单·待锁档','已锁档']
+const stages=['游客未预约','单人备婚','双人备婚','婚礼当天','服务与管理']
+const categories=['收款凭证','退款与异议','改期暂停','关系纠偏','人员资质内容']
+const ok=s=>tag(s,'ok','success-circle'),info=s=>tag(s,'info','notice'),warn=s=>tag(s,'warn'),bad=s=>tag(s,'bad','warning'),idle=s=>tag(s,'idle','circle')
+const primary=(a,t)=>btn(a,t,'primary'),plain=(a,t)=>btn(a,t,'plain'),link=(a,t)=>btn(a,t,'flat')
+const panel=(s,c='')=>`<section class="card ${c}">${s}</section>`
+const title=(t,d,a='')=>`<div class="between title"><div><h1>${t}</h1><small>${d}</small></div>${a}</div>`
+const note=(s,c='info')=>`<div class="note ${c}">${s}</div>`
+const row=(s,v)=>`<div class="row"><span>${s}</span><b>${v}</b></div>`
+const tabs=(labels,n,action,style='tabs')=>`<div class="${style}">${labels.map((t,i)=>btn(action+':'+i,t,n===i?'selected':'',`aria-pressed="${i===n}"`)).join('')}</div>`
+const table=(heads,rows,widths=[],cls='')=>`<table class="${cls}"><colgroup>${widths.map(w=>`<col style="width:${w}%">`).join('')}</colgroup><thead><tr>${heads.map(s=>`<th>${s}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map((v,i)=>`<td data-label="${heads[i]}"><div>${v}</div></td>`).join('')}</tr>`).join('')}</tbody></table>`
+const field=(label,id,value,attrs='')=>`<label class="field">${label}<input id="${id}" value="${esc(value)}" ${attrs}></label>`
+const select=(id,arr,n,attr='')=>`<select id="${id}" ${attr}>${arr.map((t,i)=>`<option value="${i}" ${n===i?'selected':''}>${t}</option>`).join('')}</select>`
+let view=0,kind=0,q='',progress=0,step=0,audit=0,decorPage=0,scene=2,dark=false,component=1,booking=false,waitData,settings,reviews,serviceHours,focusFrom
+function init(){
+ view=kind=progress=step=audit=decorPage=0;q='';scene=2;component=1;booking=dark=false
+ waitData={customer:'沈女士',phone:'158****8619',date:'2027.02.06',venue:'晴川酒店',staff:0,price:3980,proxy:1}
+ serviceHours=[9,21];settings={headline:'格林社',countdown:true,quick:true,personal:true,ad:true,hero:true}
+ reviews=categories.map(()=>({status:'',note:''}));render()
+}
+function records(){
+ const wedding=W.orders.map((o,i)=>({...o,id:'O'+o.id,customer:couple,date:W.date,venue:W.venue,staff:W.team[i],type:1,fix:i===2&&!reviews[1].status,service:'待服务',payStatus:i===0?'定金已付':'已付清'}))
+ wedding.push({id:'B7301',type:2,customer:'远山文化',date:'2026.12.28',venue:'江畔会展中心',staff:'苏禾',name:'企业年会主持',service:'待锁档',price:5200,payStatus:'待付定金',pay:[]})
+ if(step>=5){let d=waitData;wedding.push({id:'O8290',type:1,customer:d.customer,date:d.date,venue:d.venue,staff:W.team[d.staff],name:'婚礼主持',service:step===5?'待锁档':'待服务',price:d.price,payStatus:step===5?'待付定金':d.price<=1000?'已付清':'定金已付',pay:step===6?[[3,Math.min(1000,d.price),'微信','11.25']]:[]})}
+ return wedding
+}
+const payTag=o=>o.fix?bad('退款异议'):o.id==='O8263'&&reviews[1].status===conclusions[1][0]?warn('待财务复核'):o.service==='待锁档'?warn(o.payStatus):ok(o.payStatus)
+const serviceTag=o=>o.service==='待锁档'?warn(o.service):info(o.service)
+function side(){
+ $('#side').innerHTML=`<div class="brand">${icon('flower')}<span>格林社运营</span></div>${btn('desk',icon('dashboard')+'<span>工作台</span>','','title="工作台"')}<h4>交易与服务</h4>`+
+ titles.map((t,i)=>(i===3?'<h4>内容与装修</h4>':'')+btn('view:'+i,icon(menus[i])+`<span>${t}</span>`+(i===2?'<span class="push">'+reviews.filter(x=>!x.status).length+'</span>':''),view===i?'current':'',`title="${t}"`)).join('')+
+ `<h4>关联工作区</h4>${btn('portal',icon('home-love')+'<span>婚礼 360°</span>','','title="婚礼 360°"')}<div class="bottom"><a href="02-服务人员工作台.html">${icon('phone')}<span>服务人员预览 ↗</span></a></div>`
+ $('#top').innerHTML=`<span class="crumb muted">工作台　 /　 ${view===3?'内容与装修':'交易与服务'}　 /　</span><b class="desk">${titles[view]}</b>${select('smallNav',titles,view,'aria-label="切换工作区" onchange="act(\'view\',this.value)"')}<span class="push"></span><small>本地预览 · V11</small>${btn('reset',icon('refresh')+'重置')}<span class="avatar">周</span><b class="desk">周宁</b>`
+}
+function orders(){
+ const list=records(),filtered=list.filter(o=>(!kind||kind===o.type||kind===3&&o.fix)&&(!progress||o.service===['','待锁档','待服务'][progress])&&[o.id,o.name,o.customer,o.staff,o.venue].join(' ').toLowerCase().includes(q.toLowerCase()))
+ const stats=[['order','全部订单',list.length],['clock','待锁档',list.filter(o=>o.service==='待锁档').length],['warning','退款异议',list.filter(o=>o.fix).length],['seal','待审核',reviews.filter(r=>!r.status).length]]
+ const cards='<div class="stats">'+stats.map(([ic,s,n],i)=>btn('stat:'+i,icon(ic)+`<span class="grow">${s}<b class="value">${n}</b></span>`+icon('right'),'stat '+((i===0&&!progress&&!kind||i===1&&progress===1||i===2&&kind===3)?'selected':''))).join('')+'</div>'
+ const filters=`<form class="filters" onsubmit="event.preventDefault();act('search')"><input aria-label="搜索订单" id="q" placeholder="订单号、新人、服务人员或场地" value="${esc(q)}">${select('progress',['全部履约状态','待锁档','待服务'],progress,'aria-label="履约状态" onchange="act(\'search\')"')}<button class="primary">${icon('search')} 查询</button>${btn('desk','清空筛选')}${kind===3?bad('仅争议订单'):progress?info(progress===1?'仅待锁档':'仅待服务'):''}</form>`
+ const body=table(['订单','新人 / 客户','日期与场地','服务','履约','款项','操作'],filtered.map(o=>[
+ link('quick:'+o.id,o.id)+`<small>${o.type===1?'婚礼':'商单'}${o.id==='O8290'?' · 候补建单':''}</small>`,
+ (o.id.startsWith('O826')?link('portal',couple):esc(o.customer))+`<small>${o.type===2?'企业活动':o.id==='O8290'?(waitData.proxy?'代办待认领':'单人待邀请'):'双方已绑定'}</small>`,
+ o.date+`<small>${esc(o.venue)}</small>`,o.name+`<small>${o.staff}</small>`,serviceTag(o),link('ledger:'+o.id,money(o.price))+'<br>'+payTag(o),
+ `<span class="actions">${link(o.fix?'handle:1':o.id==='O8290'&&step===5?'view:1':'quick:'+o.id,o.fix?'核实':o.id==='O8290'&&step===5?'锁档':'查看')}${btn('more:'+o.id,icon('more-horizontal'),'','aria-label="更多操作"')}</span>`]),[17,16,15,15,10,15,12],'orders')
+ return title('订单管理','工作台 · 订单与档期',plain('view:1',icon('calendar')+'候补与建单'))+cards+panel(tabs(types,kind,'kind')+filters+body+(!filtered.length?'<div class="empty">未找到匹配订单　'+link('desk','清空筛选')+'</div>':'')+`<div class="between footnote">共 ${filtered.length} 笔订单<span>合同总额　<b>${money(sum(filtered,o=>o.price))}</b></span></div>`)
+}
+function quick(id,mode){
+ const o=records().find(x=>x.id===id);if(!o)return
+ const main=o.id.startsWith('O826')
+ let content=row('客户',esc(o.customer))+row('服务',o.name+' · '+o.staff)+row('合同金额',money(o.price))+row('履约',serviceTag(o))+row('款项',payTag(o))
+ if(mode==='ledger')content+=`<h3>分笔收款</h3>`+(o.pay.map(([p,n,ch,date])=>row(date+' · '+esc(W.people[p]||o.customer),ch+' · '+money(n))).join('')||note('暂无收款'))+row('实际到账',money(paid(o)))+row('未收金额',money(o.price-paid(o)))
+ else content+=row('日期',o.date)+row('场地',esc(o.venue))+(o.fix?note('仅暂停 R1124 的退款执行，服务照常。','warn'):'')
+ const related=cases.findIndex(c=>c[1].startsWith(o.id+' '))
+ if(related>=0&&reviews[related].status)content+=row(categories[related],reviews[related].status)
+ if(o.type===2)content+=note('企业活动独立履约，不进入新人婚礼。')
+ const other=mode==='ledger'?plain('quick:'+id,'订单详情'):plain('ledger:'+id,'查看流水')
+ const next=main?primary('portal','进入婚礼 360°'):id==='O8290'?primary('view:1','候补记录'):''
+ show((mode==='ledger'?'收款流水':mode==='more'?'订单操作':'订单详情')+' · '+id,content+(mode==='more'&&related>=0?plain('handle:'+related,categories[related]+icon('right')):''),other+next)
+}
+function waitlist(){
+ const d=waitData
+ const actions=['核对空档','发送邀约','登记有意向','转待建单','代客录单','核实定金并锁档','查看订单']
+ const guidance=['等待服务人员释放档期','已核对可用档期，尚未发送邀约','已发出邀约，等待客户回复','客户已明确表达预订意向','核对联系人、档期和服务报价后建单','O8290 已创建，等待定金到账及档期复核','O8290 定金已核实，档期已锁定']
+ const path=`<div class="steps">${states.map((s,i)=>`<div class="step ${i===step?'active':i<step?'done':''}"><span>${i<step?icon('check'):i+1}</span>${s}</div>`).join('')}</div>`
+ const summary=panel(`<div class="between"><h2>候补单 H1026</h2>${step===6?ok(states[step]):info(states[step])}</div>`+path)
+ const body=booking?`<h2>代客录单</h2><small>来自 H1026 · 已预填本次意向</small><form id="createForm" onsubmit="event.preventDefault();act('create')"><div class="grid">${field('联系人','customer',d.customer,'required maxlength="8"')}${field('联系电话','phone',d.phone,'required maxlength="15"')}${field('预约日期','date',d.date,'readonly')}${field('场地','venue',d.venue,'required maxlength="14"')}${field('服务人员','person','主持人 · '+W.team[d.staff],'readonly')}${field('合同金额（元）','price',d.price,'type="number" min="1" max="99999" required')}<label class="field">下单身份${select('proxy',['新人本人','代办人 · 不占新人席位'],d.proxy)}</label></div><label class="check"><input type="checkbox" required id="checked">已复核客户意向、最新档期、服务与报价</label><div class="flex">${plain('cancelCreate','返回')}<button class="primary">创建订单 · 待锁档</button></div></form>`:
+ `<div class="between"><h2>${esc(d.customer)} · 婚礼主持</h2>${d.proxy?idle('代办人'):info('新人本人')}</div>`+row('联系人',esc(d.phone))+row('预约日期',d.date)+row('场地',esc(d.venue))+row('服务人员',W.team[d.staff])+row('意向金额',money(d.price))+note(guidance[step],step===5?'warn':'info')+`<div class="flex wrap">${primary('next',actions[step])}${step===4?plain('self','邀请自助预约'):step===5?plain('quick:O8290','查看订单'):step===2?plain('decline','无意向，回候补'):''}</div>`
+ return title('候补与建单','档期意向单独跟进',plain('desk','返回订单'))+summary+'<div class="twocol">'+panel(body)+panel('<h2>流转记录</h2><div class="gap"></div>'+states.slice(0,step+1).reverse().map((t,i)=>`<div class="history">${icon(i?'success-circle':'time')}<b>${t}</b></div>`).join('')+note(step<5?'尚未建单，不计成交。':step<6?'已建单，尚未锁档。':'订单与档期已关联。'))+'</div>'
+}
+
+const cases=[['V1109','O8262 · 线下凭证','财务','核验凭证'],['R1124','O8263 · 退款异议','客服','核实异议'],['D1027','O8261 · 暂停申请','订单运营','核对影响'],['M1190','E1092 · 认领冲突','关系专岗','核对席位'],['S1167','周芷 · 主持资质','人员审核','查看材料']]
+const conclusions=[['确认到账','退回补证'],['核实并转财务复核','退回退款申请'],['转档期复核','驳回申请'],['转人工纠偏','维持原关系'],['审核通过','退回修改']]
+function cutoff(hours){
+ // 固定样例为 11 月 24 日 20:30，单班次覆盖每日工作时段。
+ const [start,end]=serviceHours;let date=24,t=20.5,remain=hours
+ while(remain>0){t=Math.max(start,t);if(t>=end){date++;t=start;continue}const used=Math.min(end-t,remain);remain-=used;t+=used}
+ return '11.'+date+'　'+String(Math.floor(t)).padStart(2,'0')+':'+(t%1?'30':'00')
+}
+const hours=()=>serviceHours.map(n=>String(n).padStart(2,'0')+':00').join('–')
+function sla(){return `<h3>客服工作时限（SLA）</h3>${row('异议提交','11.24　20:30')}<div class="row"><span>每日班次 · 演示</span>${select('shift',['09:00–21:00','10:00–18:00'],serviceHours[0]===9?0:1,'aria-label="模拟客服班次" style="width:auto" onchange="act(\'shift\',this.value)"')}</div>`+row('首响 · 2 个客服工作小时','<span id="respondBy">'+cutoff(2)+'</span>')+row('核实反馈 · 24 个客服工作小时','<span id="verifyBy">'+cutoff(24)+'</span>')+note('非工作时间顺延。约定工作时段内给出结论或下一节点，逾期升级主管。')}
+function audits(){
+ const list=cases.map((x,i)=>[x,i]).filter(([x,i])=>!audit||audit===i+1)
+ return title('审核中心','按业务对象处理，结论写回原记录',info('待处理 '+reviews.filter(x=>!x.status).length+' 项'))+
+ panel(tabs(['全部',...categories],audit,'audit')+table(['编号','审核类型','来源记录','处理岗位','当前进度','操作'],list.map(([[no,source,who,how],i])=>[link('handle:'+i,no),categories[i],source,who,reviews[i].status?ok('已处理'):i===1?bad('执行暂停'):warn('待处理'),link('handle:'+i,reviews[i].status?'查看结论':how)]),[12,17,22,14,16,19])+`<div class="footnote">共 ${list.length} 条记录</div>`)+
+ (audit===0||audit===2?panel(`<div class="between"><div><h3>退款异议 · ${W.refund}</h3><small>${hours()} 客服班次　/　2 个工作小时首响　/　24 个工作小时核实反馈　/　超时升级主管</small></div>${plain('handle:1','查看时限'+icon('right'))}</div>`):'')
+}
+function caseDetail(i){
+ const c=cases[i],r=reviews[i]
+ const details=[()=>row('订单','O8262 · 婚礼管家')+row('实际付款人',groom)+row('原渠道','线下 · 11.09')+row('核验金额',money(paid(W.orders[1])))+note('历史已到账凭证复核。确认不重复入账，补证保留原流水。'),
+ ()=>row('退款对象','O8263 · '+money(880))+row('申请人',groom)+row('实际付款人 / 异议人',bride+' · 微信原路退回')+note(r.status?'客服核实已完成。未执行打款，其他订单照常。':'仅暂停 R1124 的执行，不影响其他退款和订单。已打款记录保持原结果。','warn')+sla(),
+ ()=>row('订单','O8261 · 婚礼主持')+row('类型','暂停申请')+row('发起人',bride)+row('另一方',groom+' · 已通知')+row('当前档期',W.date)+note('核实保留期限及档期影响。相关变更只针对本单。'),
+ ()=>row('婚礼','E1092 · 其他婚礼')+row('席位','新郎 · 已有人认领')+row('申请','本人反馈席位被误认领')+note('先核实身份与关联授权。人工纠偏保留原始下单、付款记录及出资人申诉权。','warn'),
+ ()=>row('服务人员','周芷 · 主持人')+row('资质材料','主持培训证 · 尾号 2180')+row('作品','婚礼开场节选 · 待公开')+note('核对资质有效期、作品授权及公开范围。')]
+ const form=r.status?row('处理结论',r.status)+note(esc(r.note)):`<label class="field">处理决定${select('decision',conclusions[i],0)}</label><label class="field">核实记录<textarea id="note" maxlength="160" placeholder="填写核实依据或下一步安排"></textarea></label>`
+ show(c[1]+ ' · '+c[0],details[i]()+form,plain('close','返回')+(r.status?'':primary('process:'+i,'提交处理结果')))
+}
+const widgets=['首页主图','婚礼主卡','快捷入口','开屏展示','底部导航']
+const scopes=[0,1,0,0,2]
+const names=['完全可配','部分可配','系统锁定']
+const scopeTag=i=>[ok(names[0]),tag(names[1],'warn','edit'),tag(names[2],'idle','lock')][i]
+function switcher(k,name){return `<div class="row"><span>${name}</span>${btn('switch:'+k,'','switch '+(settings[k]?'on':''),`role="switch" aria-label="${name}" aria-checked="${settings[k]}"`)}</div>`}
+function config(){
+ const bodies=[()=>switcher('hero','显示主图')+field('主图标题','headline',settings.headline,'maxlength="10" oninput="settings.headline=this.value;mirror()"')+'<p>标题与图片仅影响首页主图。</p>',
+ ()=>switcher('countdown','显示婚期倒计时')+'<p>适用于单人、双人备婚。婚礼当天自动切至现场入口。</p><div class="cfg">'+scopeTag(2)+row('我们的婚礼',icon('lock')+' 始终保留')+'<p>成员身份、婚礼日期、待办排序和入口由系统提供。</p></div>',
+ ()=>switcher(decorPage===1?'personal':'quick',decorPage===1?'显示个人快捷入口':'显示首页服务入口')+note('常用入口按身份过滤。个人出资与售后权益始终可达。'),
+ ()=>switcher('ad','启用开屏展示')+note('婚礼当天自动跳过营销开屏。','warn'),
+ ()=>'<p>tabbar.vue 已退役 · 只读镜像</p>'+['首页','动态','查档期','我的'].map((s,i)=>row('0'+(i+1),icon('lock')+' '+s)).join('')+note('四个主包入口随小程序发布。后台不能增删、隐藏、改名或改跳转。')]
+ return `<div class="between"><h3>${widgets[component]}</h3>${scopeTag(scopes[component])}</div><div class="cfg">${bodies[component]()}</div>`
+}
+function decoration(){
+ const tree=widgets.map((s,i)=>btn('widget:'+i,icon(['image','home-love','module','phone','lock'][i])+s+icon('right'),i===component?'selected':'')).join('')
+ return title('小程序装修','实时本地预览',plain('cfgReset',icon('refresh')+'恢复示例'))+
+ panel(`<div class="modebar">${tabs(stages,scene,'scene','segment')}${tabs([icon('wea-sun')+'浅色',icon('moon')+'深色'],+dark,'theme','segment')}</div>`)+
+ `<div class="workspace">${panel('<h3>页面组件</h3>'+tree+'<div class="legend">'+[0,1,2].map((n)=>'<p>'+scopeTag(n)+['内容与开关','辅助展示','业务与导航'][n]+'</p>').join('')+'</div>','tree')}
+ ${panel(tabs(['首页','我的','开屏'],decorPage,'preview','segment')+'<div class="gap"></div><div class="mirrorBox"><div id="mirror"></div></div>')}${panel(config(),'config')}</div>`
+}
+function mirror(){
+ const m=$('#mirror');if(!m)return
+ m.dataset.theme=dark?'dark':'light'
+ const guest=scene===0,day=scene===3,staff=scene===4,solo=scene===1,me=decorPage===1,splash=decorPage===2
+ const nav=`<div class="phoneNav"><span>09:41</span><span>${icon('signal')} ${icon('wifi')} ${icon('battery-full')}</span></div>`
+ const first=staff?W.team[0]+' · 主持人':guest?'登录 / 注册':solo?groom:bride
+ const header=me?nav+`<div class="flex" style="padding:8px 14px"><div class="bigAvatar">${guest?icon('my'):first[1]}</div><div><b>${first}</b><small>${staff?'服务人员 · 经营管理':guest?'欢迎来到格林社':'个人中心'}</small></div></div>`:settings.hero&&!day?`<div class="photo">${nav}<strong>${esc(settings.headline)}</strong></div>`:nav
+ const lock=guest?`<div class="miniCard"><h3>从一个好日子开始</h3><small>查档期　${icon('right')}</small></div>`:staff?`<div class="miniCard gold"><span>${W.team[0]}　/　主持人</span><h3>服务工作台 ${icon('right')}</h3><small>今日服务　·　经营管理</small></div>`:
+ `<div id="weddingEntry" class="miniCard gold"><div class="between"><span>${solo?groom:couple}</span><span class="miniHint">${icon(solo?'my-add':'success-circle')} ${solo?'邀请另一半':'双方已绑定'}</span></div><div class="between"><h3>${day?'今日婚礼现场':'我们的婚礼'} ${icon('right')}</h3>${settings.countdown&&!day?'<span id="countdown">'+W.days+' 天</span>':''}</div><small>${day?'10:30 · 接亲车队出发':W.date+' · '+W.venue}</small></div>`
+ const grid=!(me&&guest)&&(me?settings.personal:settings.quick)?`<div class="miniGrid">${(me?['我的订单','收藏','联系','设置']:['主持人','管家','督导','查档期']).map((s,i)=>'<span>'+icon((me?['order','star','chat','set']:['microphone','service','task','calendar'])[i])+s+'</span>').join('')}</div>`:''
+ const last=guest&&me?'<div class="miniCard">登录后查看个人服务</div>':`<div class="miniCard"><b>${me?'售后与帮助':day?'全天安排':'近期推荐'}</b><small>${me?'我的出资　·　异常申诉':day?'11:20 抵达宴会厅　/　12:08 仪式':'婚礼灵感　·　服务团队'}</small></div>`
+ const bar=`<div class="pill">${['首页','动态','查档期','我的'].map((s,i)=>'<span class="'+(i===(me?3:0)?'chosen':'')+'">'+icon(['home','moments','calendar','my'][i])+s+'</span>').join('')}</div>`
+ m.innerHTML=splash&&settings.ad&&!day?`<div class="splash">${nav}<strong>格林社<br>Our wedding</strong><span>开屏预览 · 进入首页</span></div>`:`<div class="inner">${header}${lock}${day&&!me?'':grid}${last}${splash?'<div style="text-align:center">'+(day?'婚礼当天 · 跳过开屏':'开屏关闭 · 直达首页')+'</div>':''}</div>`+bar
+}
+
+function closeDrawer(){
+ $('#shade').hidden=true;$('#drawer').replaceChildren();$('#app').inert=false;document.body.style.overflow=''
+ if(focusFrom?.isConnected)focusFrom.focus({preventScroll:true});focusFrom=null
+}
+function show(t,s,actions){
+ closeDrawer();focusFrom=document.activeElement
+ $('#drawer').innerHTML=`<div class="between"><h2 id="drawerTitle">${t}</h2>${btn('close',icon('close'),'','aria-label="关闭"')}</div><div class="gap"></div>${s}<footer>${actions}</footer>`
+ $('#app').inert=true;$('#shade').hidden=false;document.body.style.overflow='hidden';$('#drawer').scrollTop=0;$('#drawer button').focus({preventScroll:true})
+}
+function render(keep=false){
+ const y=keep?scrollY:0;closeDrawer();side();$('#page').innerHTML=[orders,waitlist,audits,decoration][view]();mirror();window.scrollTo(0,y)
+}
+function jump(i){view=i;booking=false;if(i===2)audit=0;render()}
+function clearFilters(){q='';progress=kind=0}
+function nextStep(){
+ if(step===4){booking=true;render();return}
+ if(step===5){show('锁档复核 · O8290',row('预约人',esc(waitData.customer))+row('服务档期',waitData.date)+row('合同金额',money(waitData.price))+row('待核定金',money(Math.min(1000,waitData.price)))+'<label class="check"><input type="checkbox" id="proof">已核实原付款人微信定金到账</label><label class="check"><input type="checkbox" id="slot">已复核人员与档期仍可用</label>',plain('close','返回')+primary('lock','确认锁档'));return}
+ if(step===6){clearFilters();q='O8290';jump(0);return}
+ step++;render();toast('H1026 · '+states[step])
+}
+function act(a,v){
+ const i=+v
+ switch(a){
+ case 'reset':init();toast('已重置本地样例');break
+ case 'view':jump(i);break
+ case 'desk':clearFilters();jump(0);break
+ case 'stat':clearFilters();if(i===1)progress=1;if(i===2)kind=3;jump(i===3?2:0);break
+ case 'kind':clearFilters();kind=i;render();break
+ case 'search':q=$('#q').value.trim();progress=+$('#progress').value;render();break
+ case 'quick':case 'ledger':case 'more':quick(v,a);break
+ case 'close':closeDrawer();break
+ case 'portal':closeDrawer();$('#app').inert=true;document.body.style.overflow='hidden';$('#portal').hidden=false;if(!$('iframe').hasAttribute('src'))$('iframe').src='03-运营后台婚礼360.html';$('#portal button').focus();break
+ case 'return':$('#portal').hidden=true;$('#app').inert=false;document.body.style.overflow='';break
+ case 'next':nextStep();break
+ case 'cancelCreate':booking=false;render();break
+ case 'create':{
+ if(step!==4||!booking)return
+ const customer=$('#customer').value.trim(),venue=$('#venue').value.trim(),phone=$('#phone').value.trim()
+ if(!customer||!venue||!phone)return toast('请补全联系人及场地')
+ waitData={...waitData,customer,venue,phone,price:+$('#price').value,proxy:+$('#proxy').value};step=5;booking=false;render();toast('已创建 O8290 · 等待锁档');break}
+ case 'decline':step=0;render();toast('已回候补，未创建订单');break
+ case 'self':show('自助预约邀请',row('接收人',esc(waitData.customer))+row('档期',waitData.date)+note('发送邀请后保持待建单，客户提交订单后再进入待锁档。'),plain('close','取消')+primary('sent','模拟发送'));break
+ case 'sent':closeDrawer();toast('已发送 · 待建单');break
+ case 'lock':if(!$('#proof').checked||!$('#slot').checked)return toast('需同时核实到账与档期');if(step!==5)return;step=6;render();toast('O8290 已锁档');break
+ case 'audit':audit=i;render();break
+ case 'handle':caseDetail(i);break
+ case 'shift':serviceHours=i?[10,18]:[9,21];$('#respondBy').textContent=cutoff(2);$('#verifyBy').textContent=cutoff(24);break
+ case 'process':{
+ const s=$('#note').value.trim();if(!s)return toast('请填写核实依据或下一节点')
+ reviews[i]={status:conclusions[i][+$('#decision').value],note:s};render(true);toast(cases[i][0]+' · '+reviews[i].status);break}
+ case 'widget':component=i;if(i===3)decorPage=2;else if(i===0||decorPage===2)decorPage=0;render(true);break
+ case 'preview':decorPage=i;if(i===2)component=3;else if(component===3||i===1&&component===0)component=1;render(true);break
+ case 'scene':scene=i;render(true);break
+ case 'theme':dark=!!i;render(true);break
+ case 'switch':settings[v]=!settings[v];render(true);break
+ case 'cfgReset':settings={headline:'格林社',countdown:true,quick:true,personal:true,ad:true,hero:true};render();toast('已恢复装修示例');break
+ }
+}
+$('#shade').onclick=e=>{if(e.target===$('#shade'))closeDrawer()}
+document.onkeydown=e=>{if(e.key==='Escape'){if(!$('#portal').hidden)act('return');else if(!$('#shade').hidden)closeDrawer()}}
+init()
+</script></body></html>

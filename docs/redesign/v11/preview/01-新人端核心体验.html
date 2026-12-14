@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>我们的婚礼 · 新人端核心体验 | 格林社 V11</title>
+<link rel="stylesheet" href="assets/offline.css"><link rel="stylesheet" href="assets/ivory.css">
+<style>
+:root{--paper:#f1ece3;--edge:#292722;--fade:rgba(20,15,10,.46);--serif:Georgia,"Songti SC",SimSun,serif;--ease:cubic-bezier(.2,.86,.28,1.12)}
+[data-theme=dark]{--paper:#100f0d;--edge:#544f49;color-scheme:dark}
+body{background:radial-gradient(ellipse at 48% 30%,var(--surface),transparent 65%),var(--paper);color:var(--ink)}
+#stage{max-width:1140px;padding:24px 30px;min-height:100dvh;margin:auto;display:grid;grid-template-columns:minmax(220px,1fr) 402px minmax(225px,1fr);gap:clamp(28px,5vw,90px);align-items:center}
+aside{width:100%;max-width:250px;justify-self:end}aside:last-child{justify-self:start}
+.kicker{font:600 11px Georgia;letter-spacing:2.8px;color:var(--brand-text);text-transform:uppercase}
+h1{font:normal 34px/1.4 var(--serif);letter-spacing:1px;margin:9px 0 21px}
+h2{font-size:20px;letter-spacing:.3px}h3{font-size:16px}h4{font-size:14px}
+.sep{height:1px;background:var(--line-strong);margin:20px 0}
+.small,small{font-size:12px;color:var(--ink3);font-weight:400;line-height:1.6}
+.muted{color:var(--ink2)}.gold{color:var(--brand-text)}.serif{font-family:var(--serif)}
+.seg{display:flex;border-radius:24px;background:var(--surface2);padding:4px;gap:3px}
+.seg button{flex:1;white-space:nowrap;font-size:13px;min-height:36px;border-radius:22px;color:var(--ink2)}
+.seg .chosen{background:var(--surface);box-shadow:var(--card-shadow);color:var(--ink);font-weight:600}
+aside .seg{background:var(--line)}aside .seg button{min-height:34px}
+.link{width:100%;min-height:45px;justify-content:flex-start;gap:13px;border-radius:12px;padding:0 13px;color:var(--ink2)}
+.link i:last-child{margin-left:auto;font-size:14px}.link:hover{background:var(--surface2)}
+.link.chosen{background:var(--surface);box-shadow:var(--card-shadow);color:var(--brand-text);font-weight:600}
+.link span{font-size:11px;letter-spacing:1px;color:var(--ink3)}
+.panel-title{display:flex;justify-content:space-between;align-items:center;margin:24px 0 10px;font-weight:600}
+#routes .link{min-height:44px}
+.switch{border-radius:22px;width:39px;height:23px;display:inline-flex;align-items:center;background:var(--control);padding:3px}
+.switch:before{content:"";display:block;width:17px;height:17px;box-shadow:var(--card-shadow);border-radius:50%;background:white;transition:transform .25s}
+.switch.on{background:var(--brand-text)}.switch.on:before{transform:translateX(16px)}
+[data-theme=dark] .switch.on:before{background:var(--action-fg)}
+.toggle{width:100%;justify-content:space-between;min-height:46px}
+.frame{position:relative;width:402px;height:clamp(660px,calc(100dvh - 52px),865px);background:var(--edge);padding:8px;border-radius:53px;box-shadow:0 40px 76px -26px #291b0e61,0 8px 17px #1e120c29,inset 0 0 0 2px #897f72}
+.phone{overflow:hidden;isolation:isolate;position:relative;background:var(--bg);height:100%;border-radius:46px;display:flex;flex-direction:column;--pad:20px}
+.phone button{min-height:44px}.status{position:absolute;top:0;left:0;width:100%;z-index:2;padding:9px 25px 0;pointer-events:none;font-size:13px;font-weight:600}
+.status b{background:#0b0a09;width:101px;height:25px;position:absolute;left:50%;transform:translateX(-50%);border-radius:20px}
+.status .flex{gap:4px}.status i{font-size:15px}
+#nav{position:relative;padding:36px 14px 2px;height:82px;display:flex;align-items:center;justify-content:center;flex:none;z-index:1;background:var(--bg)}
+#nav.overlay{position:absolute;top:0;width:100%;background:linear-gradient(#161108a3,transparent)}
+.overlay,.overlay+.status{color:white}.capsule{display:flex;gap:8px;border:1px solid var(--line);border-radius:24px;align-items:center;padding:5px 10px;position:absolute;right:14px;line-height:1}
+.overlay .capsule{border-color:#ffffff70;background:#0002}.capsule i+i{border-left:1px solid;padding-left:8px}
+#nav button{position:absolute;left:9px;width:43px}#nav h3{font-size:16px}
+#screen{flex:1;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;padding:0 var(--pad) 25px;position:relative}
+#screen>*{animation:reveal .25s ease-out}
+@keyframes reveal{from{opacity:.45;transform:translateY(4px)}}
+#screen .hero{margin:0 calc(-1 * var(--pad));height:243px;background:linear-gradient(180deg,#23160870,transparent 55%,#25180899),var(--photo) center 47%/cover;display:flex;align-items:end;justify-content:center;color:white;position:relative;padding-bottom:49px}
+#screen .hero.tall{height:362px;padding-bottom:66px;background-position:center 48%}
+.hero .brand{font:20px var(--serif);letter-spacing:5px;position:absolute;top:50px;left:22px}
+.hero .hero-name{text-align:center;font:italic 25px Georgia;letter-spacing:.5px;text-shadow:0 1px 5px #211805}
+.mark{position:absolute;top:6px;right:8px;font-size:11px;letter-spacing:.6px;background:var(--info);color:var(--bg);border-radius:9px;padding:2px 8px;z-index:1}
+.mark{pointer-events:none}.hero .mark{top:88px;background:#181614bf;color:white}.card>.mark{top:-10px}
+.service-mark>.mark{position:static;display:block;width:fit-content;margin:0 8px 0 auto}.service-mark>.tiles{margin-top:6px}
+.card{background:var(--surface);border-radius:19px;box-shadow:var(--card-shadow);padding:15px 17px;margin:12px 0;position:relative}
+.maincard{margin-top:9px;isolation:isolate;padding:17px 19px}
+.hero+.maincard{margin-top:-36px}
+.maincard:after{content:"";position:absolute;inset:0;border-radius:inherit;z-index:-1;background:radial-gradient(ellipse at 92% 0,var(--brand-bg),transparent 73%);pointer-events:none}
+.avs{display:inline-flex;align-items:center;margin:0 4px}
+.av{display:inline-grid;place-content:center;flex:none;width:34px;height:34px;border-radius:50%;font:16px var(--serif);color:#fff8e9;background:linear-gradient(145deg,#998464,#4b412f);box-shadow:0 0 0 2px var(--surface)}
+.av+.av{margin-left:-7px}.av.a1{background:linear-gradient(145deg,#c08064,#834639)}.av.a2{background:#546859}
+.face{width:49px;height:49px;font-size:23px}
+#screen .identity{min-height:44px;gap:5px;font-size:13px}
+.pair{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.mainline{display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;margin:13px 0 17px}
+.mainline strong{font:600 24px/1.65 var(--serif);letter-spacing:.2px}
+.days{font:normal 43px/1 Georgia;color:var(--brand-text);display:flex;align-items:baseline;gap:2px}
+.days small{color:inherit}
+.meter{display:flex;gap:4px;margin:12px 0}.meter b{height:4px;border-radius:10px;background:var(--line);flex:1}.meter b.on{background:var(--brand)}
+.primary,.soft,.dangerBtn{width:100%;padding:9px 14px;min-height:46px;border-radius:28px;background:var(--action-bg);color:var(--action-fg);font-weight:600}
+.soft{background:var(--brand-bg);color:var(--brand-text)}.dangerBtn{background:var(--danger);color:var(--on-danger)}
+.callout{justify-content:space-between;font-weight:500;font-size:14px;padding:0 16px}.callout i:last-child{margin-left:auto}
+.section{display:flex;align-items:center;justify-content:space-between;margin:22px 0 9px;position:relative;min-height:26px}
+.section h3{font-size:17px}.section button{font-size:12px;color:var(--ink2)}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));position:relative;margin:16px 0 4px;row-gap:12px}
+.tiles.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.tiles button{flex-direction:column;font-size:13px;gap:8px;min-height:71px}
+.tiles i{display:grid;place-items:center;font-size:24px;background:var(--surface);box-shadow:var(--card-shadow);border-radius:16px;width:49px;height:46px;color:var(--brand-text)}
+.row{display:flex;width:100%;gap:10px;align-items:center;min-height:54px;padding:9px 0;text-align:left;justify-content:flex-start}
+.row+.row,.line{border-top:1px solid var(--line)}.row small,.mainline small,.block{display:block}.days small{display:inline}
+.row i:first-child{color:var(--brand-text)}.row>i:last-child{font-size:14px;color:var(--ink3)}
+.row b{font-weight:500}.tight{padding-block:4px}.rowtime{min-width:42px;font:17px Georgia;color:var(--brand-text)}
+.tag{padding:3px 8px;border-radius:14px;line-height:1.45}
+.ok{background:var(--success-bg);color:var(--success)}.warn{background:var(--warning-bg);color:var(--warning)}.bad{background:var(--danger-bg);color:var(--danger)}.info{background:var(--info-bg);color:var(--info)}
+.danger{color:var(--danger)}.stack{display:grid;gap:12px;margin:12px 0}.pad{padding:13px 0}
+.note{padding:12px;border-radius:13px;font-size:13px;margin:10px 0}.note button{font-weight:600;text-decoration:underline}
+input,textarea{width:100%;background:var(--surface);padding:12px 13px;border:1px solid var(--line-strong);border-radius:12px;min-height:46px;resize:vertical}
+label{display:block;margin:14px 0 5px;color:var(--ink2);font-size:13px}
+.choice{justify-content:space-between;width:100%;border:1px solid var(--line-strong);padding:10px 12px;border-radius:14px}
+.choice.chosen{background:var(--brand-bg);border-color:var(--brand-text);color:var(--brand-text)}
+.cover{margin:7px auto 18px;background:linear-gradient(0deg,#1f130dc9,transparent 75%),var(--photo) center 50%/cover;padding:100px 18px 16px;border-radius:18px;color:white}
+.cover h2{font:26px var(--serif);margin:6px 0}
+#tabs{padding:5px 10px 7px;border-top:1px solid var(--tabbar-border);background:var(--surface)}
+#tabs>div{position:relative;display:flex}
+#tabs button{flex:1;flex-direction:column;gap:3px;min-height:52px;color:var(--tab-idle);font-size:11px;position:relative}
+#tabs button i{font-size:22px}#tabs .chosen{color:var(--tab-on)}
+#tabs em{position:absolute;inset:0 auto 0 0;width:25%;border-radius:28px;background:var(--tab-thumb);border:1px solid var(--active-border);transition:transform .38s var(--ease)}
+.homebar{background:var(--surface);padding-bottom:7px;display:flex;justify-content:center}.homebar:before{content:"";width:112px;height:4px;background:var(--ink);border-radius:9px}
+#layer{position:absolute;inset:0;z-index:5;background:var(--fade);opacity:0;transition:opacity .2s;pointer-events:none;visibility:hidden}
+#layer.open{opacity:1;pointer-events:auto;visibility:visible}
+#sheet{position:absolute;inset:auto 0 0;background:var(--surface-float);border-radius:26px 26px 0 0;box-shadow:var(--sheet-shadow);display:flex;flex-direction:column;max-height:94%;transform:translateY(100%);transition:transform .32s var(--ease)}
+.open #sheet{transform:none}
+#grip{touch-action:none;cursor:grab;user-select:none;padding:9px 18px 0}
+#grip:before{content:"";display:block;width:40px;height:4px;border-radius:9px;background:var(--line-strong);margin:0 auto 4px}
+#grip button{width:37px}#body{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:0 20px 16px;flex:1}
+#foot{padding:10px 20px 19px;display:flex;gap:8px}#foot:empty{display:none}
+#toast{position:absolute;bottom:100px;left:50%;transform:translateX(-50%);width:max-content;max-width:90%;color:#fff;background:#211d19f5;box-shadow:var(--float-shadow);border-radius:18px;padding:9px 14px;z-index:10;font-size:13px;pointer-events:none}
+#mobile{display:none}
+@media(max-width:970px){#stage{grid-template-columns:230px 402px;justify-content:center;gap:26px}aside:last-child{grid-column:1/-1;max-width:100%}#routes{display:grid;grid-template-columns:1fr 1fr}}
+@media(max-width:740px){#stage{display:flex;flex-direction:column;padding:0;gap:10px}.frame{order:1;max-width:100%;height:clamp(580px,calc(100dvh - 54px),850px);border-radius:0;padding:0;box-shadow:none}.phone{border-radius:0;--pad:16px}aside{display:none}#mobile{display:flex;order:0;position:sticky;top:0;z-index:8;max-width:400px;padding:7px 10px;width:100%;justify-content:space-between;gap:4px;background:var(--paper);box-shadow:0 2px 9px #211b1112}#mobile select{max-width:148px;background:var(--surface);border-radius:8px;border:1px solid var(--line);padding:3px;font-size:12px}#mobile button{min-height:30px;font-size:12px}h1{font-size:25px}}
+@media(max-width:355px){.phone{--pad:12px}.card{padding-inline:12px}.mainline strong{font-size:21px}.days{font-size:35px}#nav h3{font-size:14px}.capsule{right:7px;padding:4px;gap:4px}#screen .identity{font-size:12px}#mobile select{max-width:125px;font-size:11px}}
+</style></head>
+<body>
+<main id="stage">
+<div id="mobile"></div>
+<aside id="settings"></aside>
+<section class="frame"><div class="phone">
+<div id="nav"></div><div class="status between"><span>09:41</span><b></b><span class="flex"><i class="tn-icon-signal"></i><i class="tn-icon-wifi"></i><i class="tn-icon-battery-full"></i></span></div>
+<div id="screen"></div><nav id="tabs"></nav><div class="homebar"></div>
+<div id="layer"><section id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle"><div id="grip"></div><div id="body"></div><div id="foot"></div></section></div>
+<div id="toast" role="status" hidden></div></div></section>
+<aside id="walk"></aside></main>
+<script src="assets/demo.js"></script><script>
+const stages=['游客未预约','单人备婚待邀请','双人备婚中','婚礼当天','婚后待尾款','代办人视角','解绑后 · 我的出资']
+const pages={home:'首页',feed:'动态',query:'查档期',me:'我的',hub:'我们的婚礼',claim:'邀请与认领',form:'婚前问卷',sign:'仪式终版',orders:'订单与款项',funds:'我的出资',today:'全天安排',review:'服务评价'}
+const tabs=['home','feed','query','me'], modes=['home','hub','form','sign','orders','claim','me','funds']
+const ok=s=>tag(s,'ok','success-circle'), wait=s=>tag(s,'warn'), warn=s=>tag(s,'bad','warning')
+const arrow=icon('right'),ava=(n,large=false)=>`<span class="av a${n} ${large?'face':''}">${W.people[n].at(-1)}</span>`
+const avs=()=>`<span class="avs">${ava(0)+ava(1)}</span>`
+const row=(a,i,t,d='',r='')=>btn(a,icon(i)+`<span class="grow"><b>${t}</b><small>${d}</small></span>${r}${arrow}`,'row')
+const line=(t,v)=>`<div class="between pad"><span class="muted">${t}</span><b>${v}</b></div>`
+const card=(s,c='')=>`<div class="card ${c}">${s}</div>`
+const section=(t,a='',s='查看全部')=>`<div class="section"><h3>${t}</h3>${a?btn(a,s+arrow):''}</div>`
+const tiles=(arr,c='')=>`<div class="tiles ${c}">${arr.map(([i,t,a])=>btn(a,icon(i)+t)).join('')}</div>`
+const seg=(arr,n,a)=>`<div class="seg">${arr.map((s,i)=>btn(a+':'+i,s,n===i?'chosen':'','aria-pressed="'+(n===i)+'"')).join('')}</div>`
+const toggle=(a,s,on)=>btn(a,s+'<span class="switch '+(on?'on':'')+'"></span>','toggle','role="switch" aria-checked="'+on+'"')
+const primary=(a,s)=>btn(a,s,'primary'), soft=(a,s)=>btn(a,s,'soft')
+let stage=2,page='home',dark=false,marks=false,stack=[],sheet='',f,mode=0,full=false,snapStart=null
+function init(n,p='home'){
+ stage=n;page=p;stack=[];mode=0;f={conflict:false,hall:W.hall,sharedHall:W.hall,urgent:false,answers:[0,1,2].map(i=>({secret:true,mine:'',saved:[3,4].includes(n)||i===0&&n===2})),
+ get secret(){return this.answers[this.who].secret},set secret(value){this.answers[this.who].secret=value},
+ get mine(){return this.answers[this.who].mine},set mine(value){this.answers[this.who].mine=value},
+ get saved(){return this.answers[this.who].saved},set saved(value){this.answers[this.who].saved=value},
+ get letter(){return this.letterReceipts.includes(this.who)},
+ get sign(){return paired()?this.ceremonyReceipts.length===2:this.ceremonyReceipts.includes(this.who)},
+ invited:false,
+ ceremonyReceipts:n===3||n===4?[0,1]:n===2?[...W.execution.signedBy]:[],letterReceipts:n===2?[...W.letter.confirmedBy]:[3,4].includes(n)?[0,1]:[],
+ role:-1,logged:false,busy:false,source:n===5?2:n===1?0:1,who:n===1?0:n===5?2:1,star:0,reviews:n===4?{'8262:1':{stars:W.reviews.primary.stars,words:'婚礼管家把接亲和入场衔接得很顺。',main:true},'8262:0':{stars:W.reviews.supplement.stars,words:'临时改了接亲地点，现场安排依然很准时。'}}:{},refund:n===2||n===6?{2:'申请中'}:{},refundApplicants:{2:0},items:[false,true,false]}
+ render()
+}
+const ownTotal=()=>sum(W.orders,o=>sum(o.pay,x=>x[0]===f.who?x[1]:0))
+const needSign=()=>!f.ceremonyReceipts.includes(f.who)
+const paired=()=>[2,3,4].includes(stage), active=()=>[1,2,3,4].includes(stage)
+const mark=t=>marks&&page==='home'?`<span class="mark">${t}</span>`:''
+function controls(){
+ const theme=seg([icon('wea-sun')+'浅色',icon('moon')+'深色'],+dark,'theme')
+ $('#mobile').innerHTML=`<select aria-label="身份与阶段" onchange="init(+this.value)">${stages.map((s,i)=>'<option '+(stage===i?'selected':'')+' value="'+i+'">'+s+'</option>').join('')}</select>${paired()?'<select aria-label="模拟当前登录新人" onchange="act(&quot;actor&quot;,+this.value)">'+[0,1].map(i=>'<option value="'+i+'" '+(f.who===i?'selected':'')+'>'+W.people[i]+'</option>').join('')+'</select>':''}${btn('theme:'+Number(!dark),icon(dark?'wea-sun':'moon'))}${btn('menu','页面'+icon('menu'))}`
+ $('#settings').innerHTML=`<div class="kicker">GREEN SOCIETY · V11</div><h1>新人端核心体验</h1>${theme}
+ <div class="panel-title">身份与阶段 <small>0${stage+1} / 07</small></div>${stages.map((s,i)=>btn('stage:'+i,'<span>0'+(i+1)+'</span>'+s+(i===stage?icon('check'):''),'link '+(stage===i?'chosen':''))).join('')}
+ <div class="sep"></div>${paired()?'<div class="panel-title">模拟当前登录新人</div>'+seg(['林晨','陈曦'],f.who===1?1:0,'actor'):''}${agentToggle()}${toggle('marks','首页区域标识',marks)}${btn('reset',icon('refresh')+'重置当前场景','small')}`
+ $('#walk').innerHTML=`<div class="kicker">INTERACTIVE PREVIEW</div><div class="panel-title">核心页面 <small>点击直达</small></div>
+ <div id="routes">${routes()}</div><div class="sep"></div><h4>${W.date} · ${W.venue}</h4><p class="small" style="margin:8px 0 18px">${couple}　/　主婚礼<br>本地演示 · 切换阶段将重置操作</p><a class="gold" href="03-运营后台婚礼360.html">运营后台婚礼 360°　↗</a>`
+}
+function agentToggle(){return stage===5?toggle('takeover','模拟首位新人已接管',!!f.handed):''}
+function routes(){return modes.map((p,i)=>btn('jump:'+p,icon(['home','home-love','edit-form','seal','order','my-add','my','funds'][i])+pages[p]+arrow,'link '+(page===p?'chosen':''))).join('')}
+function identity(){
+ const s=stage===5?ava(2)+'王女士代办':paired()?avs()+couple:ava(f.who)+W.people[f.who]
+ return `<div class="between">${btn('members',s+arrow,'identity')}${paired()?ok('双方已绑定'):btn('invite',stage===5?wait('待新人认领'):f.invited?wait('等待加入'):tag('邀请另一半','info','my-add'),'identity')}</div>`
+}
+function hero(tall=false){return `<div class="hero ${tall?'tall':''}">${mark('装修 · 首屏主图')}<div class="brand">格林社</div><div class="hero-name">${stage===0?'Together, forever':stage===3?'Our wedding day':'December 20, 2026'}</div></div>`}
+function maincard(){
+ if(stage===0)return card(mark('装修 · 预约引导')+'<h2 class="serif">从一个好日子开始</h2><div class="pad muted">找到适合你的婚礼服务团队</div>'+primary('tab:query','查档期'),'maincard')
+ if(stage===5&&f.handed)return card(mark('系统锁定 · 原单权益')+'<div class="between"><h3>王女士 · 代办人</h3>'+ok('已转交新人')+'</div>'+row('go:orders','order','婚礼主持 · O8261','保留原下单权益')+primary('go:funds','我的出资　'+money(ownTotal())),'maincard')
+ if(stage===6)return card(mark('系统锁定 · 个人权益')+section('我的出资')+line('本人支付',money(ownTotal()))+primary('go:funds','查看款项与退款'),'maincard')
+ let day=stage===3,after=stage===4,agentView=stage===5
+ let title=day?'今天，我们结婚了':agentView?'我代办的婚礼':'我们的婚礼'
+ let hint=day?'10:30 · 接亲车队出发':after?'服务已完成 · '+W.venue:'12 月 20 日 · '+W.venue
+ let next=day?['go:today','查看全天安排']:after?['go:orders','待付尾款 '+money(total-received)]:agentView?['invite','发送双人认领卡']:needSign()?['go:sign',f.urgent?'应急执行 · 待补确认':f.singleLock?'仪式终版 V4 待补确认':'仪式终版 V4 待你确认']:!f.saved?['go:form','填写我的问卷']:['go:hub','查看共同筹备']
+ return card(mark('系统锁定 · 婚礼入口')+identity()+btn(agentView?'go:orders':'go:hub',`<div><strong>${title}</strong><small>${hint}</small></div>${day||after||agentView?arrow:'<div class="days">'+W.days+'<small> 天</small></div>'}`,'mainline')+
+ btn(next[0],icon(day?'time':after?'pay':agentView?'send':'edit-write')+next[1]+arrow,'primary callout'),'maincard')
+}
+function home(){
+ let discover=tiles([['microphone','主持人','staff:0'],['service','婚礼管家','staff:1'],['task','婚礼督导','staff:2'],['calendar','查档期','go:query']])
+ return (stage===3?'':hero(stage===0))+maincard()+
+ (stage===3?timeline()+soft('team','联系负责人'):`<div class="${marks?'service-mark':''}">${mark('装修 · 服务入口')}${discover}</div>`+
+ (active()?section('近期安排','go:hub','我的婚礼')+card(row('letter','receipt','查收档期确认函','婚礼主持 · '+W.team[0],f.letter?ok('已确认'):wait('待确认'))+row('go:form','edit-form','婚前问卷','共同资料 · 我的部分',f.saved?ok('已提交'):wait('待补充')),'tight'):stage===6?'':section('服务团队')+team()))
+}
+function me(){
+ if(stage===0)return hero(true)+card('<h2>登录后查看备婚进度</h2><div class="stack">'+primary('stage:2','微信登录 · 演示')+soft('tab:query','先查档期')+'</div>','maincard')
+ return `<div class="flex pad">${ava(f.who,true)}<div class="grow"><h2>${W.people[f.who]}</h2><small>${W.phones[f.who]}</small></div>${btn('theme:'+Number(!dark),icon(dark?'wea-sun':'moon')+'切换外观','small')}</div>`+maincard()+
+ (stage===6||stage===5&&f.handed?card(row('appeal','service','异常申诉'),'tight'):section('我的订单','go:orders')+tiles([['pay','待定金','filter:0'],['calendar','待服务','filter:1'],['funds','待尾款','filter:2'],['star','待评价','filter:3']])+card(row('go:funds','money','我的出资')+row('support','service','售后与帮助')+row('invite','share',stage===5?'发送认领卡':'邀请与成员'),'tight'))
+}
+const team=()=>card(W.team.map((n,i)=>row('staff:'+i,'my',n,W.jobs[i],i===0?ok('负责人'):'')).join(''),'tight')
+function timeline(){return card(W.plan.map(([t,s,d],i)=>`<div class="row"><b class="rowtime">${t}</b><span class="grow">${s}<small>${esc(d.replace(W.hall,f.sharedHall))}</small></span>${stage===3&&i===0?wait('下一项'):''}</div>`).join(''),'tight')}
+function hub(){
+ const tasks=[[needSign(),'go:sign',f.singleLock?'补确认已锁定的 V4':W.tasks[0]],[!f.saved,'go:form',W.tasks[1]],[!f.items.every(Boolean),'items',W.tasks[2]]].filter(x=>x[0])
+ return (f.fromAgent?btn('agentRights',icon('success-circle')+'已接管 · 查看代办人保留权益'+arrow,'toggle gold'):'')+card(identity()+`<div class="pad"><div class="kicker">SUNDAY · ${W.date}</div><h2 class="serif">${W.venue} · ${esc(f.sharedHall)}</h2></div>`+btn('go:orders','3 笔订单　·　3 位服务人员 '+arrow,'gold'),'maincard')+
+ (stage===3?primary('go:today','查看今日流程'):stage===4?primary('go:orders','查看尾款与评价'):section('现在要做','tasks','筛选')+card(tasks.map(([_,a,t])=>row(a,'circle',t)).join('')||ok('已全部完成'),'tight'))+
+ section('共同筹备')+tiles([['route','全天安排','go:today'],['music-fill','仪式方案','go:sign'],['notebook','婚礼档案','profile'],['edit-form','婚前问卷','go:form'],['inventory','物资清单','items'],['team','亲友分工','kin']],'three')+card(row('team','team','服务团队')+row('go:orders','order','订单与款项')+row('letter','receipt','档期确认函','',f.letter?ok('已确认'):wait('待确认')),'tight')
+}
+function claim(){
+ let sender=stage===1?f.who:0
+ let source=['新人互邀','服务人员代发','父母转交','顾问邀请']
+ return seg(source,f.source,'source')+`<div class="cover"><div>${[W.people[sender]+' 邀请你',W.team[0]+' 发来邀请',agent+' 为新人代办',W.advisor+' 发来邀请'][f.source]}</div><h2>一份婚礼邀请</h2>${W.date} · ${W.venue}</div>`+
+ (!f.logged?card('婚礼主持 · '+W.team[0]+'<div class="stack">'+primary('login','微信登录并查看')+'</div>'):`<h3>请选择你的身份</h3><div class="stack">${['我是新郎','我是新娘'].map((s,i)=>btn('role:'+i,s+((f.source===0&&i===sender)||(f.busy&&f.role===i)?warn('席位已认领'):icon(f.role===i?'success-circle':'circle')),'choice '+(f.role===i?'chosen':''))).join('')}</div>${toggle('busy','模拟席位冲突',f.busy)}${f.source===2?'<p class="small pad">接管后王女士退出日常筹备，保留原下单和出资权益。</p>':''}${f.role>=0&&(f.busy||f.source===0&&f.role===(stage===1?f.who:0))?'<div class="note bad">'+icon('warning')+' 席位已认领，请核实身份。</div>'+soft('appeal','申请核实'):primary('join','确认加入婚礼')}`)+btn('back','这不是我的婚礼','toggle muted')
+}
+function form(){
+ const other=f.answers[1-f.who]
+ const t=['共同资料','我的部分',...(paired()?['另一半']:[])]
+ return seg(t,mode,'part')+section(t[mode],mode===0&&paired()?'conflict':'',f.conflict?'核对中':'模拟并发修改')+
+ (mode===0?card(line('婚期',W.date)+line('场地',W.venue)+`<label for="hall">宴会厅</label><input id="hall" value="${esc(f.hall)}" maxlength="24" oninput="f.hall=this.value;draft(true)">`+
+ (f.conflict?`<div class="note warn">${icon('warning')} 另一半刚刚更新了这个字段</div><div class="stack">${soft('latest','使用最新内容 · 云庭厅')+soft('keep','保留我的修改 · '+esc(f.hall))}</div>`:'')+
+ line('新郎',groom+' · Lín Chén')+line('新娘',bride+' · Chén Xī')+btn('profile','父母称谓与习俗'+arrow,'gold'))+
+ primary('next','保存并继续'):mode===1?card(`<label for="mine">想对另一半说的话</label><textarea rows="5" id="mine" placeholder="写下一段想在婚礼上说的话" oninput="f.mine=this.value;draft()">${esc(f.mine)}</textarea>${toggle('secret',icon(f.secret?'lock':'unlock')+'对另一半保密',f.secret)}<p class="small">${f.secret?'仅本人和已授权主持人王澈可见':'提交后另一半也可查看'}</p>`)+primary('saveform',f.saved?'更新我的部分':'提交我的部分'):card((other?.saved?ok('对方已提交'):wait('对方填写中'))+line('共同偏好','自然、温暖')+(other?.saved&&!other.secret&&other.mine?'<p class="note info">'+esc(other.mine)+'</p>':'')+'<small>仅展示对方已共享的内容</small>'))+
+ '<p id="draft" class="small pad">本地演示 · 模拟云草稿已保存</p>'
+}
+function receipts(letter=false){
+ const confirmed=letter?f.letterReceipts:f.ceremonyReceipts
+ return (paired()?[0,1]:[f.who]).map(n=>`<div class="row">${ava(n)}<span class="grow">${W.people[n]} · ${W.roles[n]}</span>${confirmed.includes(n)?ok('已确认'):wait('待本人确认')}</div>`).join('')
+}
+function sign(){
+ return card(`<div class="between"><h2>仪式终版 V4</h2>${f.urgent?warn('应急执行 · 待补确认'):f.sign||f.singleLock?ok('已锁版'):wait('待确认')}</div>`+line('当前执行版',f.urgent?'V4 · 应急执行':f.sign||f.singleLock?'V4 · 已锁定':'V3 · 已锁定')+receipts()+row('version','history','查看 V3 → V4 差异'))+
+ (f.singleLock?'<div class="note info">V4 已单人锁版，补确认不影响执行。下次发布由双方确认。</div>':'')+
+ (f.urgent?'<div class="note warn">执行依据 V4 · 王澈登记<br>现场时间临近，缺少的回执待本人补确认</div>':'')+
+ section('仪式环节')+card(['主持开场','新人入场','交换誓言','家人致辞'].map((x,i)=>row('scene:'+i,'read','0'+(i+1)+'　'+x,['12:08','12:12','12:18','12:25'][i])).join(''),'tight')+
+ (f.sign||f.singleLock&&!needSign()?soft('version','查看锁版记录'):!needSign()?soft('version','本人已确认 · 等待另一半'):primary('signsheet',f.urgent||f.singleLock?'补确认 V4':'确认 V4 终版')+btn('change','提出修改','toggle gold'))+
+ (paired()&&!f.singleLock&&!f.sign?btn('emergency',f.urgent?'恢复双签演示':'切换到应急执行样例','toggle gold'):'')
+}
+function payments(o,own=false){
+ return o.pay.filter(x=>!own||x[0]===f.who).map(([p,a,ch,d])=>`<div class="row">${ava(p)}<span class="grow">${W.people[p]} · ${ch}<small>${d}　${W.roles[p]}</small></span><b>${money(a)}</b></div>`).join('')
+}
+function orders(funds=false,filter=-1){
+ const list=W.orders.map((o,i)=>[o,i]).filter(([o])=>stage!==5||o.id==='8261').filter(([o])=>funds?o.pay.some(x=>x[0]===f.who):filter<0||filter===1&&stage!==4||filter===2&&stage===4&&paid(o)<o.price||filter===3&&stage===4&&!f.reviews[o.id+':'+f.who])
+ let head=funds?line('本人累计支付',money(ownTotal())):stage===5?line('代办人 · 王女士',f.handed?'已转交新人':'待认领'):line('合同总额 '+money(total),'已收 '+money(received))
+ return head+(list.map(([o,i])=>{
+ let owing=o.price-paid(o),pending=f.refund[i]
+ return card(`<div class="between"><h3>${o.name}</h3><b>${funds?'':money(o.price)}</b></div><small>订单 · O${o.id}　${funds?'':W.team[i]}</small>`+
+ (funds?payments(o,true):`<div class="flex pad wrap">${stage===4?ok('服务已完成'):stage===3?tag('服务中','info','time'):tag('待服务')}${owing?(stage===4?wait('待付尾款'):ok('定金已付')):ok('已付清')}</div>${owing?'<p class="muted">尾款 '+money(owing)+(stage===4?' · 已开放':' · 未开放')+'</p>':''}`)+
+ (pending?row('progress:'+i,'refund','退款'+pending,'',pending==='异议核实中'?warn('执行暂停'):wait('待处理')):'')+
+ (funds?'':`<div class="between line">${btn('payinfo:'+i,'付款明细','gold')}${!pending&&active()?btn('refund:'+i,'申请退款','danger'):''}</div>`+(stage===4&&active()?((owing?soft('paytail','支付尾款'):'')+btn('review:'+i,f.reviews[o.id+':'+f.who]?'查看我的评价':'评价服务','toggle gold')):'')))
+ }).join('')||card('暂无符合条件的订单'))+(funds||stage===5?soft('appeal','异常申诉'):'')
+}
+function loadReview(){
+ const draft=f.reviews[W.orders[f.reviewId].id+':'+f.who]||{}
+ f.star=draft.stars||0;f.words=draft.words||''
+}
+function review(){
+ const key=W.orders[f.reviewId].id+':'+f.who, record=f.reviews[key]
+ if(record)return section(W.orders[f.reviewId].name+' · '+W.people[f.who])+card('<h3>我的感受</h3><div class="pad gold">'+icon('star-fill').repeat(record.stars)+'</div><p>'+esc(record.words)+'</p><div class="pad">'+(record.main?ok('已通过 · 主评分'):wait('已送审 · 待审核'))+'</div><p class="note info">'+W.scoreRule+'</p>')
+ return section(W.orders[f.reviewId].name+' · '+W.people[f.who])+
+ card('<h3>我的感受</h3><div class="between">'+[1,2,3,4,5].map(n=>btn('star:'+n,icon(f.star>=n?'star-fill':'star'),'gold','style="font-size:24px;width:19%" aria-label="'+n+' 星"')).join('')+'</div><textarea placeholder="写下你的感受" rows="4" oninput="f.words=this.value">'+esc(f.words)+'</textarea><p class="note info">'+W.scoreRule+'</p>'+primary('submitReview','提交我的评价'))
+}
+function render(keep=false){
+ closeSheet();const y=keep?$('#screen').scrollTop:0
+ controls()
+ let overlay=page==='home'&&stage!==3||page==='me'&&!stage
+ $('#nav').className=overlay?'overlay':''
+ $('#nav').innerHTML=(!tabs.includes(page)?btn('back',icon('left'),'','aria-label="返回"'):'')+(overlay?'':'<h3>'+pages[page]+'</h3>')+'<span class="capsule">'+icon('more-horizontal')+icon('circle')+'</span>'
+ const bodies={home,me,hub,form,sign,claim,orders:()=>orders(),funds:()=>orders(true),review,today:()=>section(W.date)+timeline()+soft('team','联系负责人'),feed:()=>'<div class="cover"><h2>林间的誓言</h2>云庭酒店 · 仪式灵感</div>'+row('staff:0','microphone','主持人 王澈','查看服务名片'),query:()=>card('<h3>选择婚礼日期</h3><label for="date">查询当天可预约的团队</label><input type="date" id="date" value="2026-12-20" onchange="document.getElementById(\'dateLabel\').textContent=this.value+\' · 演示档期\'">')+'<b id="dateLabel">12 月 20 日 · 演示档期</b>'+team()+primary('booking','选择下单身份')}
+ $('#screen').innerHTML=bodies[page]();$('#screen').scrollTop=y
+ $('#tabs').hidden=!tabs.includes(page)
+ if(!$('#tabs').innerHTML)$('#tabs').innerHTML='<div><em></em>'+tabs.map((p,i)=>btn('tab:'+p,icon(['home','moments','calendar','my'][i])+pages[p])).join('')+'</div>'
+ $('#tabs em').style.transform='translateX('+Math.max(0,tabs.indexOf(page))*100+'%)'
+ document.querySelectorAll('#tabs button').forEach((b,i)=>b.classList.toggle('chosen',tabs[i]===page))
+}
+function go(p){if(p!==page)stack.push([page,$('#screen').scrollTop]);page=p;render()}
+function draft(common=false){if($('#draft'))$('#draft').textContent='已保存到演示草稿';if(!common)f.saved=false}
+function closeSheet(){
+ sheet='';$('#layer').classList.remove('open');$('#layer').inert=true;snapStart=null;$('#body').replaceChildren();$('#foot').replaceChildren()
+ for(const e of ['#nav','#screen','#tabs'])$(e).inert=false
+}
+function pop(k,title,body,foot='',expand=false){
+ sheet=k;full=expand;$('#layer').inert=false
+ for(const e of ['#nav','#screen','#tabs'])$(e).inert=true
+ $('#grip').innerHTML='<div class="between"><h3 id="sheetTitle">'+title+'</h3><div class="flex">'+btn('expand',icon('expand'),'','aria-label="切换抽屉高度"')+btn('close',icon('close'),'','aria-label="关闭"')+'</div></div>'
+ $('#body').innerHTML=body;$('#body').scrollTop=0;$('#foot').innerHTML=foot
+ $('#sheet').style.cssText='height:'+(full?94:48)+'%';$('#layer').classList.add('open')
+ $('#grip button:last-child').focus({preventScroll:true})
+}
+const grip=$('#grip')
+grip.onpointerdown=e=>{if(e.target.closest('button'))return;snapStart=e.clientY;grip.setPointerCapture(e.pointerId)}
+grip.onpointermove=e=>{if(snapStart===null)return;let h=$('.phone').clientHeight,p=(full?.94:.48)*h+snapStart-e.clientY;$('#sheet').style.height=Math.min(.94*h,Math.max(p,.26*h))+'px'}
+function safeDismiss(){if(!['risk','leave','signsheet','objection'].includes(sheet))closeSheet()}
+grip.onpointerup=e=>{if(snapStart===null)return;let d=e.clientY-snapStart;snapStart=null;if(d>72&&!full)safeDismiss();if(Math.abs(d)>40)full=d<0;$('#sheet').style.height=(full?94:48)+'%'}
+grip.onpointercancel=()=>{snapStart=null;$('#sheet').style.height=(full?94:48)+'%'}
+$('#layer').onclick=e=>{if(e.target===$('#layer'))safeDismiss()}
+document.onkeydown=e=>{if(e.key==='Escape')act(sheet?'close':'back')}
+function act(a,v){
+ const n=Number(v),o=W.orders[n],my=f.who
+ switch(a){
+ case 'stage':init(n);break
+ case 'actor':f.who=n;mode=0;if(page==='review')loadReview();render();break
+ case 'theme':dark=!!n;document.documentElement.dataset.theme=dark?'dark':'light';controls();if(page==='me')render(true);break
+ case 'reset':init(stage);break
+ case 'agentRights':pop('rights','代办已转交',line('原下单人','王女士')+line('代办订单','婚礼主持 · O8261')+line('筹备权限','已结束')+'<p class="note info">永久保留原下单权益、出资查询及异常申诉。</p>',soft('close','完成'));break
+ case 'takeover':f.handed=!f.handed;page='home';stack=[];render();break
+ case 'marks':marks=!marks;page='home';stack=[];render();break
+ case 'tab':page=v;stack=[];render();break
+ case 'go':go(v);break
+ case 'jump':if(v==='funds'&&stage===0){init(6,v);toast('已切换到退出筹备样例')}else if(!active()&&['hub','form','sign'].includes(v)||[0,6].includes(stage)&&v==='orders'){init(2,v);toast('已切换到双人备婚样例')}else{closeSheet();go(v)}break
+ case 'back':{let old=stack.pop()||['home',0];page=old[0];render();$('#screen').scrollTop=old[1];break}
+ case 'close':closeSheet();break
+ case 'expand':full=!full;$('#sheet').style.height=(full?94:48)+'%';break
+ case 'menu':pop('menu','核心页面',routes()+section('预览设置')+agentToggle()+toggle('marks','首页装修区域标识',marks),'',true);break
+ case 'members':pop('members','婚礼成员',(paired()?[0,1]:[my]).map(i=>`<div class="row">${ava(i)}<div class="grow">${W.people[i]} · ${W.roles[i]}<small>${W.phones[i]}</small></div>${i===0?ok('主联系人'):''}</div>`).join('')+line('主婚礼',W.date)+(paired()?btn('leave','解除伴侣关系','danger'):''),paired()?soft('close','完成'):primary('invite','发送认领邀请'));break
+ case 'leave':pop('leave','解除前，请核对权益',section(W.date+' · 主婚礼')+'<p class="note warn">退出本场筹备，停止查看共同问卷、流程及待办。</p>'+line('永久保留','原下单权益与申诉')+line('本人实际出资',money(ownTotal()))+'<h4>保留以下款项与退款进度</h4>'+W.orders.map(x=>payments(x,true)).join('')+'<small>历史签署及财务记录保持原归属</small>',btn('leaveback','返回','soft')+btn('exit','确认解除','dangerBtn'),true);break
+ case 'leaveback':closeSheet();act('members');break
+ case 'exit':{let old=f;init(6,'funds');f.who=my;f.refund=old.refund;f.refundApplicants=old.refundApplicants;render();toast('已退出筹备，出资权益保留');break}
+ case 'invite':if(paired()){act('members');break}f.source=stage===5?2:0;f.logged=false;f.role=-1;f.busy=false;pop('invite',stage===5?'发送双人认领卡':'邀请另一半',tiles([['wechat','微信转发','send:微信'],['qr-code','二维码','send:扫码'],['copy','口令','send:口令']],'three')+(f.invited?row('revoke','revoke','撤销本次邀请'):''),primary('go:claim','预览受邀人打开的页面'));break
+ case 'send':f.invited=true;render(true);toast(v+'邀请已生成 · 演示');break
+ case 'revoke':f.invited=false;render(true);toast('已撤销');break
+ case 'source':f.source=n;f.role=-1;f.busy=false;render();break
+ case 'login':f.logged=true;f.role=f.source===0?(stage===1?1-f.who:1):-1;render();toast('已登录，返回原邀请');break
+ case 'role':f.role=n;render(true);break
+ case 'busy':f.busy=!f.busy;if(f.role<0)f.role=1;render(true);break
+ case 'join':if(f.role<0)return toast('请先选择本人身份');if(f.busy||f.source===0&&f.role===(stage===1?f.who:0))return toast('请先核实席位');{let role=f.role,pair=f.source===0,fromAgent=f.source===2
+  if(pair&&stage===1){
+   f.singleLock=f.sign;stage=2;page='hub';stack=[];mode=0;f.invited=false
+  }else init(pair?2:1,'hub')
+  f.who=role;f.fromAgent=fromAgent;render();toast(f.singleLock?'已加入 · 原锁版有效，请补确认':'已加入婚礼 · '+W.roles[role]);break}
+ case 'part':mode=n;render();break
+ case 'conflict':if(f.conflict)return toast('选择要保留的内容');f.conflict=true;if(f.conflict&&f.hall===W.hall)f.hall='星河厅 A 区';render(true);break
+ case 'latest':case 'keep':if(a==='latest')f.hall='云庭厅';f.sharedHall=f.hall;f.conflict=false;render(true);toast('已保存选择');break
+ case 'next':if(f.conflict)return toast('请先核对宴会厅');if(!f.hall.trim())return toast('请输入宴会厅');f.sharedHall=f.hall;mode=1;render();break
+ case 'secret':f.secret=!f.secret;f.saved=false;render(true);break
+ case 'saveform':if(f.conflict){mode=0;render();return toast('请先核对宴会厅')}f.saved=true;render(true);toast('我的部分已提交');break
+ case 'version':pop('version','V3 → V4',line('新人入场','12:10 → 12:12')+line('家人致辞','新增 · 12:25')+line('V3',f.sign||f.singleLock?'已归档':f.urgent?'原锁版':'当前执行版')+line('V4',f.sign||f.singleLock?'已锁版':f.urgent?'应急执行':'待确认'),soft('close','知道了'));break
+ case 'emergency':if(!f.sign&&!f.singleLock)f.urgent=!f.urgent;render();break
+ case 'signsheet':pop('signsheet',f.urgent||f.singleLock?'补确认仪式终版 V4':'确认仪式终版 V4',line('婚期',W.date)+line('本人',W.people[my]+' · '+W.roles[my])+receipts(),primary('signed',f.urgent||f.singleLock?'补确认 V4':'确认 V4 终版'));break
+ case 'signed':if(!f.ceremonyReceipts.includes(my))f.ceremonyReceipts.push(my);if(f.sign)f.urgent=false;render();toast(f.singleLock?'补确认已记录 · 原锁版继续生效':f.sign?(paired()?'V4 双签已锁版':'V4 已单人锁版'):'本人已确认 V4，等待另一方');break
+ case 'letter':pop('letter','档期确认函 · V1','<div class="cover">婚礼主持 · '+W.team[0]+'<h2>'+W.date+'</h2>'+W.venue+'</div>'+receipts(true),f.letter?soft('close','已确认'):primary('letterok','确认查收'),true);break
+ case 'letterok':if(!f.letterReceipts.includes(my))f.letterReceipts.push(my);render(true);toast('本人回执已记录');break
+ case 'scene':pop('scene','仪式环节 0'+(n+1),line('负责人',W.team[0])+line('现场提示',['灯光渐亮，音乐起','新人从花门缓步入场','递送誓言卡','邀请家人登台'][n]),soft('change','提出修改'));break
+ case 'profile':pop('profile','婚礼档案',line('场地',W.venue+' · '+esc(f.sharedHall))+line('父母称谓','爸爸、妈妈')+line('仪式偏好','轻松、自然'),primary('editform','编辑共同资料'));break
+ case 'editform':mode=0;go('form');break
+ case 'kin':pop('kin','亲友分工',line('车队负责人','林岳')+line('戒指保管','陈璐'),soft('close','完成'));break
+ case 'team':pop('team','服务团队',team());break
+ case 'staff':pop('staff',W.team[n],line('服务',W.jobs[n])+line('婚礼档期','12 月 20 日')+line('联系电话','13'+n+'****826'+n),soft('close','完成'));break
+ case 'tasks':pop('tasks','待办筛选',seg(['全部','我的','共同','完成'],n||0,'tasks')+W.tasks.map((t,i)=>[!needSign(),f.saved,f.items.every(Boolean)][i]===!!(n===3)&&(n!==1||i<2)&&(n!==2||i===2)?row(['go:sign','go:form','items'][i],'task',t):'').join('')+'<small>没有更多任务</small>');break
+ case 'items':pop('items','物资清单',['戒指盒','誓言卡','捧花'].map((s,i)=>row('item:'+i,f.items[i]?'success-circle':'circle',s,'',f.items[i]?ok('已备好'):wait('待准备'))).join(''),primary('done','完成'));break
+ case 'item':f.items[n]=!f.items[n];act('items');break
+ case 'done':render(true);break
+ case 'filter':pop('filter',['待定金','待服务','待尾款','待评价'][n],orders(false,n),'',true);break
+ case 'payinfo':pop('payinfo',o.name,payments(o,stage===5)+line(stage===5?'本人出资':'实收',money(stage===5?ownTotal():paid(o))),soft('close','完成'));break
+ case 'refund':pop('risk','确认申请退款',line(o.name,'O'+o.id)+'<small>预计原路退回</small><h2>'+money(paid(o))+'</h2>'+section('原付款人及退款去向')+o.pay.map(([p,a,ch])=>line(W.people[p]+(p===my?'（本人）':'（非本人）'),ch+' · '+money(a))).join('')+'<div class="note warn">'+icon('notice')+(paired()?' 同步通知 '+W.people[1-my]:' 单人办理')+'</div><small>本次仅涉及订单 O'+o.id+'</small>',soft('close','返回')+btn('requested:'+n,'提交退款申请','dangerBtn'),true);break
+ case 'requested':f.refund[n]='申请中';f.refundApplicants[n]=my;render(true);act('progress',v);break
+ case 'progress':{let applicant=f.refundApplicants[n]??0;pop('progress','退款进度 · O'+o.id,line('发起人',W.people[applicant])+line('申请金额',money(paid(o)))+(n===2?line('退款编号',W.refund):'')+line('处理进度',f.refund[n])+(f.refund[n]==='异议核实中'?line('异议人',W.people[1-applicant])+'<p class="note warn">仅本笔退款执行暂停。客服 2 小时内响应，24 小时内反馈核实进展（拟定）。</p>':''),active()&&paired()&&my!==applicant&&f.refund[n]==='申请中'?primary('object:'+n,'提出异议'):soft('close','完成'));break}
+ case 'object':f.refund[n]='异议核实中';render(true);act('progress',v);break
+ case 'paytail':pop('tail','尾款',line('待支付',money(total-received))+line('支付渠道','微信 · 本人支付'),soft('close','返回（演示未接支付）'));break
+ case 'review':f.reviewId=n;loadReview();go('review');break
+ case 'star':f.star=n;render(true);break
+ case 'submitReview':if(!f.star)return toast('请先打星');f.reviews[W.orders[f.reviewId].id+':'+my]={stars:f.star,words:f.words};render();toast('评价已送审 · 未通过前不计权重');break
+ case 'booking':pop('booking','你的身份',row('stage:1','my','我是新郎')+row('bride','my','我是新娘')+row('stage:5','team','我是代办人','不占新人席位'));break
+ case 'bride':init(1);f.who=1;render();break
+ case 'change':case 'appeal':case 'support':pop('support',a==='change'?'提出修改':a==='appeal'?'异常申诉':'售后与帮助','<textarea rows="4" aria-label="说明" placeholder="填写需要核实的内容"></textarea>',primary('submitted','提交'));break
+ case 'submitted':closeSheet();toast('已提交 · 本地演示');break
+ }
+}
+init(2)
+</script></body></html>
