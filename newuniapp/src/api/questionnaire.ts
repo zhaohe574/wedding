@@ -43,3 +43,34 @@ export function submitQuestionnaire(
         ...(idempotencyKey ? { idempotencyKey } : {})
     })
 }
+
+/** V11 第三期：保存双人分体问卷云草稿或提交（含公共字段并发锁与保密开关） @endpoint couple_questionnaire.saveSplitSection */
+export function saveSplitQuestionnaireSection(data: {
+    id: number
+    section_key: 'public' | 'groom_private' | 'bride_private'
+    answers: Record<string, any>
+    is_draft?: boolean
+    secret_from_partner?: boolean
+    expected_field_versions?: Record<string, number>
+    force_overwrite?: boolean
+}) {
+    return request.post<any>('/couple_questionnaire/saveSplitSection', data, {
+        auth: true,
+        dedupe: false,
+        loading: !data.is_draft
+    })
+}
+
+/** V11 8.8 内容本人授权服务人员查看保密回答 @endpoint couple_questionnaire.authorizeSecretStaff */
+export function authorizeSecretQuestionnaireStaff(data: {
+    id: number
+    section_key: 'groom_private' | 'bride_private'
+    staff_id: number
+    grant?: boolean
+}) {
+    return request.post<{ authorized_staff_ids: number[] }>(
+        '/couple_questionnaire/authorizeSecretStaff',
+        data,
+        { auth: true, loading: true }
+    )
+}

@@ -34,12 +34,60 @@
 
         <el-empty v-if="!detail && !loading" description="选择订单开始装配" />
 
-        <div
-            v-else
-            v-loading="loading"
-            class="workspace__grid"
-            :class="{ 'is-meta-collapsed': metaCollapsed }"
-        >
+        <div v-else class="workspace__body">
+            <!-- V11 第三期：双人回执四层追踪 + 8.4 口头/应急登记 + 8.2 多单双锁版冲突提示 -->
+            <div v-if="detail && (dualReceipt || mergeConflicts.length)" class="v11-ws-bar">
+                <div v-if="dualReceipt" class="v11-ws-bar__row">
+                    <div class="v11-ws-bar__info">
+                        <el-tag size="small" :type="dualReceipt.emergency_execute ? 'warning' : dualReceipt.is_locked ? 'success' : 'primary'">
+                            V{{ dualReceipt.version_no }} · {{ dualReceipt.emergency_execute ? '应急执行·待补确认' : dualReceipt.sign_mode === 'verbal_staff_log' ? '口头已确认' : dualReceipt.is_locked ? '已锁版' : '待双人确认' }}
+                        </el-tag>
+                        <span v-if="dualReceipt.is_dual_wedding" class="v11-ws-bar__txt">
+                            新郎：{{ dualReceipt.groom_receipt?.receipt_status_text || '待确认' }} ｜ 新娘：{{ dualReceipt.bride_receipt?.receipt_status_text || '待确认' }}
+                        </span>
+                        <span v-else class="v11-ws-bar__txt">
+                            单人回执：{{ dualReceipt.solo_receipt?.receipt_status_text || (dualReceipt.is_locked ? '已确认' : '待确认') }}
+                        </span>
+                    </div>
+                    <div v-if="canWriteCurrentOrder && !dualReceipt.is_locked" class="v11-ws-bar__ops">
+                        <el-button v-perms="['ops.weddingWorkspace/recordVerbalConfirm']" size="small" plain type="success" @click="handleRecordVerbal">
+                            登记双人口头确认
+                        </el-button>
+                        <el-button v-perms="['ops.weddingWorkspace/recordEmergencyExecute']" size="small" plain type="warning" @click="handleRecordEmergency">
+                            登记应急执行
+                        </el-button>
+                    </div>
+                </div>
+                <el-alert
+                    v-for="mc in mergeConflicts"
+                    :key="mc.id"
+                    type="warning"
+                    :closable="false"
+                    show-icon
+                    class="mt-2"
+                    title="8.2 多单合并双锁版冲突 · 已暂缓自动合并"
+                >
+                    <template #default>
+                        <div class="flex items-center justify-between gap-2">
+                            <span>双方均有已锁定仪式版本，请确认以当前主舱作为唯一主执行空间并由双方重签。</span>
+                            <el-button
+                                v-perms="['ops.weddingWorkspace/resolveMergeConflict']"
+                                type="primary"
+                                size="small"
+                                @click="handleResolveMerge(mc)"
+                            >
+                                以当前主舱为主并发起重签
+                            </el-button>
+                        </div>
+                    </template>
+                </el-alert>
+            </div>
+
+            <div
+                v-loading="loading"
+                class="workspace__grid"
+                :class="{ 'is-meta-collapsed': metaCollapsed }"
+            >
             <!-- 左栏：新人信息与避讳红线（支持折叠释放编排宽屏） -->
             <el-card v-if="!metaCollapsed" shadow="never" class="panel panel--meta">
                 <template #header>
@@ -385,6 +433,7 @@
                     :speeches="previewSpeeches"
                 />
             </div>
+            </div>
         </div>
 
         <el-dialog v-model="publishVisible" title="已发布给新人" width="560px">
@@ -583,6 +632,9 @@ import {
     weddingWorkspaceOrderLists,
     weddingWorkspacePublishMemorial,
     weddingWorkspacePublishProgram,
+    weddingWorkspaceRecordEmergencyExecute,
+    weddingWorkspaceRecordVerbalConfirm,
+    weddingWorkspaceResolveMergeConflict,
     weddingWorkspaceSaveAsTemplate,
     weddingWorkspaceSaveMemorialPhotos,
     weddingWorkspaceSaveMeta,
@@ -1468,6 +1520,67 @@ const handleApplyFlow = async () => {
     }
 }
 
+const dualReceipt = computed<any>(() => (detail.value as any)?.dual_receipt || null)
+const mergeConflicts = computed<any[]>(() =>
+    Array.isArray((detail.value as any)?.merge_conflicts) ? (detail.value as any).merge_conflicts : []
+)
+
+const handleRecordVerbal = async () => {
+    const targetOrderId = resolveWritableOrderId()
+    const versionNo = Number(detail.value?.program?.version_no || 0)
+    if (!targetOrderId || !versionNo) return
+    try {
+        const { value } = await ElMessageBox.prompt(
+            '请填写与新人双方电话/当面沟通口头确认的时间与记录（将独立留档，不伪造在线回执）',
+            '登记双人口头确认 (V' + versionNo + ')',
+            { confirmButtonText: '确认登记', cancelButtonText: '取消', inputPlaceholder: '例：12.18 20:30 三方微信语音双方均确认 V' + versionNo }
+        )
+        if (!value?.trim()) return
+        await weddingWorkspaceRecordVerbalConfirm({ order_id: targetOrderId, version_no: versionNo, remark: value.trim() })
+        ElMessage.success('已登记双人口头确认并锁定方案')
+        await loadWorkspace(targetOrderId)
+    } catch {
+        // 取消或已提示
+    }
+}
+
+const handleRecordEmergency = async () => {
+    const targetOrderId = resolveWritableOrderId()
+    const versionNo = Number(detail.value?.program?.version_no || 0)
+    if (!targetOrderId || !versionNo) return
+    try {
+        const { value } = await ElMessageBox.prompt(
+            '登记后现场可按 V' + versionNo + ' 推进执行，但仍保留未确认方的「待补确认」状态',
+            '登记应急执行·待补确认',
+            { confirmButtonText: '确认应急执行', cancelButtonText: '取消', inputPlaceholder: '请说明现场紧急原因与联系人核实情况' }
+        )
+        if (!value?.trim()) return
+        await weddingWorkspaceRecordEmergencyExecute({ order_id: targetOrderId, version_no: versionNo, remark: value.trim() })
+        ElMessage.success('已登记应急执行·待补确认')
+        await loadWorkspace(targetOrderId)
+    } catch {
+        // 取消或已提示
+    }
+}
+
+const handleResolveMerge = async (mc: any) => {
+    const wsId = Number(detail.value?.workspace?.id || 0)
+    const targetOrderId = resolveWritableOrderId()
+    if (!wsId || !targetOrderId) return
+    try {
+        await ElMessageBox.confirm('确认以当前主舱作为唯一主执行空间，并自动生成下一版本号等待双方重新确认吗？', '解决多单双锁版冲突')
+        await weddingWorkspaceResolveMergeConflict({
+            merge_id: Number(mc.id),
+            primary_workspace_id: wsId,
+            note: '由主负责人确认主执行空间并发起双方重签'
+        })
+        ElMessage.success('已解决合并冲突并发起双方重签')
+        await loadWorkspace(targetOrderId)
+    } catch {
+        // 取消
+    }
+}
+
 const handlePublish = async () => {
     const targetOrderId = resolveWritableOrderId()
     if (!targetOrderId) return
@@ -1646,6 +1759,38 @@ onUnmounted(() => {
 </script>
 
 <style scoped lang="scss">
+.workspace__body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+.v11-ws-bar {
+    padding: 10px 14px;
+    border-radius: 8px;
+    background: var(--el-bg-color);
+    border: 1px solid var(--el-border-color-lighter);
+    &__row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+    }
+    &__info {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+    }
+    &__txt {
+        font-size: 13px;
+        color: var(--el-text-color-regular);
+    }
+    &__ops {
+        display: flex;
+        gap: 8px;
+    }
+}
 .workspace {
     display: flex;
     flex-direction: column;

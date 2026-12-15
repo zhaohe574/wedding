@@ -152,6 +152,11 @@ export function orderConfirmLetterAssets(params: any) {
     return request.post({ url: '/ops.order/confirmLetterAssets', params, timeout: CONFIRM_LETTER_RENDER_TIMEOUT })
 }
 
+// V11 P0-05：后台查看订单档期确认函双人回执追踪
+export function orderConfirmLetterReceipts(params: { id?: number; order_id?: number }) {
+    return request.get<{ lists: any[] }>({ url: '/ops.order/confirmLetterReceipts', params })
+}
+
 // ==================== 退款管理 ====================
 
 // 退款列表

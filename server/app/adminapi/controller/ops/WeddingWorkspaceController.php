@@ -9,6 +9,7 @@ namespace app\adminapi\controller\ops;
 
 use app\adminapi\controller\BaseAdminController;
 use app\common\service\StaffService;
+use app\common\service\WeddingDeliveryService;
 use app\common\service\WeddingLiveExecutionService;
 use app\common\service\WeddingTimelineService;
 use app\common\service\WeddingWorkspaceService;
@@ -122,6 +123,64 @@ class WeddingWorkspaceController extends BaseAdminController
         return $this->mutateAction(static function (int $orderId, int $staffId, bool $isPlatformAdmin): array {
             return WeddingWorkspaceService::publishProgram($orderId, $staffId, $isPlatformAdmin);
         });
+    }
+
+    /** V11 第三期：查看方案双人回执（GET） */
+    public function dualReceipts()
+    {
+        return $this->workspaceRead(static function (array $context): array {
+            return [
+                'dual_receipt' => $context['dual_receipt'] ?? null,
+                'merge_conflicts' => $context['merge_conflicts'] ?? [],
+            ];
+        });
+    }
+
+    /** V11 8.4：如实登记双人口头确认（POST） */
+    public function recordVerbalConfirm()
+    {
+        $adminId = $this->adminId;
+        return $this->mutateAction(static function (int $orderId, int $staffId, bool $isPlatformAdmin) use ($adminId): array {
+            $versionNo = (int)request()->post('version_no', 0);
+            $remark = trim((string)request()->post('remark', ''));
+            return WeddingDeliveryService::recordVerbalDualConfirm($orderId, $versionNo, $remark, $staffId, $isPlatformAdmin ? $adminId : 0);
+        });
+    }
+
+    /** V11 8.4：登记应急执行·待补确认（POST） */
+    public function recordEmergencyExecute()
+    {
+        $adminId = $this->adminId;
+        return $this->mutateAction(static function (int $orderId, int $staffId, bool $isPlatformAdmin) use ($adminId): array {
+            $versionNo = (int)request()->post('version_no', 0);
+            $remark = trim((string)request()->post('remark', ''));
+            return WeddingDeliveryService::recordEmergencyExecute($orderId, $versionNo, $remark, $staffId, $isPlatformAdmin ? $adminId : 0);
+        });
+    }
+
+    /** V11 8.2：解决多单合并双锁版冲突并指定唯一主工作台（POST） */
+    public function resolveMergeConflict()
+    {
+        if (!$this->request->isPost()) {
+            return $this->fail('请使用 POST 请求');
+        }
+        try {
+            $mergeId = (int)$this->request->post('merge_id', 0);
+            $primaryWorkspaceId = (int)$this->request->post('primary_workspace_id', 0);
+            $note = trim((string)$this->request->post('note', ''));
+            $isPlatformAdmin = !StaffService::isStaffRole($this->adminInfo);
+            $opType = $isPlatformAdmin ? 'admin' : 'staff';
+            $opId = $isPlatformAdmin ? $this->adminId : $this->staffScopeId();
+            return $this->success('已选定主工作台并发起双方重签', WeddingDeliveryService::resolveMergeConflict(
+                $mergeId,
+                $primaryWorkspaceId,
+                $opType,
+                $opId,
+                $note
+            ));
+        } catch (\Throwable $e) {
+            return $this->fail($e->getMessage());
+        }
     }
 
     /**

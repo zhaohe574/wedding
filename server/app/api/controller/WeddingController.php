@@ -5,8 +5,10 @@ namespace app\api\controller;
 
 use app\common\model\aftersale\Complaint;
 use app\common\service\RefundObjectionService;
+use app\common\service\StaffScheduleConfirmLetterService;
 use app\common\service\StaffService;
 use app\common\service\WeddingAccessService;
+use app\common\service\WeddingDeliveryService;
 use app\common\service\WeddingRelationService;
 use app\common\service\WeddingWorkspaceAccessService;
 
@@ -238,6 +240,104 @@ class WeddingController extends BaseApiController
                 'inviter_id' => $this->userId,
             ]);
             return $this->success('双人认领卡已生成', $result);
+        } catch (\Throwable $e) {
+            return $this->fail($e->getMessage());
+        }
+    }
+
+    /** V11 第三期：结构化共同婚礼档案读取/更新（SSOT） */
+    public function profile()
+    {
+        try {
+            $weddingId = (int)$this->request->param('wedding_id', 0);
+            $orderId = (int)$this->request->param('order_id', 0);
+            if ($weddingId <= 0 && $orderId > 0) {
+                $weddingId = WeddingDeliveryService::resolveWeddingIdForOrder($orderId);
+            }
+            if ($weddingId <= 0) {
+                return $this->fail('未找到对应婚礼档案');
+            }
+            if ($this->request->isPost()) {
+                $post = $this->request->post();
+                $expectedVer = isset($post['expected_profile_version']) ? (int)$post['expected_profile_version'] : null;
+                $saved = WeddingDeliveryService::saveProfile($weddingId, $post, 'user', $this->userId, $expectedVer);
+                return $this->success('共同婚礼档案已保存', $saved);
+            }
+            return $this->data(WeddingDeliveryService::getProfile($weddingId));
+        } catch (\Throwable $e) {
+            return $this->fail($e->getMessage());
+        }
+    }
+
+    /** V11 第三期：三合一统一任务列表（筹备/自检/物资） */
+    public function tasks()
+    {
+        $weddingId = (int)$this->request->get('wedding_id', 0);
+        $orderId = (int)$this->request->get('order_id', 0);
+        $group = trim((string)$this->request->get('task_group', ''));
+        return $this->data(['lists' => WeddingDeliveryService::listTasks($weddingId, $orderId, $group)]);
+    }
+
+    public function createTask()
+    {
+        try {
+            $post = $this->request->post();
+            $result = WeddingDeliveryService::createTask((int)($post['wedding_id'] ?? 0), (int)($post['order_id'] ?? 0), $post);
+            return $this->success('任务已添加', $result);
+        } catch (\Throwable $e) {
+            return $this->fail($e->getMessage());
+        }
+    }
+
+    public function toggleTask()
+    {
+        try {
+            $id = (int)$this->request->post('id', 0);
+            $status = trim((string)$this->request->post('status', 'done'));
+            $staffId = StaffService::getStaffIdByUserId($this->userId);
+            $opType = $staffId > 0 && !empty($this->request->post('as_staff', 0)) ? 'staff' : 'user';
+            $result = WeddingDeliveryService::toggleTask($id, $status, $opType, $opType === 'staff' ? $staffId : $this->userId);
+            return $this->success('任务状态已更新', $result);
+        } catch (\Throwable $e) {
+            return $this->fail($e->getMessage());
+        }
+    }
+
+    /** V11 P0-05：新人查看档期确认函及双人独立回执 */
+    public function confirmLetters()
+    {
+        try {
+            $orderId = (int)$this->request->get('order_id', 0);
+            return $this->data(['lists' => StaffScheduleConfirmLetterService::getCoupleLettersForOrder($orderId, $this->userId)]);
+        } catch (\Throwable $e) {
+            return $this->fail($e->getMessage());
+        }
+    }
+
+    /** V11 P0-05：新人本人在线确认档期确认函 */
+    public function confirmLetterSign()
+    {
+        try {
+            $letterId = (int)$this->request->post('letter_id', 0);
+            $signerName = trim((string)$this->request->post('signer_name', ''));
+            $result = StaffScheduleConfirmLetterService::coupleConfirmLetter($letterId, $this->userId, $signerName);
+            return $this->success('已确认档期确认函', $result);
+        } catch (\Throwable $e) {
+            return $this->fail($e->getMessage());
+        }
+    }
+
+    /** V11 P0-12 & 8.2：多单合并申请（双锁版自动暂缓） */
+    public function requestMerge()
+    {
+        try {
+            $targetWeddingId = (int)$this->request->post('target_wedding_id', 0);
+            $sourceOrderId = (int)$this->request->post('source_order_id', 0);
+            $result = WeddingDeliveryService::requestOrderMerge($targetWeddingId, $sourceOrderId, $this->userId);
+            $msg = ($result['status'] ?? '') === 'conflict_deferred'
+                ? '检测到双方均已锁定仪式方案，已暂缓自动合并并交由主负责人核对'
+                : '订单已关联至同一场婚礼';
+            return $this->success($msg, $result);
         } catch (\Throwable $e) {
             return $this->fail($e->getMessage());
         }

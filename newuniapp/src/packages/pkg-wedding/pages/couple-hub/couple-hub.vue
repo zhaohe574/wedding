@@ -98,6 +98,45 @@
                 </view>
             </view>
 
+            <!-- V11 双人成员胶囊 + 仪式双人回执 + 档期确认函在线回执 + 三合一任务 -->
+            <view v-if="hubSummary" class="v11-block">
+                <couple-status :summary="hubSummary" :order-id="orderId" surface="light" compact />
+            </view>
+
+            <view v-if="hubDualReceipt" class="v11-block">
+                <dual-receipt-bar :receipt="hubDualReceipt" @confirm="goRehearsal" />
+            </view>
+
+            <view v-if="activeConfirmLetter" class="v11-block">
+                <dual-receipt-bar
+                    :receipt="activeConfirmLetter.dual_receipt"
+                    :busy="signingLetter"
+                    @confirm="handleSignConfirmLetter"
+                />
+            </view>
+
+            <view v-if="unifiedTasks.length" class="v11-tasks">
+                <view class="v11-tasks__head">
+                    <text class="v11-tasks__title">共同筹备与物资任务</text>
+                    <text class="v11-tasks__count t-num">{{ doneTaskCount }}/{{ unifiedTasks.length }}</text>
+                </view>
+                <view
+                    v-for="t in unifiedTasks.slice(0, 6)"
+                    :key="t.id"
+                    class="v11-task"
+                    hover-class="is-pressed"
+                    @tap="handleToggleTask(t)"
+                >
+                    <tn-icon
+                        :name="t.status === 'done' ? 'success-circle-fill' : 'circle'"
+                        :size="30"
+                        :class="t.status === 'done' ? 'v11-task__ic-done' : 'v11-task__ic'"
+                    />
+                    <text class="v11-task__t" :class="{ 'is-done': t.status === 'done' }">{{ t.title }}</text>
+                    <text class="v11-task__g">{{ t.task_group === 'material' ? '物资' : t.task_group === 'staff_check' ? '自检' : '筹备' }}</text>
+                </view>
+            </view>
+
             <!-- 已点亮《婚礼声音纪念卡》黑金高光入口 -->
             <view
                 v-if="memorialPublished"
@@ -266,6 +305,13 @@ import {
     getWeddingCoupleHub,
     getWeddingProgramDetail
 } from '@/api/wedding-workspace'
+import DualReceiptBar from '../../components/dual-receipt-bar/dual-receipt-bar.vue'
+import {
+    getCoupleConfirmLetters,
+    signCoupleConfirmLetter,
+    toggleWeddingTask
+} from '../../api/delivery'
+import type { DualReceiptSummaryDto, WeddingSummaryDto, WeddingTaskDto } from '@shared/contracts'
 import type { WeddingCoupleHub } from '@/api/wedding-workspace'
 import { toast } from '@/composables/useToast'
 import { buildWeddingSharePayload } from '@/utils/wedding-share'
@@ -409,15 +455,58 @@ function workspaceQuery() {
     return token.value ? `token=${encodeURIComponent(token.value)}` : `order_id=${orderId.value}`
 }
 
+const hubSummary = computed<WeddingSummaryDto | null>(() => (hub.value as any)?.wedding_summary || null)
+const hubDualReceipt = computed<DualReceiptSummaryDto | null>(() => (hub.value as any)?.dual_receipt || null)
+const unifiedTasks = ref<WeddingTaskDto[]>([])
+const confirmLetters = ref<any[]>([])
+const signingLetter = ref(false)
+const activeConfirmLetter = computed(() =>
+    confirmLetters.value.find((l) => Number(l.is_outdated || 0) === 0) || confirmLetters.value[0] || null
+)
+const doneTaskCount = computed(() => unifiedTasks.value.filter((t) => t.status === 'done').length)
+
+async function handleSignConfirmLetter() {
+    const letter = activeConfirmLetter.value
+    if (!letter || signingLetter.value) return
+    signingLetter.value = true
+    try {
+        await signCoupleConfirmLetter({ letter_id: letter.id })
+        toast.success('档期确认函已本人确认')
+        await load()
+    } catch (e: any) {
+        toast.error(e?.message || '确认失败')
+    } finally {
+        signingLetter.value = false
+    }
+}
+
+async function handleToggleTask(task: WeddingTaskDto) {
+    const next = task.status === 'done' ? 'todo' : 'done'
+    try {
+        await toggleWeddingTask({ id: task.id, status: next })
+        task.status = next
+    } catch (e: any) {
+        toast.error(e?.message || '状态同步失败')
+    }
+}
+
 let loadSeq = 0
 async function load() {
     const seq = ++loadSeq
     loading.value = !hub.value
     errorText.value = ''
     try {
-        const next = await getWeddingCoupleHub(params())
+        const next: any = await getWeddingCoupleHub(params())
         if (seq !== loadSeq) return
         hub.value = next
+        unifiedTasks.value = Array.isArray(next?.unified_tasks) ? next.unified_tasks : []
+        if (orderId.value > 0) {
+            getCoupleConfirmLetters(orderId.value)
+                .then((res) => {
+                    if (seq === loadSeq) confirmLetters.value = Array.isArray(res?.lists) ? res.lists : []
+                })
+                .catch(() => undefined)
+        }
         try {
             const detail = await getWeddingProgramDetail(params())
             if (seq === loadSeq) program.value = detail?.program || null
@@ -593,6 +682,23 @@ onShareAppMessage((res: any) => {
     flex-direction: column;
     gap: var(--sp-3);
 }
+.v11-block { margin-top: 0; }
+.v11-tasks {
+    padding: var(--sp-3); border-radius: var(--r-md);
+    background: var(--c-surface); border: 1rpx solid var(--c-line); box-shadow: var(--shadow-card);
+    display: flex; flex-direction: column; gap: var(--sp-2);
+}
+.v11-tasks__head { display: flex; align-items: center; justify-content: space-between; }
+.v11-tasks__title { font-size: var(--fs-md); font-weight: var(--fw-semibold); color: var(--c-ink); }
+.v11-tasks__count { font-size: var(--fs-xs); color: var(--c-ink-3); }
+.v11-task {
+    display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) 0;
+    border-top: 1rpx solid var(--c-line); min-height: 76rpx;
+}
+.v11-task__ic { color: var(--c-ink-3); }
+.v11-task__ic-done { color: var(--c-success); }
+.v11-task__t { flex: 1; font-size: var(--fs-md); color: var(--c-ink); &.is-done { color: var(--c-ink-3); text-decoration: line-through; } }
+.v11-task__g { font-size: var(--fs-xs); color: var(--c-brand-text); }
 
 .hub--empty {
     padding-top: var(--sp-7);

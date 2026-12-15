@@ -88,6 +88,83 @@
                 <text class="locked__text">{{ lockedText }}</text>
             </view>
 
+            <!-- V11 P0-06 双人分体问卷切换（共同结构化档案 + 新郎专属 + 新娘专属） -->
+            <view v-if="splitDetail" class="split-box">
+                <view class="split-tabs">
+                    <view
+                        v-for="tab in SPLIT_TABS"
+                        :key="tab.key"
+                        class="split-tab"
+                        :class="{ 'is-active': activeSplitTab === tab.key }"
+                        hover-class="is-pressed"
+                        @tap="activeSplitTab = tab.key"
+                    >
+                        <text class="split-tab__t">{{ tab.label }}</text>
+                    </view>
+                </view>
+
+                <!-- 共同结构化资料（SSOT + 乐观并发锁） -->
+                <view v-if="activeSplitTab === 'public'" class="split-card">
+                    <view v-if="splitConflicts.length" class="split-conflict">
+                        <text class="split-conflict__title">检测到另一半刚更新了以下字段</text>
+                        <view v-for="c in splitConflicts" :key="c.field_key" class="split-conflict__row">
+                            <text class="split-conflict__k">{{ conflictLabel(c.field_key) }}</text>
+                            <text class="split-conflict__v">对方：{{ c.server_value || '空' }} ｜ 我：{{ c.client_value || '空' }}</text>
+                        </view>
+                        <view class="split-conflict__ops">
+                            <base-button text="采用对方内容" variant="ghost" size="sm" :block="false" @click="applyServerConflict" />
+                            <base-button text="保留我的覆盖" variant="ink" size="sm" :block="false" :loading="splitSaving" @click="saveSplit('public', true, true)" />
+                        </view>
+                    </view>
+
+                    <base-input v-model="splitPublic['groom.name']" label="新郎姓名" placeholder="同步婚礼共同档案" :maxlength="30" />
+                    <base-input v-model="splitPublic['bride.name']" label="新娘姓名" placeholder="同步婚礼共同档案" :maxlength="30" />
+                    <base-input v-model="splitPublic['groom.parents']" label="男方父母称呼" placeholder="如：林爸爸、王妈妈" :maxlength="60" />
+                    <base-input v-model="splitPublic['bride.parents']" label="女方父母称呼" placeholder="如：陈爸爸、李妈妈" :maxlength="60" />
+                    <base-input v-model="splitPublic['venue.name']" label="婚宴场地" placeholder="酒店及宴会厅名称" :maxlength="80" />
+                    <base-input v-model="splitPublic['ceremony.taboo']" label="婚礼避讳" placeholder="逗号分隔，直达主持人红线提示" :maxlength="200" />
+                    <view class="split-card__ops">
+                        <base-button text="存云草稿" variant="ghost" size="sm" :block="false" :loading="splitSaving" @click="saveSplit('public', true)" />
+                        <base-button text="保存共同档案" variant="ink" size="sm" :block="false" :loading="splitSaving" @click="saveSplit('public', false)" />
+                    </view>
+                </view>
+
+                <!-- 新郎 / 新娘专属个人页（含对伴侣保密开关 + 伴侣隔离态） -->
+                <view v-else class="split-card">
+                    <view v-if="currentPrivateBlocked" class="split-locked">
+                        <tn-icon name="lock" :size="32" />
+                        <text class="split-locked__t">对方已将此内容设为保密（惊喜模式），仅本人与获授权服务人员可见。</text>
+                    </view>
+                    <template v-else>
+                        <view class="split-priv-row">
+                            <view class="split-priv-row__body">
+                                <text class="split-priv-row__title">对伴侣保密（惊喜模式）</text>
+                                <text class="split-priv-row__sub">开启后另一半不可查看正文，换服务人员时须你本人重新授权</text>
+                            </view>
+                            <elastic-switch
+                                :model-value="activeSplitTab === 'groom_private' ? splitSecret.groom : splitSecret.bride"
+                                aria-label="对伴侣保密"
+                                @change="onSecretToggle"
+                            />
+                        </view>
+                        <form-field
+                            label="想对另一半说的话 / 专属惊喜安排"
+                            type="textarea"
+                            layout="stack"
+                            placeholder="写下你的个人故事、专属惊喜或给主持人的悄悄话"
+                            :maxlength="500"
+                            count
+                            :model-value="activeSplitTab === 'groom_private' ? splitPrivate.groom.story : splitPrivate.bride.story"
+                            @update:model-value="onPrivateStoryInput"
+                        />
+                        <view class="split-card__ops">
+                            <base-button text="存云草稿" variant="ghost" size="sm" :block="false" :loading="splitSaving" @click="saveSplit(activeSplitTab, true)" />
+                            <base-button text="提交专属回答" variant="ink" size="sm" :block="false" :loading="splitSaving" @click="saveSplit(activeSplitTab, false)" />
+                        </view>
+                    </template>
+                </view>
+            </view>
+
             <!-- 题目 -->
             <view v-for="(q, qi) in questions" :key="keyOf(q)" class="qblock">
                 <view class="qblock__h">
@@ -221,7 +298,11 @@
  */
 import { computed, reactive, ref, watch } from 'vue'
 import { onLoad, onUnload } from '@dcloudio/uni-app'
-import { getQuestionnaireDetail, submitQuestionnaire } from '@/api/questionnaire'
+import {
+    getQuestionnaireDetail,
+    saveSplitQuestionnaireSection,
+    submitQuestionnaire
+} from '@/api/questionnaire'
 import { toast } from '@/composables/useToast'
 import { resolveErrorView } from '@/utils/resolveErrorView'
 import { report } from '@/platform/report'
@@ -245,6 +326,134 @@ const submitted = ref(false)
 const reviewMode = ref(false)
 const draftSaved = ref(false)
 const submittedTime = ref('')
+
+// V11 第三期：双人分体问卷状态
+const SPLIT_TABS = [
+    { key: 'public' as const, label: '共同资料' },
+    { key: 'groom_private' as const, label: '新郎专属' },
+    { key: 'bride_private' as const, label: '新娘专属' }
+]
+const splitDetail = ref<any>(null)
+const activeSplitTab = ref<'public' | 'groom_private' | 'bride_private'>('public')
+const splitSaving = ref(false)
+const splitPublic = reactive<Record<string, string>>({
+    'groom.name': '',
+    'bride.name': '',
+    'groom.parents': '',
+    'bride.parents': '',
+    'venue.name': '',
+    'ceremony.taboo': ''
+})
+const splitPublicVersions = ref<Record<string, number>>({})
+const splitConflicts = ref<any[]>([])
+const splitPrivate = reactive({
+    groom: { story: '' },
+    bride: { story: '' }
+})
+const splitSecret = reactive({ groom: false, bride: false })
+const currentPrivateBlocked = computed(() => {
+    if (activeSplitTab.value === 'public') return false
+    const sec = splitDetail.value?.sections?.[activeSplitTab.value]
+    return Boolean(sec && sec.secret_from_partner && sec.can_view_content === false)
+})
+
+function syncSplitState(split: any) {
+    splitDetail.value = split || null
+    if (!split) return
+    const prof = split.profile || {}
+    const pub = split.sections?.public?.answers || {}
+    splitPublic['groom.name'] = String(pub['groom.name'] ?? prof.groom_name ?? '')
+    splitPublic['bride.name'] = String(pub['bride.name'] ?? prof.bride_name ?? '')
+    splitPublic['groom.parents'] = String(pub['groom.parents'] ?? prof.groom_parents ?? '')
+    splitPublic['bride.parents'] = String(pub['bride.parents'] ?? prof.bride_parents ?? '')
+    splitPublic['venue.name'] = String(pub['venue.name'] ?? prof.venue_name ?? '')
+    splitPublic['ceremony.taboo'] = String(
+        pub['ceremony.taboo'] ?? (Array.isArray(prof.taboo_alerts) ? prof.taboo_alerts.join('，') : '')
+    )
+    splitPublicVersions.value = split.sections?.public?.field_versions || {}
+
+    const gSec = split.sections?.groom_private
+    if (gSec) {
+        splitSecret.groom = Boolean(gSec.secret_from_partner)
+        splitPrivate.groom.story = String(gSec.answers?.story ?? '')
+    }
+    const bSec = split.sections?.bride_private
+    if (bSec) {
+        splitSecret.bride = Boolean(bSec.secret_from_partner)
+        splitPrivate.bride.story = String(bSec.answers?.story ?? '')
+    }
+}
+
+function conflictLabel(k: string) {
+    const map: Record<string, string> = {
+        'groom.name': '新郎姓名',
+        'bride.name': '新娘姓名',
+        'groom.parents': '男方父母称呼',
+        'bride.parents': '女方父母称呼',
+        'venue.name': '婚宴场地',
+        'ceremony.taboo': '婚礼避讳'
+    }
+    return map[k] || k
+}
+
+function onSecretToggle(val: boolean) {
+    if (activeSplitTab.value === 'groom_private') splitSecret.groom = !!val
+    else if (activeSplitTab.value === 'bride_private') splitSecret.bride = !!val
+}
+
+function onPrivateStoryInput(val: string) {
+    if (activeSplitTab.value === 'groom_private') splitPrivate.groom.story = val
+    else if (activeSplitTab.value === 'bride_private') splitPrivate.bride.story = val
+}
+
+function applyServerConflict() {
+    for (const c of splitConflicts.value) {
+        splitPublic[c.field_key] = String(c.server_value ?? '')
+        splitPublicVersions.value[c.field_key] = Number(c.server_version || 0)
+    }
+    splitConflicts.value = []
+    toast.info('已采用对方最新修改')
+}
+
+async function saveSplit(sectionKey: 'public' | 'groom_private' | 'bride_private', isDraft: boolean, forceOverwrite = false) {
+    if (splitSaving.value || !id.value) return
+    splitSaving.value = true
+    try {
+        const payloadAnswers =
+            sectionKey === 'public'
+                ? { ...splitPublic }
+                : { story: sectionKey === 'groom_private' ? splitPrivate.groom.story : splitPrivate.bride.story }
+        const res = await saveSplitQuestionnaireSection({
+            id: id.value,
+            section_key: sectionKey,
+            answers: payloadAnswers,
+            is_draft: isDraft,
+            secret_from_partner:
+                sectionKey === 'groom_private'
+                    ? splitSecret.groom
+                    : sectionKey === 'bride_private'
+                      ? splitSecret.bride
+                      : false,
+            expected_field_versions: sectionKey === 'public' ? splitPublicVersions.value : undefined,
+            force_overwrite: forceOverwrite
+        })
+        if (res?.conflict) {
+            splitConflicts.value = Array.isArray(res.conflicts) ? res.conflicts : []
+            if (res.server_field_versions) splitPublicVersions.value = res.server_field_versions
+            toast.info('检测到并发修改，请核对保留项')
+            return
+        }
+        splitConflicts.value = []
+        if (sectionKey === 'public' && res?.field_versions) {
+            splitPublicVersions.value = res.field_versions
+        }
+        toast.success(isDraft ? '云草稿已保存' : '分区内容已保存')
+    } catch (e: any) {
+        toast.error(e?.message || '保存失败')
+    } finally {
+        splitSaving.value = false
+    }
+}
 
 let draftTimer: ReturnType<typeof setTimeout> | null = null
 let idemKey = ''
@@ -417,6 +626,7 @@ async function load() {
     try {
         const res: any = await getQuestionnaireDetail({ id: id.value })
         detail.value = res || {}
+        syncSplitState(detail.value.split)
         submittedTime.value = detail.value.submitted_time || detail.value.submit_time || ''
 
         // 已提交（status=1）：进入 12 屏状态，答案直接展示（不可编辑）
@@ -896,6 +1106,65 @@ watch(answeredCount, () => {
 }
 
 /* v10 §3.13：减弱动效下选项直接换色，不做过渡 */
+.split-box {
+    margin: 0 var(--page-gutter) var(--sp-3);
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+}
+.split-tabs {
+    display: flex;
+    gap: var(--sp-1);
+    padding: var(--sp-1);
+    border-radius: var(--r-pill);
+    background: var(--c-surface-2);
+}
+.split-tab {
+    flex: 1;
+    min-height: 72rpx;
+    border-radius: var(--r-pill);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    &.is-active { background: var(--c-surface); box-shadow: var(--shadow-card); }
+    &__t { font-size: var(--fs-xs); font-weight: var(--fw-semibold); color: var(--c-ink); }
+}
+.split-card {
+    padding: var(--sp-3);
+    border-radius: var(--r-md);
+    background: var(--c-surface);
+    border: 1rpx solid var(--c-line);
+    box-shadow: var(--shadow-card);
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+    &__ops { display: flex; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-1); }
+}
+.split-conflict {
+    padding: var(--sp-2);
+    border-radius: var(--r-sm);
+    background: var(--c-warning-bg);
+    border: 1rpx solid var(--c-warning-border);
+    color: var(--c-warning);
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-1);
+    &__title { font-size: var(--fs-md); font-weight: var(--fw-semibold); }
+    &__k { font-size: var(--fs-xs); font-weight: var(--fw-medium); }
+    &__v { display: block; font-size: var(--fs-xs); color: var(--c-ink-2); }
+    &__ops { display: flex; gap: var(--sp-2); margin-top: var(--sp-1); }
+}
+.split-priv-row {
+    display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2);
+    &__body { flex: 1; display: flex; flex-direction: column; gap: var(--sp-1); }
+    &__title { font-size: var(--fs-md); font-weight: var(--fw-semibold); color: var(--c-ink); }
+    &__sub { font-size: var(--fs-xs); color: var(--c-ink-3); line-height: var(--lh-body); }
+}
+.split-locked {
+    padding: var(--sp-4) var(--sp-2);
+    display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); color: var(--c-ink-3);
+    &__t { font-size: var(--fs-xs); text-align: center; line-height: var(--lh-body); }
+}
 @media (prefers-reduced-motion: reduce) {
     .chip {
         transition: none;

@@ -441,9 +441,15 @@ class CoupleQuestionnaireService
     {
         self::expireOverdueTasks();
         [$page, $limit] = self::resolvePageParams($params);
-        $query = CoupleQuestionnaireTask::where('user_id', $userId)
-            ->whereNull('delete_time')
-            ->whereIn('send_status', self::USER_VISIBLE_SEND_STATUSES);
+        $accessibleOrderIds = WeddingAccessService::getActiveCoupleOrderIds($userId);
+        $query = CoupleQuestionnaireTask::whereNull('delete_time')
+            ->whereIn('send_status', self::USER_VISIBLE_SEND_STATUSES)
+            ->where(static function ($q) use ($userId, $accessibleOrderIds) {
+                $q->where('user_id', $userId);
+                if (!empty($accessibleOrderIds)) {
+                    $q->whereOr('order_id', 'in', $accessibleOrderIds);
+                }
+            });
         if (($params['status'] ?? '') !== '') {
             $query->where('status', (int)$params['status']);
         }
@@ -481,10 +487,13 @@ class CoupleQuestionnaireService
         self::expireOverdueTasks($taskId);
         $task = CoupleQuestionnaireTask::with(['order', 'staff'])
             ->where('id', $taskId)
-            ->where('user_id', $userId)
             ->whereIn('send_status', self::USER_VISIBLE_SEND_STATUSES)
             ->find();
         if (!$task) {
+            return [];
+        }
+        $access = WeddingAccessService::canAccessOrder($userId, (int)$task->order_id);
+        if ((int)$task->user_id !== $userId && (!$access['allowed'] || !$access['can_edit_prep'])) {
             return [];
         }
 
@@ -495,7 +504,13 @@ class CoupleQuestionnaireService
             $task->save();
         }
 
-        return self::buildTaskDetail($task);
+        $detail = self::buildTaskDetail($task);
+        try {
+            $detail['split'] = SplitQuestionnaireService::getSplitDetail($taskId, $userId, 0, false);
+        } catch (\Throwable $e) {
+            $detail['split'] = null;
+        }
+        return $detail;
     }
 
     /**
@@ -511,7 +526,13 @@ class CoupleQuestionnaireService
             return [];
         }
 
-        return self::buildTaskDetail($task);
+        $detail = self::buildTaskDetail($task);
+        try {
+            $detail['split'] = SplitQuestionnaireService::getSplitDetail($taskId, 0, $staffId, false);
+        } catch (\Throwable $e) {
+            $detail['split'] = null;
+        }
+        return $detail;
     }
 
     /**
@@ -526,7 +547,13 @@ class CoupleQuestionnaireService
             return [];
         }
 
-        return self::buildTaskDetail($task);
+        $detail = self::buildTaskDetail($task);
+        try {
+            $detail['split'] = SplitQuestionnaireService::getSplitDetail($taskId, 0, 0, true);
+        } catch (\Throwable $e) {
+            $detail['split'] = null;
+        }
+        return $detail;
     }
 
     /**
@@ -540,11 +567,14 @@ class CoupleQuestionnaireService
 
         return Db::transaction(function () use ($taskId, $userId, $answers) {
             $task = CoupleQuestionnaireTask::where('id', $taskId)
-                ->where('user_id', $userId)
                 ->lock(true)
                 ->find();
             if (!$task) {
                 throw new \RuntimeException('问卷不存在');
+            }
+            $access = WeddingAccessService::canAccessOrder($userId, (int)$task->order_id);
+            if ((int)$task->user_id !== $userId && (!$access['allowed'] || !$access['can_edit_prep'])) {
+                throw new \RuntimeException('无权提交该问卷');
             }
 
             self::expireTaskIfNeeded($task);

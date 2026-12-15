@@ -1,9 +1,9 @@
 {
-  "generated_at": "2026-12-15T00:58:53.090Z",
+  "generated_at": "2026-12-15T01:24:12.226Z",
   "base": "/api",
   "controller_count": 31,
-  "endpoint_count": 330,
-  "client_endpoint_count": 228,
+  "endpoint_count": 339,
+  "client_endpoint_count": 237,
   "endpoints": [
     {
       "id": "after_sale.ticketLists",
@@ -231,6 +231,26 @@
       "path": "/api/couple_questionnaire/submit",
       "controller": "CoupleQuestionnaire",
       "action": "submit",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/CoupleQuestionnaireController.php"
+    },
+    {
+      "id": "couple_questionnaire.saveSplitSection",
+      "method": "ANY",
+      "path": "/api/couple_questionnaire/saveSplitSection",
+      "controller": "CoupleQuestionnaire",
+      "action": "saveSplitSection",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/CoupleQuestionnaireController.php"
+    },
+    {
+      "id": "couple_questionnaire.authorizeSecretStaff",
+      "method": "ANY",
+      "path": "/api/couple_questionnaire/authorizeSecretStaff",
+      "controller": "CoupleQuestionnaire",
+      "action": "authorizeSecretStaff",
       "auth": true,
       "client": true,
       "source": "app/api/controller/CoupleQuestionnaireController.php"
@@ -2961,6 +2981,76 @@
       "path": "/api/wedding/staffClaimCard",
       "controller": "Wedding",
       "action": "staffClaimCard",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingController.php"
+    },
+    {
+      "id": "wedding.profile",
+      "method": "ANY",
+      "path": "/api/wedding/profile",
+      "controller": "Wedding",
+      "action": "profile",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingController.php"
+    },
+    {
+      "id": "wedding.tasks",
+      "method": "ANY",
+      "path": "/api/wedding/tasks",
+      "controller": "Wedding",
+      "action": "tasks",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingController.php"
+    },
+    {
+      "id": "wedding.createTask",
+      "method": "ANY",
+      "path": "/api/wedding/createTask",
+      "controller": "Wedding",
+      "action": "createTask",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingController.php"
+    },
+    {
+      "id": "wedding.toggleTask",
+      "method": "ANY",
+      "path": "/api/wedding/toggleTask",
+      "controller": "Wedding",
+      "action": "toggleTask",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingController.php"
+    },
+    {
+      "id": "wedding.confirmLetters",
+      "method": "ANY",
+      "path": "/api/wedding/confirmLetters",
+      "controller": "Wedding",
+      "action": "confirmLetters",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingController.php"
+    },
+    {
+      "id": "wedding.confirmLetterSign",
+      "method": "ANY",
+      "path": "/api/wedding/confirmLetterSign",
+      "controller": "Wedding",
+      "action": "confirmLetterSign",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingController.php"
+    },
+    {
+      "id": "wedding.requestMerge",
+      "method": "ANY",
+      "path": "/api/wedding/requestMerge",
+      "controller": "Wedding",
+      "action": "requestMerge",
       "auth": true,
       "client": true,
       "source": "app/api/controller/WeddingController.php"

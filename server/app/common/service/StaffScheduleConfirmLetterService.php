@@ -465,9 +465,11 @@ class StaffScheduleConfirmLetterService
                 }
                 $thumbImageUrl = self::normalizeStoredFileUrl((string)($assets['thumb_image_url'] ?? ''));
 
+                $weddingId = $orderId > 0 ? WeddingDeliveryService::resolveWeddingIdForOrder($orderId) : 0;
                 /** @var StaffScheduleConfirmLetter $letter */
                 $letter = StaffScheduleConfirmLetter::create([
                     'order_id' => $orderId,
+                    'wedding_id' => $weddingId,
                     'manual_schedule_id' => $manualId,
                     'staff_id' => $staffId,
                     'config_id' => (int)($config['config_id'] ?? 0),
@@ -487,6 +489,18 @@ class StaffScheduleConfirmLetterService
                     'create_time' => time(),
                     'update_time' => time(),
                 ]);
+
+                if ($orderId > 0) {
+                    WeddingDeliveryService::markDocumentSent(
+                        WeddingDeliveryService::DOC_CONFIRM_LETTER,
+                        (int)$letter->id,
+                        $version,
+                        $snapshotHash,
+                        $orderId,
+                        'sent',
+                        $staffId
+                    );
+                }
 
                 return self::formatLetter($letter);
             });
@@ -508,7 +522,98 @@ class StaffScheduleConfirmLetterService
         }
 
         self::ensurePersistedAssets($letter);
-        return self::formatLetter($letter);
+        $formatted = self::formatLetter($letter);
+        if ((int)$letter->order_id > 0) {
+            $formatted['dual_receipt'] = WeddingDeliveryService::buildDualReceiptSummary(
+                WeddingDeliveryService::DOC_CONFIRM_LETTER,
+                (int)$letter->id,
+                (int)$letter->version,
+                (string)$letter->snapshot_hash,
+                (int)$letter->order_id,
+                0,
+                false
+            );
+        }
+        return $formatted;
+    }
+
+    /**
+     * V11 P0-05 新人端获取订单档期确认函及双人独立确认回执状态（支持标记已查看）。
+     */
+    public static function getCoupleLettersForOrder(int $orderId, int $userId): array
+    {
+        $access = WeddingAccessService::canAccessOrder($userId, $orderId);
+        if (!$access['allowed']) {
+            throw new \RuntimeException('无权查看该订单的档期确认函');
+        }
+        $rows = StaffScheduleConfirmLetter::where('order_id', $orderId)
+            ->order('is_outdated', 'asc')
+            ->order('version', 'desc')
+            ->order('id', 'desc')
+            ->select();
+        $list = [];
+        foreach ($rows as $letter) {
+            if ((int)$letter->is_outdated === StaffScheduleConfirmLetter::STATUS_ACTIVE && $userId > 0) {
+                WeddingDeliveryService::markDocumentViewed(
+                    WeddingDeliveryService::DOC_CONFIRM_LETTER,
+                    (int)$letter->id,
+                    (int)$letter->version,
+                    (string)$letter->snapshot_hash,
+                    $orderId,
+                    $userId
+                );
+            }
+            $item = self::formatLetter($letter);
+            $item['dual_receipt'] = WeddingDeliveryService::buildDualReceiptSummary(
+                WeddingDeliveryService::DOC_CONFIRM_LETTER,
+                (int)$letter->id,
+                (int)$letter->version,
+                (string)$letter->snapshot_hash,
+                $orderId,
+                $userId,
+                false
+            );
+            $list[] = $item;
+        }
+        return $list;
+    }
+
+    /**
+     * V11 P0-05 新人本人在线确认档期确认函（记名+版本快照，不阻断已有履约）。
+     */
+    public static function coupleConfirmLetter(int $letterId, int $userId, string $signerName = ''): array
+    {
+        /** @var StaffScheduleConfirmLetter|null $letter */
+        $letter = StaffScheduleConfirmLetter::find($letterId);
+        if (!$letter || (int)$letter->order_id <= 0) {
+            throw new \RuntimeException('档期确认函不存在');
+        }
+        if ((int)$letter->is_outdated === StaffScheduleConfirmLetter::STATUS_OUTDATED) {
+            throw new \RuntimeException('该版本确认函已失效，请确认最新版本');
+        }
+        $res = WeddingDeliveryService::confirmDocumentOnline(
+            WeddingDeliveryService::DOC_CONFIRM_LETTER,
+            (int)$letter->id,
+            (int)$letter->version,
+            (string)$letter->snapshot_hash,
+            (int)$letter->order_id,
+            $userId,
+            $signerName
+        );
+        return [
+            'letter_id' => (int)$letter->id,
+            'version' => (int)$letter->version,
+            'receipt' => $res['receipt'],
+            'dual_receipt' => WeddingDeliveryService::buildDualReceiptSummary(
+                WeddingDeliveryService::DOC_CONFIRM_LETTER,
+                (int)$letter->id,
+                (int)$letter->version,
+                (string)$letter->snapshot_hash,
+                (int)$letter->order_id,
+                $userId,
+                false
+            ),
+        ];
     }
 
     public static function findRecordMeta(int $letterId, int $staffId = 0): ?array

@@ -93,6 +93,14 @@
                             </el-tag>
                             <span>{{ currentPoster.confirm_date || '-' }}</span>
                         </div>
+                        <div v-if="currentPosterReceipt" class="mb-2 p-2 rounded bg-page text-xs flex flex-wrap gap-3 items-center">
+                            <span class="font-medium text-tx-primary">在线双人查收回执：</span>
+                            <template v-if="currentPosterReceipt.is_dual_wedding">
+                                <span>新郎：{{ currentPosterReceipt.groom_receipt?.receipt_status_text || '待查收' }}</span>
+                                <span>新娘：{{ currentPosterReceipt.bride_receipt?.receipt_status_text || '待查收' }}</span>
+                            </template>
+                            <span v-else>状态：{{ currentPosterReceipt.solo_receipt?.receipt_status_text || '待查收' }}</span>
+                        </div>
                         <el-image
                             v-if="currentPoster.full_image_url"
                             :src="currentPoster.full_image_url"
@@ -224,6 +232,7 @@ const formData = reactive({
 })
 
 const currentPoster = ref<any>(null)
+const currentPosterReceipt = computed(() => currentPoster.value?.dual_receipt || null)
 const historyRows = ref<any[]>([])
 const generating = ref(false)
 const assetSaving = ref(false)

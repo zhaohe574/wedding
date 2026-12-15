@@ -95,6 +95,41 @@ class WeddingWorkspaceService
             return $empty;
         }
 
+        // V11 第三期：优先读取结构化婚礼档案 SSOT（la_wedding_profile），彻底摆脱正则猜题
+        $weddingId = WeddingDeliveryService::resolveWeddingIdForOrder($orderId);
+        if ($weddingId > 0) {
+            $profile = WeddingDeliveryService::getProfile($weddingId);
+            if (
+                !empty($profile)
+                && (
+                    (string)($profile['groom_name'] ?? '') !== ''
+                    || (string)($profile['bride_name'] ?? '') !== ''
+                    || (string)($profile['groom_parents'] ?? '') !== ''
+                    || (string)($profile['bride_parents'] ?? '') !== ''
+                    || !empty($profile['taboo_alerts'])
+                )
+            ) {
+                $structuredTaboos = [];
+                foreach ((array)($profile['taboo_alerts'] ?? []) as $tb) {
+                    if (is_array($tb)) {
+                        $structuredTaboos[] = $tb;
+                    } elseif (trim((string)$tb) !== '') {
+                        $structuredTaboos[] = ['title' => '避讳提醒', 'content' => trim((string)$tb), 'highlight' => true];
+                    }
+                }
+                return [
+                    'task_id' => 0,
+                    'source' => 'wedding_profile_ssot',
+                    'groom_name' => (string)($profile['groom_name'] ?? ''),
+                    'bride_name' => (string)($profile['bride_name'] ?? ''),
+                    'groom_parents' => (string)($profile['groom_parents'] ?? ''),
+                    'bride_parents' => (string)($profile['bride_parents'] ?? ''),
+                    'taboo_alerts' => $structuredTaboos,
+                    'raw_answers' => [],
+                ];
+            }
+        }
+
         $task = CoupleQuestionnaireTask::where('order_id', $orderId)
             ->where('status', CoupleQuestionnaireTask::STATUS_SUBMITTED)
             ->whereNull('delete_time')
@@ -234,15 +269,42 @@ class WeddingWorkspaceService
         $workspace = OrderWeddingWorkspace::formatRow($workspaceModel->toArray());
         $workspaceId = (int)$workspace['id'];
         $program = self::latestProgramRow($workspaceId);
+        $formattedProgram = $program ? OrderCeremonyProgram::formatRow($program) : null;
+        $weddingId = WeddingDeliveryService::resolveWeddingIdForOrder($orderId);
+        $dualReceipt = $formattedProgram
+            ? WeddingDeliveryService::buildDualReceiptSummary(
+                WeddingDeliveryService::DOC_CEREMONY_PROGRAM,
+                $workspaceId,
+                (int)$formattedProgram['version_no'],
+                (string)($formattedProgram['content_hash'] ?? ''),
+                $orderId,
+                0,
+                (int)($formattedProgram['is_locked_snapshot'] ?? 0) === 1,
+                (string)($workspaceModel->sign_mode ?? 'online'),
+                (int)($workspaceModel->emergency_execute ?? 0) === 1,
+                (string)($workspaceModel->emergency_remark ?? '')
+            )
+            : null;
+        $mergeConflicts = $weddingId > 0
+            ? Db::name('wedding_merge_request')
+                ->where('target_wedding_id', $weddingId)
+                ->where('status', 'conflict_deferred')
+                ->order('id', 'desc')
+                ->select()
+                ->toArray()
+            : [];
 
         return [
             'workspace' => $workspace,
             'order' => self::formatOrderBasic($order),
             'role_context' => $roleContext,
-            'program' => $program ? OrderCeremonyProgram::formatRow($program) : null,
+            'program' => $formattedProgram,
             'program_versions' => self::loadProgramVersions($workspaceId),
             'questionnaire' => self::extractQuestionnaireSignals($orderId),
             'team_candidates' => self::loadTeamCandidates($operatorStaffId),
+            'wedding_profile' => $weddingId > 0 ? WeddingDeliveryService::getProfile($weddingId) : null,
+            'dual_receipt' => $dualReceipt,
+            'merge_conflicts' => $mergeConflicts,
         ];
     }
 
@@ -369,6 +431,30 @@ class WeddingWorkspaceService
         if (!empty($updates)) {
             $updates['update_time'] = time();
             OrderWeddingWorkspace::where('id', $workspaceId)->update($updates);
+
+            // V11 SSOT 写回结构化档案
+            $weddingId = WeddingDeliveryService::resolveWeddingIdForOrder((int)$workspace->order_id);
+            if ($weddingId > 0) {
+                $profilePayload = [];
+                foreach (['groom_name', 'groom_pinyin', 'bride_name', 'bride_pinyin', 'groom_parents', 'bride_parents'] as $pf) {
+                    if (array_key_exists($pf, $updates)) {
+                        $profilePayload[$pf] = $updates[$pf];
+                    }
+                }
+                if (array_key_exists('taboo_alerts', $params)) {
+                    $profilePayload['taboo_alerts'] = array_map(
+                        static fn ($t) => is_array($t) ? (string)($t['content'] ?? $t['title'] ?? '') : (string)$t,
+                        self::normalizeTabooAlerts($params['taboo_alerts'])
+                    );
+                }
+                if (!empty($profilePayload)) {
+                    try {
+                        WeddingDeliveryService::saveProfile($weddingId, $profilePayload, 'user', $userId);
+                    } catch (\Throwable $e) {
+                        // 不阻断主舱基础保存
+                    }
+                }
+            }
         }
 
         $fresh = OrderWeddingWorkspace::where('id', $workspaceId)->find();
@@ -654,6 +740,7 @@ class WeddingWorkspaceService
             'ceremony_status' => $alreadyConfirmedThisVersion
                 ? OrderWeddingWorkspace::CEREMONY_CONFIRMED
                 : OrderWeddingWorkspace::CEREMONY_PUBLISHED,
+            'emergency_execute' => $alreadyConfirmedThisVersion ? (int)($workspace['emergency_execute'] ?? 0) : 0,
             'update_time' => time(),
         ];
         if (OrderWeddingWorkspace::hasVersionPointerColumns()) {
@@ -664,6 +751,16 @@ class WeddingWorkspaceService
         }
         OrderWeddingWorkspace::where('id', $workspaceId)->update($updates);
         OrderWeddingWorkspace::bumpRevision($workspaceId, 'program_rev');
+
+        WeddingDeliveryService::markDocumentSent(
+            WeddingDeliveryService::DOC_CEREMONY_PROGRAM,
+            $workspaceId,
+            $programVer,
+            (string)($formatted['content_hash'] ?? ''),
+            $orderId,
+            'sent',
+            $operatorStaffId
+        );
 
         $fresh = OrderWeddingWorkspace::where('id', $workspaceId)->find();
 
@@ -703,10 +800,30 @@ class WeddingWorkspaceService
         }
 
         $pcLinks = self::buildPcPrepLinks((string)$workspace['couple_share_token']);
+        $wsOrderId = (int)$workspace['order_id'];
+        $weddingId = WeddingDeliveryService::resolveWeddingIdForOrder($wsOrderId);
+        $dualReceipt = $program
+            ? WeddingDeliveryService::buildDualReceiptSummary(
+                WeddingDeliveryService::DOC_CEREMONY_PROGRAM,
+                (int)$workspace['id'],
+                (int)$program['version_no'],
+                (string)($program['content_hash'] ?? ''),
+                $wsOrderId,
+                $userId,
+                (int)$program['is_locked_snapshot'] === 1,
+                (string)($workspaceModel->sign_mode ?? 'online'),
+                (int)($workspaceModel->emergency_execute ?? 0) === 1,
+                (string)($workspaceModel->emergency_remark ?? '')
+            )
+            : null;
 
         return [
             'workspace' => $workspace,
             'order' => $order,
+            'wedding_summary' => $weddingId > 0 ? WeddingAccessService::buildWeddingSummary($weddingId, $userId) : null,
+            'wedding_profile' => $weddingId > 0 ? WeddingDeliveryService::getProfile($weddingId) : null,
+            'dual_receipt' => $dualReceipt,
+            'unified_tasks' => $weddingId > 0 ? WeddingDeliveryService::listTasks($weddingId, $wsOrderId) : [],
             'rehearsal' => [
                 'ceremony_status' => (string)$workspace['ceremony_status'],
                 'ceremony_status_text' => self::CEREMONY_STATUS_LABELS[(string)$workspace['ceremony_status']] ?? '草稿',
@@ -783,12 +900,39 @@ class WeddingWorkspaceService
 
         $programRow = self::resolveCoupleProgramRow((int)$workspace['id'], $workspace);
         $workspace = self::coupleStatus($workspace, $programRow);
+        $formattedProgram = $programRow ? OrderCeremonyProgram::formatRow($programRow) : null;
+        $wsOrderId = (int)$workspace['order_id'];
+        if ($userId > 0 && $formattedProgram) {
+            WeddingDeliveryService::markDocumentViewed(
+                WeddingDeliveryService::DOC_CEREMONY_PROGRAM,
+                (int)$workspace['id'],
+                (int)$formattedProgram['version_no'],
+                (string)($formattedProgram['content_hash'] ?? ''),
+                $wsOrderId,
+                $userId
+            );
+        }
+        $dualReceipt = $formattedProgram
+            ? WeddingDeliveryService::buildDualReceiptSummary(
+                WeddingDeliveryService::DOC_CEREMONY_PROGRAM,
+                (int)$workspace['id'],
+                (int)$formattedProgram['version_no'],
+                (string)($formattedProgram['content_hash'] ?? ''),
+                $wsOrderId,
+                $userId,
+                (int)$formattedProgram['is_locked_snapshot'] === 1,
+                (string)($workspaceModel->sign_mode ?? 'online'),
+                (int)($workspaceModel->emergency_execute ?? 0) === 1,
+                (string)($workspaceModel->emergency_remark ?? '')
+            )
+            : null;
 
         return [
             'workspace' => $workspace,
             'order' => self::formatOrderBasic($orderModel->toArray()),
-            'program' => $programRow ? OrderCeremonyProgram::formatRow($programRow) : null,
+            'program' => $formattedProgram,
             'program_versions' => self::loadProgramVersions((int)$workspace['id']),
+            'dual_receipt' => $dualReceipt,
         ];
     }
 
@@ -1034,6 +1178,7 @@ class WeddingWorkspaceService
 
         return Db::transaction(static function () use (
             $workspaceId,
+            $userId,
             $confirmedByName,
             $expectedVer,
             $expectedContentHash
@@ -1044,6 +1189,7 @@ class WeddingWorkspaceService
                 throw new \RuntimeException('婚礼协同主舱不存在');
             }
             $workspaceArr = $lockedWorkspace->toArray();
+            $wsOrderId = (int)$lockedWorkspace->order_id;
 
             // 2. 解析四版本指针，确定新人可签署的目标版本
             $available = self::loadAvailableVersionNos($workspaceId);
@@ -1055,7 +1201,7 @@ class WeddingWorkspaceService
                 throw new \RuntimeException('仪式流程尚未发布，暂不可签署确认');
             }
 
-            // 4. 强校验版本号
+            // 4. 强校验版本号（严禁跨版本拼签）
             if ($expectedVer <= 0) {
                 throw new \RuntimeException('缺少要确认的方案版本号，请刷新页面后重试');
             }
@@ -1072,12 +1218,7 @@ class WeddingWorkspaceService
                 throw new \RuntimeException('仪式流程版本不存在');
             }
 
-            // 6. 已锁定快照重复确认拦截
-            if ((int)$program->is_locked_snapshot === 1 && (int)$lockedWorkspace->confirmed_version === $targetVersionNo) {
-                throw new \RuntimeException('当前版本 V' . $targetVersionNo . ' 已完成签署锁定，无需重复确认');
-            }
-
-            // 7. 内容哈希强校验
+            // 6. 内容哈希强校验
             $acts = OrderCeremonyProgram::decodeArray($program->acts_json);
             $actualHash = OrderCeremonyProgram::computeContentHash($acts);
             if (
@@ -1088,52 +1229,144 @@ class WeddingWorkspaceService
                 throw new \RuntimeException('仪式方案内容已更新，请刷新页面重新核对后再确认');
             }
 
-            // 8. pending 场景标记为 locked，原子更新流程版本 + 主舱版本推进
-            foreach ($acts as $actIndex => $act) {
-                if (!is_array($act)) {
-                    continue;
+            $alreadyLocked = (int)$program->is_locked_snapshot === 1 && (int)$lockedWorkspace->confirmed_version === $targetVersionNo;
+            $isEmergency = (int)($lockedWorkspace->emergency_execute ?? 0) === 1;
+
+            // V11 第三期：已登录新人走分人分版本回执（支持双签、11.2 补确认、8.4 应急补确认）
+            $shouldLockNow = true;
+            $awaitingPartner = false;
+            $finalSignerName = trim($confirmedByName);
+
+            if ($userId > 0) {
+                $preSummary = WeddingDeliveryService::buildDualReceiptSummary(
+                    WeddingDeliveryService::DOC_CEREMONY_PROGRAM,
+                    $workspaceId,
+                    $targetVersionNo,
+                    $actualHash,
+                    $wsOrderId,
+                    $userId,
+                    $alreadyLocked,
+                    (string)($lockedWorkspace->sign_mode ?? 'online'),
+                    $isEmergency,
+                    (string)($lockedWorkspace->emergency_remark ?? '')
+                );
+                if ($alreadyLocked && !$preSummary['supplemental_confirm_required'] && !$isEmergency) {
+                    throw new \RuntimeException('当前版本 V' . $targetVersionNo . ' 已完成签署锁定，无需重复确认');
                 }
-                foreach ((array)($act['audio_blocks'] ?? []) as $blockIndex => $block) {
-                    if (!is_array($block)) {
+
+                $confirmRes = WeddingDeliveryService::confirmDocumentOnline(
+                    WeddingDeliveryService::DOC_CEREMONY_PROGRAM,
+                    $workspaceId,
+                    $targetVersionNo,
+                    $actualHash,
+                    $wsOrderId,
+                    $userId,
+                    $finalSignerName
+                );
+                $finalSignerName = $confirmRes['signer_name'] ?: $finalSignerName;
+
+                if ($alreadyLocked) {
+                    // 11.2 单人锁版后伴侣补确认：原有效执行版本不变，补齐双人回执
+                    $shouldLockNow = false;
+                    $awaitingPartner = !$confirmRes['all_confirmed'];
+                    if ($confirmRes['all_confirmed'] && $isEmergency) {
+                        OrderWeddingWorkspace::where('id', $workspaceId)->update([
+                            'emergency_execute' => 0,
+                            'sign_mode' => 'online',
+                            'update_time' => time(),
+                        ]);
+                    }
+                } elseif ($confirmRes['is_dual_wedding'] && !$confirmRes['all_confirmed']) {
+                    // 双人婚礼首位确认：记录回执并通知另一半，尚不锁定终版
+                    $shouldLockNow = false;
+                    $awaitingPartner = true;
+                    if (!empty($confirmRes['partner_user_id'])) {
+                        StationNotificationService::send(
+                            (int)$confirmRes['partner_user_id'],
+                            \app\common\model\notification\Notification::TYPE_ORDER,
+                            '仪式方案 V' . $targetVersionNo . ' 待你确认',
+                            $finalSignerName . ' 已确认仪式方案 V' . $targetVersionNo . '，双方确认同版本后即可正式锁版。',
+                            'order',
+                            $wsOrderId,
+                            $userId
+                        );
+                    }
+                }
+            } elseif ($alreadyLocked) {
+                throw new \RuntimeException('当前版本 V' . $targetVersionNo . ' 已完成签署锁定，无需重复确认');
+            }
+
+            if ($shouldLockNow) {
+                foreach ($acts as $actIndex => $act) {
+                    if (!is_array($act)) {
                         continue;
                     }
-                    foreach ((array)($block['scenes'] ?? []) as $sceneIndex => $scene) {
-                        if (is_array($scene) && (string)($scene['confirm_status'] ?? '') === OrderCeremonyProgram::SCENE_CONFIRM_PENDING) {
-                            $acts[$actIndex]['audio_blocks'][$blockIndex]['scenes'][$sceneIndex]['confirm_status'] =
-                                OrderCeremonyProgram::SCENE_CONFIRM_LOCKED;
+                    foreach ((array)($act['audio_blocks'] ?? []) as $blockIndex => $block) {
+                        if (!is_array($block)) {
+                            continue;
+                        }
+                        foreach ((array)($block['scenes'] ?? []) as $sceneIndex => $scene) {
+                            if (is_array($scene) && (string)($scene['confirm_status'] ?? '') === OrderCeremonyProgram::SCENE_CONFIRM_PENDING) {
+                                $acts[$actIndex]['audio_blocks'][$blockIndex]['scenes'][$sceneIndex]['confirm_status'] =
+                                    OrderCeremonyProgram::SCENE_CONFIRM_LOCKED;
+                            }
                         }
                     }
                 }
+
+                $now = time();
+                $postLockHash = OrderCeremonyProgram::computeContentHash($acts);
+                OrderCeremonyProgram::where('id', (int)$program->id)->update([
+                    'acts_json' => self::encodeJson($acts),
+                    'is_locked_snapshot' => 1,
+                    'update_time' => $now,
+                ]);
+                Db::name('wedding_document_receipt')
+                    ->where('doc_type', WeddingDeliveryService::DOC_CEREMONY_PROGRAM)
+                    ->where('doc_id', $workspaceId)
+                    ->where('version_no', $targetVersionNo)
+                    ->update(['snapshot_hash' => $postLockHash, 'update_time' => $now]);
+                $actualHash = $postLockHash;
+
+                $workspaceUpdates = [
+                    'ceremony_status' => OrderWeddingWorkspace::CEREMONY_CONFIRMED,
+                    'confirmed_version' => $targetVersionNo,
+                    'confirmed_at' => $now,
+                    'confirmed_by_name' => $finalSignerName,
+                    'sign_mode' => 'online',
+                    'emergency_execute' => 0,
+                    'update_time' => $now,
+                ];
+                if (OrderWeddingWorkspace::hasVersionPointerColumns()) {
+                    $workspaceUpdates['published_version'] = $targetVersionNo;
+                    $workspaceUpdates['live_version'] = $targetVersionNo;
+                }
+                OrderWeddingWorkspace::where('id', $workspaceId)->update($workspaceUpdates);
+                OrderWeddingWorkspace::bumpRevision($workspaceId, 'program_rev');
             }
 
-            $now = time();
-            OrderCeremonyProgram::where('id', (int)$program->id)->update([
-                'acts_json' => self::encodeJson($acts),
-                'is_locked_snapshot' => 1,
-                'update_time' => $now,
-            ]);
-
-            $workspaceUpdates = [
-                'ceremony_status' => OrderWeddingWorkspace::CEREMONY_CONFIRMED,
-                'confirmed_version' => $targetVersionNo,
-                'confirmed_at' => $now,
-                'confirmed_by_name' => trim($confirmedByName),
-                'update_time' => $now,
-            ];
-            if (OrderWeddingWorkspace::hasVersionPointerColumns()) {
-                $workspaceUpdates['published_version'] = $targetVersionNo;
-                $workspaceUpdates['live_version'] = $targetVersionNo;
-            }
-            OrderWeddingWorkspace::where('id', $workspaceId)->update($workspaceUpdates);
-            OrderWeddingWorkspace::bumpRevision($workspaceId, 'program_rev');
-
-            // 9. 事务提交后返回最新 workspace 与 program
+            // 9. 事务提交后返回最新 workspace、program 与双人回执汇总
             $freshWorkspace = OrderWeddingWorkspace::where('id', $workspaceId)->find();
             $freshProgram = OrderCeremonyProgram::where('id', (int)$program->id)->find();
+            $freshProgramArr = OrderCeremonyProgram::formatRow($freshProgram ? $freshProgram->toArray() : $program->toArray());
+            $dualReceipt = WeddingDeliveryService::buildDualReceiptSummary(
+                WeddingDeliveryService::DOC_CEREMONY_PROGRAM,
+                $workspaceId,
+                $targetVersionNo,
+                $actualHash,
+                $wsOrderId,
+                $userId,
+                (int)($freshProgramArr['is_locked_snapshot'] ?? 0) === 1,
+                (string)($freshWorkspace->sign_mode ?? 'online'),
+                (int)($freshWorkspace->emergency_execute ?? 0) === 1,
+                (string)($freshWorkspace->emergency_remark ?? '')
+            );
 
             return [
                 'workspace' => OrderWeddingWorkspace::formatRow($freshWorkspace ? $freshWorkspace->toArray() : $workspaceArr),
-                'program' => OrderCeremonyProgram::formatRow($freshProgram ? $freshProgram->toArray() : $program->toArray()),
+                'program' => $freshProgramArr,
+                'dual_receipt' => $dualReceipt,
+                'awaiting_partner' => $awaitingPartner,
             ];
         });
     }

@@ -1177,6 +1177,41 @@ class OrderController extends BaseAdminController
         return $this->data(StaffScheduleConfirmLetterService::history($orderId, $staffId));
     }
 
+    /** V11 P0-05：后台查看订单档期确认函双人回执追踪 */
+    public function confirmLetterReceipts()
+    {
+        $orderId = (int)$this->request->get('id', $this->request->get('order_id', 0));
+        if ($orderId <= 0) {
+            return $this->fail('请选择订单');
+        }
+        if ($response = $this->checkOrderScope($orderId)) {
+            return $response;
+        }
+        $letters = \app\common\model\staff\StaffScheduleConfirmLetter::where('order_id', $orderId)
+            ->order('version', 'desc')
+            ->select();
+        $lists = [];
+        foreach ($letters as $l) {
+            $lists[] = [
+                'id' => (int)$l->id,
+                'version' => (int)$l->version,
+                'is_outdated' => (int)$l->is_outdated,
+                'confirm_date' => (string)$l->confirm_date,
+                'full_image_url' => (string)$l->full_image_url,
+                'dual_receipt' => \app\common\service\WeddingDeliveryService::buildDualReceiptSummary(
+                    \app\common\service\WeddingDeliveryService::DOC_CONFIRM_LETTER,
+                    (int)$l->id,
+                    (int)$l->version,
+                    (string)$l->snapshot_hash,
+                    $orderId,
+                    0,
+                    false
+                ),
+            ];
+        }
+        return $this->data(['lists' => $lists]);
+    }
+
     public function confirmLetterAssets()
     {
         $params = (new OrderValidate())->post()->goCheck('confirmLetterAssets');

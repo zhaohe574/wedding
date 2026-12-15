@@ -507,6 +507,7 @@ CREATE TABLE `la_couple_questionnaire_task` (
   `id` int(11) unsigned NOT NULL AUTO_INCREMENT COMMENT '任务ID',
   `task_sn` varchar(32) NOT NULL DEFAULT '' COMMENT '任务编号',
   `order_id` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '订单ID',
+  `wedding_id` int unsigned NOT NULL DEFAULT '0' COMMENT '关联婚礼ID',
   `order_item_id` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '订单主服务项ID',
   `user_id` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '客户ID',
   `staff_id` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '主服务人员ID',
@@ -543,7 +544,8 @@ CREATE TABLE `la_couple_questionnaire_task` (
   KEY `idx_send_status` (`send_status`),
   KEY `idx_planned_send` (`push_mode`,`send_status`,`planned_send_time`),
   KEY `idx_retry_time` (`send_status`,`next_retry_time`),
-  KEY `idx_expire_time` (`status`,`expire_time`)
+  KEY `idx_expire_time` (`status`,`expire_time`),
+  KEY `idx_wedding_id` (`wedding_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='订单新人问卷任务表';
 CREATE TABLE `la_couple_questionnaire_version` (
   `id` int(11) unsigned NOT NULL AUTO_INCREMENT COMMENT '版本ID',
@@ -2319,6 +2321,7 @@ CREATE TABLE `la_staff_review_stats` (
 CREATE TABLE `la_staff_schedule_confirm_letter` (
   `id` int(11) unsigned NOT NULL AUTO_INCREMENT COMMENT '主键ID',
   `order_id` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '订单ID',
+  `wedding_id` int unsigned NOT NULL DEFAULT '0' COMMENT '关联婚礼ID',
   `manual_schedule_id` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '线下档期ID，与订单二选一',
   `staff_id` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '服务人员ID',
   `config_id` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '生成使用的模板配置ID',
@@ -2343,7 +2346,8 @@ CREATE TABLE `la_staff_schedule_confirm_letter` (
   KEY `idx_order_staff_current` (`order_id`,`staff_id`,`is_outdated`),
   KEY `idx_manual_current` (`manual_schedule_id`,`staff_id`,`is_outdated`),
   KEY `idx_staff_time` (`staff_id`,`create_time`),
-  KEY `idx_snapshot` (`snapshot_hash`)
+  KEY `idx_snapshot` (`snapshot_hash`),
+  KEY `idx_wedding_id` (`wedding_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='服务人员档期确认函版本表';
 CREATE TABLE `la_staff_schedule_confirm_letter_config` (
   `id` int(11) unsigned NOT NULL AUTO_INCREMENT COMMENT '主键ID',
@@ -4382,6 +4386,7 @@ CREATE TABLE `la_staff_day_plan_tpl` (
 CREATE TABLE `la_order_wedding_workspace` (
   `id` int(11) unsigned NOT NULL AUTO_INCREMENT,
   `order_id` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '关联订单ID',
+  `wedding_id` int unsigned NOT NULL DEFAULT '0' COMMENT '关联婚礼ID',
   `lead_staff_id` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '铁三角主责服务人员ID',
   `extra_collaborators_json` text COLLATE utf8mb4_general_ci COMMENT '额外增派铁三角成员JSON',
   `groom_name` varchar(64) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '新郎姓名',
@@ -4405,6 +4410,10 @@ CREATE TABLE `la_order_wedding_workspace` (
   `props_rev` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '物资道具单调修订号',
   `confirmed_at` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '确认时间戳',
   `confirmed_by_name` varchar(64) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '确认人姓名',
+  `sign_mode` varchar(24) NOT NULL DEFAULT 'online' COMMENT 'online/verbal_staff_log/emergency_staff_log',
+  `emergency_execute` tinyint unsigned NOT NULL DEFAULT '0' COMMENT '1=应急执行待补确认(8.4)',
+  `emergency_staff_id` int unsigned NOT NULL DEFAULT '0' COMMENT '登记应急执行负责人staff_id',
+  `emergency_remark` varchar(255) NOT NULL DEFAULT '' COMMENT '应急执行原因备注',
   `memorial_status` varchar(16) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'none' COMMENT 'none/draft/published',
   `memorial_photos_json` text COLLATE utf8mb4_general_ci COMMENT '声音纪念卡照片JSON',
   `memorial_published_at` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '纪念卡发布时间戳',
@@ -4415,7 +4424,8 @@ CREATE TABLE `la_order_wedding_workspace` (
   UNIQUE KEY `uniq_order_id` (`order_id`),
   UNIQUE KEY `uniq_couple_share_token` (`couple_share_token`),
   KEY `idx_lead_staff` (`lead_staff_id`,`ceremony_status`),
-  KEY `idx_pad_console_code` (`pad_console_code`,`pad_console_expire_at`)
+  KEY `idx_pad_console_code` (`pad_console_code`,`pad_console_expire_at`),
+  KEY `idx_wedding_id` (`wedding_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='订单婚礼协同主舱表';
 
 CREATE TABLE `la_order_ceremony_program` (
@@ -4565,6 +4575,8 @@ CREATE TABLE `la_wedding` (
   `lifecycle_status` varchar(24) NOT NULL DEFAULT 'booking' COMMENT 'booking/preparing/wedding_day/post_wedding/closed',
   `dispute_status` tinyint unsigned NOT NULL DEFAULT '0' COMMENT '0=正常,1=争议冻结',
   `dispute_reason` varchar(255) NOT NULL DEFAULT '',
+  `primary_workspace_id` int unsigned NOT NULL DEFAULT '0' COMMENT '婚礼当前唯一有效执行主舱ID',
+  `merge_conflict_status` tinyint unsigned NOT NULL DEFAULT '0' COMMENT '0=无冲突,1=存在待处理空间合并冲突',
   `version` int unsigned NOT NULL DEFAULT '1',
   `create_time` int unsigned NOT NULL DEFAULT '0',
   `update_time` int unsigned NOT NULL DEFAULT '0',
@@ -4714,3 +4726,130 @@ INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`icon`,`sort`,`perms`,`paths`,
 SELECT MIN(`id`),'A','代发双人邀请','',0,'ops.wedding/createInvite','','','','',0,0,0,1776200000,1776200000 FROM `la_system_menu` WHERE `perms`='ops.order/lists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS e WHERE e.`perms`='ops.wedding/createInvite');
 INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`icon`,`sort`,`perms`,`paths`,`component`,`selected`,`params`,`is_cache`,`is_show`,`is_disable`,`create_time`,`update_time`)
 SELECT MIN(`id`),'A','婚礼关系审计纠偏','',0,'ops.wedding/correctRelation','','','','',0,0,0,1776200000,1776200000 FROM `la_system_menu` WHERE `perms`='ops.order/lists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS e WHERE e.`perms`='ops.wedding/correctRelation');
+
+CREATE TABLE `la_wedding_profile` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `wedding_id` int unsigned NOT NULL COMMENT '婚礼ID',
+  `groom_name` varchar(64) NOT NULL DEFAULT '' COMMENT '新郎婚礼姓名',
+  `groom_pinyin` varchar(128) NOT NULL DEFAULT '' COMMENT '新郎姓名注音',
+  `bride_name` varchar(64) NOT NULL DEFAULT '' COMMENT '新娘婚礼姓名',
+  `bride_pinyin` varchar(128) NOT NULL DEFAULT '' COMMENT '新娘姓名注音',
+  `groom_parents` varchar(120) NOT NULL DEFAULT '' COMMENT '男方父母称呼',
+  `bride_parents` varchar(120) NOT NULL DEFAULT '' COMMENT '女方父母称呼',
+  `venue_name` varchar(150) NOT NULL DEFAULT '' COMMENT '婚宴场地',
+  `venue_hall` varchar(100) NOT NULL DEFAULT '' COMMENT '宴会厅',
+  `venue_address` varchar(255) NOT NULL DEFAULT '' COMMENT '场地地址',
+  `taboo_alerts_json` text COMMENT '婚礼避讳JSON数组',
+  `ceremony_notes` text COMMENT '公共礼仪补充',
+  `profile_version` int unsigned NOT NULL DEFAULT '1' COMMENT '结构化档案乐观锁版本号',
+  `last_updated_by_type` varchar(16) NOT NULL DEFAULT '' COMMENT 'user/staff/admin',
+  `last_updated_by_id` int unsigned NOT NULL DEFAULT '0',
+  `create_time` int unsigned NOT NULL DEFAULT '0',
+  `update_time` int unsigned NOT NULL DEFAULT '0',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_wedding_id` (`wedding_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='婚礼共同结构化档案SSOT表';
+
+CREATE TABLE `la_couple_questionnaire_entry` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `task_id` int unsigned NOT NULL COMMENT '问卷任务ID',
+  `wedding_id` int unsigned NOT NULL DEFAULT '0' COMMENT '婚礼ID',
+  `order_id` int unsigned NOT NULL DEFAULT '0' COMMENT '订单ID',
+  `section_key` varchar(24) NOT NULL DEFAULT 'public' COMMENT 'public/groom_private/bride_private',
+  `author_user_id` int unsigned NOT NULL DEFAULT '0' COMMENT '填写账号ID',
+  `seat_role` varchar(16) NOT NULL DEFAULT 'solo' COMMENT 'groom/bride/solo',
+  `is_draft` tinyint unsigned NOT NULL DEFAULT '1' COMMENT '1=云草稿,0=已提交',
+  `secret_from_partner` tinyint unsigned NOT NULL DEFAULT '0' COMMENT '1=对伴侣保密(仅本人与获授权人员可见)',
+  `authorized_staff_ids_json` text COMMENT '8.8内容本人显式授权可见的服务人员ID数组',
+  `answers_json` longtext COMMENT '答案键值JSON',
+  `field_versions_json` text COMMENT '公共字段版本号JSON(防并发覆盖)',
+  `entry_version` int unsigned NOT NULL DEFAULT '1',
+  `submitted_time` int unsigned NOT NULL DEFAULT '0',
+  `create_time` int unsigned NOT NULL DEFAULT '0',
+  `update_time` int unsigned NOT NULL DEFAULT '0',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_task_section_user` (`task_id`,`section_key`,`author_user_id`),
+  KEY `idx_wedding_section` (`wedding_id`,`section_key`),
+  KEY `idx_order_id` (`order_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='双人分体问卷云草稿与隐私回答表';
+
+CREATE TABLE `la_wedding_document_receipt` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `wedding_id` int unsigned NOT NULL DEFAULT '0' COMMENT '婚礼ID',
+  `order_id` int unsigned NOT NULL DEFAULT '0' COMMENT '订单ID',
+  `doc_type` varchar(24) NOT NULL COMMENT 'confirm_letter/ceremony_program',
+  `doc_id` int unsigned NOT NULL DEFAULT '0' COMMENT '确认函ID或主舱ID',
+  `version_no` int unsigned NOT NULL DEFAULT '1' COMMENT '文档版本号',
+  `snapshot_hash` varchar(64) NOT NULL DEFAULT '' COMMENT '版本内容快照哈希',
+  `seat_role` varchar(16) NOT NULL DEFAULT 'solo' COMMENT 'groom/bride/solo',
+  `user_id` int unsigned NOT NULL DEFAULT '0' COMMENT '确认人账号ID',
+  `signer_name` varchar(64) NOT NULL DEFAULT '' COMMENT '确认人展示名',
+  `receipt_status` varchar(24) NOT NULL DEFAULT 'sent' COMMENT 'sent/external_sent/viewed/confirmed/verbal_confirmed/emergency_execute/superseded',
+  `sign_mode` varchar(24) NOT NULL DEFAULT 'online' COMMENT 'online/verbal_staff_log/emergency_staff_log',
+  `operator_staff_id` int unsigned NOT NULL DEFAULT '0' COMMENT '口头/应急登记工作人员ID',
+  `remark` varchar(255) NOT NULL DEFAULT '' COMMENT '登记说明/变更摘要',
+  `viewed_time` int unsigned NOT NULL DEFAULT '0',
+  `confirmed_time` int unsigned NOT NULL DEFAULT '0',
+  `create_time` int unsigned NOT NULL DEFAULT '0',
+  `update_time` int unsigned NOT NULL DEFAULT '0',
+  PRIMARY KEY (`id`),
+  KEY `idx_doc_ver` (`doc_type`,`doc_id`,`version_no`),
+  KEY `idx_wedding_doc` (`wedding_id`,`doc_type`),
+  KEY `idx_order_doc` (`order_id`,`doc_type`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='确认函与仪式终版双人分版本回执表';
+
+CREATE TABLE `la_wedding_task` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `wedding_id` int unsigned NOT NULL DEFAULT '0',
+  `order_id` int unsigned NOT NULL DEFAULT '0',
+  `workspace_id` int unsigned NOT NULL DEFAULT '0',
+  `task_group` varchar(24) NOT NULL DEFAULT 'prep' COMMENT 'prep/staff_check/material',
+  `source_type` varchar(24) NOT NULL DEFAULT 'manual' COMMENT 'manual/material_item/timeline_node/questionnaire',
+  `source_id` int unsigned NOT NULL DEFAULT '0' COMMENT '来源对象ID(如物资ID)',
+  `title` varchar(160) NOT NULL DEFAULT '',
+  `assignee_role` varchar(16) NOT NULL DEFAULT 'both' COMMENT 'both/groom/bride/staff',
+  `assignee_user_id` int unsigned NOT NULL DEFAULT '0',
+  `due_date` varchar(20) NOT NULL DEFAULT '',
+  `status` varchar(16) NOT NULL DEFAULT 'todo' COMMENT 'todo/done',
+  `completed_by_type` varchar(16) NOT NULL DEFAULT '',
+  `completed_by_id` int unsigned NOT NULL DEFAULT '0',
+  `completed_time` int unsigned NOT NULL DEFAULT '0',
+  `sort_order` int unsigned NOT NULL DEFAULT '0',
+  `create_time` int unsigned NOT NULL DEFAULT '0',
+  `update_time` int unsigned NOT NULL DEFAULT '0',
+  PRIMARY KEY (`id`),
+  KEY `idx_wedding_group` (`wedding_id`,`task_group`,`status`),
+  KEY `idx_source` (`source_type`,`source_id`),
+  KEY `idx_order_id` (`order_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='婚礼三合一统一任务表(筹备/自检/物资)';
+
+CREATE TABLE `la_wedding_merge_request` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `target_wedding_id` int unsigned NOT NULL COMMENT '目标保留婚礼ID',
+  `source_wedding_id` int unsigned NOT NULL DEFAULT '0' COMMENT '待并入原婚礼ID',
+  `source_order_id` int unsigned NOT NULL DEFAULT '0' COMMENT '待并入订单ID',
+  `initiator_user_id` int unsigned NOT NULL DEFAULT '0' COMMENT '发起人账号ID',
+  `status` varchar(24) NOT NULL DEFAULT 'pending_confirm' COMMENT 'pending_confirm/conflict_deferred/merged/cancelled',
+  `conflict_type` varchar(32) NOT NULL DEFAULT 'none' COMMENT 'none/dual_locked_program/date_mismatch/profile_diff',
+  `diff_json` longtext COMMENT '合并差异与双锁版比对JSON',
+  `resolved_primary_workspace_id` int unsigned NOT NULL DEFAULT '0' COMMENT '选定的主执行工作台ID',
+  `confirmed_by_users_json` text COMMENT '已确认合并的用户ID数组JSON',
+  `resolved_by_type` varchar(16) NOT NULL DEFAULT '',
+  `resolved_by_id` int unsigned NOT NULL DEFAULT '0',
+  `create_time` int unsigned NOT NULL DEFAULT '0',
+  `update_time` int unsigned NOT NULL DEFAULT '0',
+  PRIMARY KEY (`id`),
+  KEY `idx_target_status` (`target_wedding_id`,`status`),
+  KEY `idx_source_order` (`source_order_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='多单合并与双锁版冲突暂缓表';
+
+INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`icon`,`sort`,`perms`,`paths`,`component`,`selected`,`params`,`is_cache`,`is_show`,`is_disable`,`create_time`,`update_time`)
+SELECT MIN(`id`),'A','双人回执查询','',0,'ops.weddingWorkspace/dualReceipts','','','','',0,0,0,1776250000,1776250000 FROM `la_system_menu` WHERE `perms`='ops.weddingWorkspace/orderLists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS e WHERE e.`perms`='ops.weddingWorkspace/dualReceipts');
+INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`icon`,`sort`,`perms`,`paths`,`component`,`selected`,`params`,`is_cache`,`is_show`,`is_disable`,`create_time`,`update_time`)
+SELECT MIN(`id`),'A','登记双人口头确认','',0,'ops.weddingWorkspace/recordVerbalConfirm','','','','',0,0,0,1776250000,1776250000 FROM `la_system_menu` WHERE `perms`='ops.weddingWorkspace/orderLists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS e WHERE e.`perms`='ops.weddingWorkspace/recordVerbalConfirm');
+INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`icon`,`sort`,`perms`,`paths`,`component`,`selected`,`params`,`is_cache`,`is_show`,`is_disable`,`create_time`,`update_time`)
+SELECT MIN(`id`),'A','登记应急执行待补确认','',0,'ops.weddingWorkspace/recordEmergencyExecute','','','','',0,0,0,1776250000,1776250000 FROM `la_system_menu` WHERE `perms`='ops.weddingWorkspace/orderLists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS e WHERE e.`perms`='ops.weddingWorkspace/recordEmergencyExecute');
+INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`icon`,`sort`,`perms`,`paths`,`component`,`selected`,`params`,`is_cache`,`is_show`,`is_disable`,`create_time`,`update_time`)
+SELECT MIN(`id`),'A','解决多工作台合并冲突','',0,'ops.weddingWorkspace/resolveMergeConflict','','','','',0,0,0,1776250000,1776250000 FROM `la_system_menu` WHERE `perms`='ops.weddingWorkspace/orderLists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS e WHERE e.`perms`='ops.weddingWorkspace/resolveMergeConflict');
+INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`icon`,`sort`,`perms`,`paths`,`component`,`selected`,`params`,`is_cache`,`is_show`,`is_disable`,`create_time`,`update_time`)
+SELECT MIN(`id`),'A','确认函回执查询','',0,'ops.order/confirmLetterReceipts','','','','',0,0,0,1776250000,1776250000 FROM `la_system_menu` WHERE `perms`='ops.order/lists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS e WHERE e.`perms`='ops.order/confirmLetterReceipts');

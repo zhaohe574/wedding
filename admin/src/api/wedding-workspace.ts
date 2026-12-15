@@ -420,3 +420,47 @@ export function weddingWorkspaceSaveAsTemplate(params: {
         params
     })
 }
+
+// V11 第三期：查看方案双人回执与合并冲突
+export function weddingWorkspaceDualReceipts(params: { order_id: number }) {
+    return request.get<{ dual_receipt: any; merge_conflicts: any[] }>({
+        url: '/ops.weddingWorkspace/dualReceipts',
+        params
+    })
+}
+
+// V11 8.4：如实登记双人口头确认
+export function weddingWorkspaceRecordVerbalConfirm(params: {
+    order_id: number
+    version_no: number
+    remark: string
+}) {
+    return request.post({
+        url: '/ops.weddingWorkspace/recordVerbalConfirm',
+        params
+    })
+}
+
+// V11 8.4：登记应急执行·待补确认
+export function weddingWorkspaceRecordEmergencyExecute(params: {
+    order_id: number
+    version_no: number
+    remark: string
+}) {
+    return request.post({
+        url: '/ops.weddingWorkspace/recordEmergencyExecute',
+        params
+    })
+}
+
+// V11 8.2：解决多单合并双锁版冲突
+export function weddingWorkspaceResolveMergeConflict(params: {
+    merge_id: number
+    primary_workspace_id: number
+    note?: string
+}) {
+    return request.post({
+        url: '/ops.weddingWorkspace/resolveMergeConflict',
+        params
+    })
+}

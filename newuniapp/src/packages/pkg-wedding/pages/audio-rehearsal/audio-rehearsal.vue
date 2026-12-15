@@ -75,6 +75,11 @@
                     </view>
                 </view>
 
+                <!-- V11 P0-07 / 8.4 / 11.2 双人分版本确认回执条 -->
+                <view v-if="dualReceipt" class="receipt-wrap">
+                    <dual-receipt-bar :receipt="dualReceipt" dark :busy="signing" @confirm="openSign" />
+                </view>
+
                 <!-- 婚礼流程：编号清单，行内展开详情 -->
                 <view class="flow-card">
                     <view class="flow-card__head">
@@ -219,8 +224,8 @@
                 @seek="onSeek"
             >
                 <template #right>
-                    <view v-if="!locked" class="sign-btn press-spring" @tap="openSign">
-                        <text class="sign-btn__t">定稿</text>
+                    <view v-if="!locked || dualReceipt?.can_confirm_now" class="sign-btn press-spring" @tap="openSign">
+                        <text class="sign-btn__t">{{ locked ? '补确认' : '定稿' }}</text>
                     </view>
                     <view v-else class="seal-pill">
                         <text class="seal-pill__t">{{ sealText }}</text>
@@ -345,6 +350,8 @@ import { buildWeddingSharePayload, formatWeddingCoupleNames } from '@/utils/wedd
 import { useWeddingAudioEngine } from '../../composables/useWeddingAudioEngine'
 import WeddingMiniPlayer from '../../components/wedding-mini-player.vue'
 import RehearsalSwapSheet from '../../components/rehearsal-swap-sheet.vue'
+import DualReceiptBar from '../../components/dual-receipt-bar/dual-receipt-bar.vue'
+import type { DualReceiptSummaryDto } from '@shared/contracts'
 
 interface FlowItem {
     actIndex: number
@@ -516,10 +523,11 @@ function isScenePlaying(item: FlowItem) {
 async function load() {
     loading.value = true
     try {
-        const res = await getWeddingProgramDetail(params())
+        const res: any = await getWeddingProgramDetail(params())
         workspace.value = res.workspace
         order.value = res.order || null
         program.value = res.program
+        dualReceipt.value = res.dual_receipt || null
         errorText.value = ''
     } catch (err: any) {
         errorText.value = String(err?.message || '加载失败，请重试')
@@ -681,8 +689,10 @@ async function submitComment() {
     }
 }
 
+const dualReceipt = ref<DualReceiptSummaryDto | null>(null)
+
 function openSign() {
-    if (locked.value) return
+    if (locked.value && !dualReceipt.value?.can_confirm_now) return
     signName.value = [workspace.value?.groom_name, workspace.value?.bride_name]
         .filter(Boolean)
         .join(' & ')
@@ -694,7 +704,7 @@ async function submitSign() {
     signing.value = true
     void engine.fadeOutOnly(1400)
     try {
-        const res = await confirmWeddingProgramFinal({
+        const res: any = await confirmWeddingProgramFinal({
             ...params(),
             ...(signName.value.trim() ? { confirmed_by_name: signName.value.trim() } : {}),
             expected_version_no: Number(program.value?.version_no || 0),
@@ -702,9 +712,14 @@ async function submitSign() {
         })
         workspace.value = res.workspace
         program.value = res.program
+        if (res.dual_receipt) dualReceipt.value = res.dual_receipt
         signVisible.value = false
         haptic('medium')
-        toast.success('终版方案已锁定')
+        toast.success(
+            res.awaiting_partner
+                ? '你的确认已记录，待另一半确认同版本后正式锁版'
+                : '终版方案确认完成'
+        )
     } catch (err: any) {
         // 版本不匹配 / 内容已更新时，关闭签署框并自动重新加载最新流程提示用户核对
         signVisible.value = false
@@ -759,6 +774,9 @@ onUnload(() => {
     justify-content: center;
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
+}
+.receipt-wrap {
+    margin: var(--sp-3) var(--page-gutter) 0;
 }
 
 .nav-share::after {

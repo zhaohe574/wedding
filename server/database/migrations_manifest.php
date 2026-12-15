@@ -510,4 +510,12 @@ return [
         'depends_on' => ['20261217_v11_fulfillment.php'],
         'summary' => 'V11第二期伴侣关系、婚礼主体、席位代办、付款人事实、退款异议班次与双人主评结构',
     ],
+    [
+        'name' => '20261219_v11_wedding_aggregation_delivery.php',
+        'type' => 'php',
+        'category' => 'schema',
+        'in_baseline' => true,
+        'depends_on' => ['20261218_v11_couple_and_shared_trade.php', '20261209_wedding_execution_suite.php'],
+        'summary' => 'V11第三期结构化婚礼档案SSOT、双人分体问卷与隐私授权、双人回执、三合一任务与多单合并冲突表',
+    ],
 ];

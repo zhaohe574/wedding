@@ -444,6 +444,65 @@ paths:
       responses:
         '200':
           description: 提交成功或重复提交幂等成功
+  /couple_questionnaire/saveSplitSection:
+    post:
+      summary: 保存或提交双人分体婚前问卷（含公共区乐观并发锁与隐私设置）
+      responses:
+        '200':
+          description: 保存成功或返回并发字段冲突比对
+  /couple_questionnaire/authorizeSecretStaff:
+    post:
+      summary: 内容本人授权或撤销服务人员查看其保密问卷回答（8.8）
+      responses:
+        '200':
+          description: 授权名单已更新
+  /wedding/profile:
+    get:
+      summary: 读取结构化婚礼共同档案（SSOT）
+      responses:
+        '200':
+          description: 返回结构化婚礼档案
+    post:
+      summary: 更新结构化婚礼共同档案（乐观锁）
+      responses:
+        '200':
+          description: 档案已保存并同步主舱
+  /wedding/tasks:
+    get:
+      summary: 读取三合一婚礼任务列表（筹备/自检/物资）
+      responses:
+        '200':
+          description: 返回统一任务列表
+  /wedding/createTask:
+    post:
+      summary: 新建婚礼任务
+      responses:
+        '200':
+          description: 任务已创建
+  /wedding/toggleTask:
+    post:
+      summary: 切换任务完成态（物资任务同步更新物资准备态）
+      responses:
+        '200':
+          description: 状态已同步
+  /wedding/confirmLetters:
+    get:
+      summary: 新人读取订单档期确认函及双人独立回执状态
+      responses:
+        '200':
+          description: 返回确认函及双人回执
+  /wedding/confirmLetterSign:
+    post:
+      summary: 新人本人在线确认档期确认函
+      responses:
+        '200':
+          description: 已记录本人确认回执
+  /wedding/requestMerge:
+    post:
+      summary: 发起多单合并至同一婚礼（双锁版自动暂缓）
+      responses:
+        '200':
+          description: 合并完成或进入双锁版暂缓状态
 components:
   securitySchemes:
     UserToken:

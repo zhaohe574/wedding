@@ -1,13 +1,48 @@
 <template>
     <snap-sheet
         :model-value="modelValue"
-        title="转发给客户"
+        :title="sheetTitle"
         initial-snap="half"
         :enable-full="true"
         @update:model-value="emit('update:modelValue', $event)"
     >
-        <!-- 区块 1：订单与问卷 -->
-        <view class="block">
+        <!-- V11 分层转发四类对象切换（先选接收对象，再选用途） -->
+        <view class="tier-tabs">
+            <view
+                v-for="tab in TIER_TABS"
+                :key="tab.key"
+                class="tier-tab"
+                :class="{ 'is-active': activeTier === tab.key }"
+                hover-class="is-pressed"
+                @tap="activeTier = tab.key"
+            >
+                <text class="tier-tab__t">{{ tab.label }}</text>
+            </view>
+        </view>
+
+        <!-- 分类 1：发给新人（含双人认领卡创建与转发解耦、订单、问卷、备婚协同） -->
+        <view v-if="activeTier === 'couple'" class="block">
+            <view v-if="!isCommercial" class="claim-card">
+                <view class="claim-card__main">
+                    <text class="share-row__title">双人认领卡（不重复建单）</text>
+                    <text class="share-row__desc">
+                        {{ claimCode ? `待分享口令 ${claimCode}，取消转发不重复创建` : '生成后发给新郎/新娘各自登录本人认领' }}
+                    </text>
+                </view>
+                <button
+                    v-if="claimCode"
+                    class="claim-card__btn"
+                    open-type="share"
+                    :data-share-path="claimSharePayload.path"
+                    :data-share-title="claimSharePayload.title"
+                    @tap="onPrepare(claimSharePayload)"
+                >
+                    <text class="claim-card__btn-t">转发认领</text>
+                </button>
+                <view v-else class="claim-card__btn" hover-class="is-pressed" @tap="createClaimCard">
+                    <text class="claim-card__btn-t">{{ issuingClaim ? '生成中…' : '创建认领' }}</text>
+                </view>
+            </view>
             <button
                 class="share-row"
                 open-type="share"
@@ -71,8 +106,8 @@
             </template>
         </view>
 
-        <!-- 区块 2：备婚协同（免登录） -->
-        <view v-if="!isCommercial" class="block">
+        <!-- 区块 2：备婚协同（归属「发给新人」） -->
+        <view v-if="activeTier === 'couple' && !isCommercial" class="block">
             <text class="block__title">备婚协同</text>
             <view v-if="loading && !hub" class="grid">
                 <view v-for="n in 4" :key="n" class="sk sk--card" />
@@ -101,8 +136,8 @@
             </view>
         </view>
 
-        <!-- 区块 3：亲友专属卡 -->
-        <view v-if="!isCommercial && shareToken" class="block">
+        <!-- 分类 2：发给亲友（亲友任务卡 + 致辞邀请） -->
+        <view v-if="activeTier === 'kin' && !isCommercial && shareToken" class="block">
             <view class="block__head">
                 <text class="block__title">亲友专属卡</text>
                 <view class="seg">
@@ -137,8 +172,8 @@
             </view>
         </view>
 
-        <!-- 区块 4：邀请写致辞 -->
-        <view v-if="!isCommercial && shareToken" class="block">
+        <!-- 区块 4：邀请写致辞（归属「发给亲友」） -->
+        <view v-if="activeTier === 'kin' && !isCommercial && shareToken" class="block">
             <text class="block__title">邀请写致辞</text>
             <view class="chips">
                 <button
@@ -156,10 +191,23 @@
             </view>
         </view>
 
-        <!-- 底部轻入口 -->
-        <view v-if="pcPrepUrl" class="pc-entry" hover-class="is-pressed" @tap="copyPcLink">
-            <tn-icon name="computer" :size="28" />
-            <text class="pc-entry__text">复制电脑版备婚链接</text>
+        <!-- 分类 3：服务团队 / 分类 4：对外展示 -->
+        <view v-if="activeTier === 'team' && !isCommercial" class="block">
+            <view class="share-row is-plain" hover-class="is-pressed" @tap="openLiveCockpit">
+                <view class="share-row__icon"><tn-icon name="calendar" :size="34" /></view>
+                <view class="share-row__main">
+                    <text class="share-row__title">现场执行台</text>
+                    <text class="share-row__desc">仅限本场已授权服务人员进入执行</text>
+                </view>
+                <tn-icon name="right" :size="24" />
+            </view>
+        </view>
+
+        <view v-if="activeTier === 'public'" class="block">
+            <view v-if="pcPrepUrl" class="pc-entry" hover-class="is-pressed" @tap="copyPcLink">
+                <tn-icon name="computer" :size="28" />
+                <text class="pc-entry__text">复制电脑版备婚链接</text>
+            </view>
         </view>
     </snap-sheet>
 </template>
@@ -178,6 +226,7 @@
 import { computed, ref, watch } from 'vue'
 import { getWeddingCoupleHub, type WeddingCoupleHub } from '@/api/wedding-workspace'
 import { sendStaffCoupleQuestionnaire } from '@/api/staff'
+import { issueStaffClaimCard } from '@/api/wedding-relation'
 import { toast } from '@/composables/useToast'
 import type { StaffOrderShareTarget } from '../../composables/useStaffOrderShare'
 import {
@@ -212,6 +261,46 @@ const KIN_SIDES: Array<{ value: WeddingKinSide; label: string }> = [
     { value: 'groom', label: '男方' },
     { value: 'bride', label: '女方' }
 ]
+
+const TIER_TABS = [
+    { key: 'couple' as const, label: '发给新人' },
+    { key: 'kin' as const, label: '亲友' },
+    { key: 'team' as const, label: '服务团队' },
+    { key: 'public' as const, label: '对外展示' }
+]
+const activeTier = ref<'couple' | 'kin' | 'team' | 'public'>('couple')
+const claimCode = ref('')
+const issuingClaim = ref(false)
+const sheetTitle = computed(() => {
+    if (activeTier.value === 'kin') return '发给亲友'
+    if (activeTier.value === 'team') return '服务团队协同'
+    if (activeTier.value === 'public') return '对外展示与链接'
+    return '发送给新人'
+})
+const claimSharePayload = computed<WeddingSharePayload>(() => ({
+    title: coupleNames.value ? `邀请你认领「${coupleNames.value}」的共同婚礼` : '邀请你认领共同婚礼档案',
+    path: `/packages/pkg-wedding/pages/claim/claim?code=${encodeURIComponent(claimCode.value)}`
+}))
+
+async function createClaimCard() {
+    if (!orderId.value || issuingClaim.value) return
+    issuingClaim.value = true
+    try {
+        const res = await issueStaffClaimCard({ order_id: orderId.value })
+        claimCode.value = res.invite_code
+        toast.success('双人认领卡已就绪，点击「转发认领」即可发送')
+    } catch (e: any) {
+        toast.error(e?.message || '生成认领卡失败')
+    } finally {
+        issuingClaim.value = false
+    }
+}
+
+function openLiveCockpit() {
+    if (!orderId.value) return
+    emit('update:modelValue', false)
+    uni.navigateTo({ url: `/packages/pkg-wedding/pages/live-cockpit/live-cockpit?order_id=${orderId.value}` })
+}
 
 const hub = ref<WeddingCoupleHub | null>(null)
 const loading = ref(false)
@@ -628,6 +717,43 @@ function copyPcLink(): void {
     }
 }
 
+.tier-tabs {
+    display: flex;
+    gap: var(--sp-1);
+    padding: var(--sp-1);
+    margin-bottom: var(--sp-3);
+    border-radius: var(--r-pill);
+    background: var(--c-surface-2);
+}
+.tier-tab {
+    flex: 1;
+    min-height: 68rpx;
+    border-radius: var(--r-pill);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    &.is-active { background: var(--c-surface); box-shadow: var(--shadow-card); }
+    &__t { font-size: var(--fs-xs); font-weight: var(--fw-semibold); color: var(--c-ink); }
+}
+.claim-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sp-2);
+    padding: var(--sp-3);
+    margin-bottom: var(--sp-2);
+    border-radius: var(--r-md);
+    background: var(--c-brand-bg);
+    border: 1rpx solid var(--c-primary-border);
+    &__main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+    &__btn {
+        margin: 0; padding: 0 var(--sp-3); height: 68rpx; line-height: 68rpx;
+        border-radius: var(--r-pill); background: var(--c-action-bg); color: var(--c-action-fg);
+        display: flex; align-items: center; justify-content: center;
+    }
+    &__btn::after { border: none; }
+    &__btn-t { font-size: var(--fs-xs); font-weight: var(--fw-semibold); color: var(--c-action-fg); }
+}
 .chips {
     display: flex;
     flex-wrap: wrap;
