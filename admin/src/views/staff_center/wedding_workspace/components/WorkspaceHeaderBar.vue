@@ -102,7 +102,7 @@
                 </el-button>
                 <template #dropdown>
                     <el-dropdown-menu>
-                        <el-dropdown-item command="pad">场控 8 位音控码</el-dropdown-item>
+                        <el-dropdown-item command="pad">现场执行授权码</el-dropdown-item>
                         <el-dropdown-item command="print">导出 A4 铁三角全套手卡</el-dropdown-item>
                         <el-dropdown-item command="memorial">声音纪念卡补照与点亮</el-dropdown-item>
                         <el-dropdown-item command="template" divided>高光流程反存母版</el-dropdown-item>

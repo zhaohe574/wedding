@@ -35,7 +35,7 @@
                 <span class="wd-countdown__venue">宴会厅</span>
             </div>
         </div>
-        <div v-else class="wd-countdown__off">未启用：个人中心不显示婚期卡</div>
+        <div v-else class="wd-countdown__off">已关闭倒计时装饰：未预约态隐藏，已预约新人仍保留「我们的婚礼」入口</div>
 
         <div class="wd-countdown__empty">
             <div class="wd-countdown__empty-title">无已预约订单时</div>

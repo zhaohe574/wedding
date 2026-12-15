@@ -89,9 +89,16 @@
                                     <el-dropdown-item
                                         v-if="!Number(row.is_commercial)"
                                         v-perms="['ops.wedding/detail']"
+                                        command="wedding360"
+                                    >
+                                        婚礼 360° 档案
+                                    </el-dropdown-item>
+                                    <el-dropdown-item
+                                        v-if="!Number(row.is_commercial)"
+                                        v-perms="['ops.wedding/detail']"
                                         command="weddingRelation"
                                     >
-                                        婚礼关系与纠偏
+                                        婚礼关系快抽
                                     </el-dropdown-item>
                                     <el-dropdown-item v-if="!Number(row.is_commercial)" @click="handleConfirmLetter(row)" :disabled="confirmLetterOpeningId === row.id">档期海报</el-dropdown-item>
                                     <el-dropdown-item v-if="row.can_upload_offline_voucher" command="upload">上传凭证</el-dropdown-item>
@@ -391,8 +398,12 @@ const getBizCount = (scope: 'normal' | 'commercial' | 'all') =>
     Number(statistics.value?.biz_summary?.[scope]?.orders || 0)
 
 function openWedding(row: any) {
-    const path = !Number(row.is_commercial) && getRoutePath('ops.weddingWorkspace/orderLists')
-    if (path) return router.push({ path, query: { order_id: row.id } })
+    if (!Number(row.is_commercial)) {
+        const path360 = getMenuPath('page.order.wedding_detail') || getRoutePath('ops.wedding/detail')
+        if (path360) return router.push({ path: path360, query: { order_id: row.id } })
+        const wsPath = getRoutePath('ops.weddingWorkspace/orderLists')
+        if (wsPath) return router.push({ path: wsPath, query: { order_id: row.id } })
+    }
     return handleDetail(row)
 }
 
@@ -721,6 +732,7 @@ const handleQuestionnaireTasks = (row: any) => {
 const handleOrderCommand = (command: string, row: any) => {
     switch (command) {
         case 'detail': return handleDetail(row)
+        case 'wedding360': return openWedding(row)
         case 'weddingRelation':
             weddingRelationOrderId.value = Number(row.id || 0)
             weddingRelationVisible.value = true

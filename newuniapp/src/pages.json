@@ -963,7 +963,7 @@
                         "navigationStyle": "custom",
                         // #endif
                         // #ifdef H5
-                        "navigationBarTitleText": "服务日作战面板",
+                        "navigationBarTitleText": "今日服务",
                         // #endif
                         "enablePullDownRefresh": false,
                         "disableScroll": true
@@ -1065,7 +1065,7 @@
                         "navigationStyle": "custom",
                         // #endif
                         // #ifdef H5
-                        "navigationBarTitleText": "专属备婚空间",
+                        "navigationBarTitleText": "我们的婚礼",
                         // #endif
                         "enablePullDownRefresh": false
                     },
@@ -1144,7 +1144,7 @@
                         "navigationStyle": "custom",
                         // #endif
                         // #ifdef H5
-                        "navigationBarTitleText": "现场作战舱",
+                        "navigationBarTitleText": "现场执行",
                         // #endif
                         "enablePullDownRefresh": false
                     },

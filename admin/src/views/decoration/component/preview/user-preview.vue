@@ -1,5 +1,5 @@
 <template>
-    <div class="pv-user">
+    <div class="pv-user" :class="{ 'is-dark': previewTheme === 'dark' }">
         <div class="pv-user__nav">
             <span class="pv-user__title">我的</span>
         </div>
@@ -7,41 +7,71 @@
         <div class="pv-user__scroll">
             <!-- 用户信息：页面固定内容（/v2/me 驱动），不可装修 -->
             <div class="pv-user__profile">
-                <div class="profile__avatar">贺</div>
+                <div class="profile__avatar">{{ previewIdentity === 'staff' ? '王' : '林' }}</div>
                 <div class="profile__txt">
                     <div class="profile__name">
-                        贺贺
+                        {{ previewIdentity === 'staff' ? '王澈 · 服务人员' : '林晨' }}
                         <el-icon :size="12"><Edit /></el-icon>
                     </div>
                     <div class="profile__sub">
-                        {{ cardState === 'empty' ? '准新人 · 还没预约档期' : '准新人 · 婚期 2026-12-20' }}
+                        {{
+                            previewIdentity === 'staff'
+                                ? '主持人 · 今日有 1 场服务'
+                                : effectiveHasWedding
+                                  ? '准新人 · 婚期 2026-12-20'
+                                  : '准新人 · 还没预约档期'
+                        }}
                     </div>
                 </div>
             </div>
 
-            <!-- 婚期卡片：读 wedding-countdown 装修配置 -->
+            <!-- 婚期卡片：V11 规则 —— 已预约新人即使关闭倒计时装饰，系统入口与双人胶囊仍强制保留 -->
             <div
                 class="pv-block pv-user__card-wrap"
                 :class="{ 'is-active': isActive('wedding-countdown') }"
                 @click="select('wedding-countdown')"
             >
                 <span v-if="isActive('wedding-countdown')" class="pv-block__tag">婚期卡片</span>
-                <div v-if="countdown.enabled === 1" class="cd">
-                    <button class="cd__toggle" @click.stop="toggleState">
+                <div v-if="effectiveHasWedding || countdown.enabled === 1" class="cd">
+                    <button v-if="previewIdentity === 'guest'" class="cd__toggle" @click.stop="toggleState">
                         {{ cardState === 'empty' ? '预览已预约' : '预览未预约' }}
                     </button>
-                    <div class="cd__label">{{ countdown.label }}</div>
+                    <div v-if="effectiveHasWedding" class="cd__v11-couple">
+                        <span>
+                            {{
+                                previewIdentity === 'solo'
+                                    ? '林晨 · ＋ 邀请另一半'
+                                    : '林晨 ∞ 陈曦 · 双人筹备'
+                            }}
+                        </span>
+                        <span v-if="countdown.enabled === 0" class="cd__v11-lock">系统保留入口</span>
+                    </div>
+                    <div class="cd__label">
+                        {{
+                            previewIdentity === 'wedding_day'
+                                ? 'WEDDING DAY · 今日仪式'
+                                : countdown.label
+                        }}
+                    </div>
 
-                    <template v-if="cardState === 'empty'">
+                    <template v-if="!effectiveHasWedding">
                         <div class="cd__empty-title">{{ countdown.empty_title }}</div>
                         <div class="cd__empty-desc">{{ countdown.empty_desc }}</div>
                         <div class="cd__action">{{ countdown.empty_action_text }}</div>
                     </template>
 
                     <template v-else>
-                        <div class="cd__num-row">
-                            <span class="cd__num">88</span>
+                        <div v-if="previewIdentity === 'wedding_day'" class="cd__num-row">
+                            <span class="cd__empty-title">就是今天</span>
+                            <span class="cd__unit">点击查看今日流程与团队</span>
+                        </div>
+                        <div v-else-if="countdown.enabled === 1" class="cd__num-row">
+                            <span class="cd__num">26</span>
                             <span class="cd__unit">{{ countdown.unit_text }}</span>
+                        </div>
+                        <div v-else class="cd__num-row">
+                            <span class="cd__empty-title">我们的婚礼</span>
+                            <span class="cd__unit">2026-12-20（倒计时装饰已关）</span>
                         </div>
                         <div v-if="countdown.show_progress === 1" class="cd__progress">
                             <div class="cd__progress-head">
@@ -69,11 +99,11 @@
                         </div>
                         <div class="cd__foot">
                             <span>还有 3 项待确认</span>
-                            <span class="cd__venue">宴会厅</span>
+                            <span class="cd__venue">云庭酒店</span>
                         </div>
                     </template>
                 </div>
-                <div v-else class="cd cd--hidden">已关闭，真机不显示婚期卡</div>
+                <div v-else class="cd cd--hidden">已关闭：仅隐藏未预约引导，已预约新人入口仍保留</div>
             </div>
 
             <!-- 四格资产：页面固定内容 -->
@@ -188,6 +218,7 @@ import {
     Wallet
 } from '@element-plus/icons-vue'
 import {
+    type DecoratePreviewIdentity,
     isDecorateLinkConfigured,
     normalizeQuickEntryContent,
     normalizeWeddingCountdownContent
@@ -201,6 +232,10 @@ const props = defineProps<{
     selected?: number
     /** 品牌名，用于底部版本串 */
     brand?: { name?: string } | null
+    /** V11 五态预览身份 */
+    previewIdentity?: DecoratePreviewIdentity
+    /** V11 深浅视觉切换 */
+    previewTheme?: 'light' | 'dark'
 }>()
 
 const emit = defineEmits<{ (e: 'select', index: number): void }>()
@@ -239,6 +274,17 @@ const cardState = ref<'empty' | 'filled'>('empty')
 function toggleState() {
     cardState.value = cardState.value === 'empty' ? 'filled' : 'empty'
 }
+const effectiveHasWedding = computed(() => {
+    if (
+        props.previewIdentity === 'solo' ||
+        props.previewIdentity === 'dual' ||
+        props.previewIdentity === 'wedding_day'
+    ) {
+        return true
+    }
+    if (props.previewIdentity === 'staff') return false
+    return cardState.value === 'filled'
+})
 
 /** 与真机同序的 5 个里程碑；示例完成 3 个（60%） */
 const milestones = ['锁定档期', '新人问卷', '尾款结清', '婚礼当天', '服务完成']
@@ -772,5 +818,27 @@ const tabs = [
     &__label {
         font-size: 10px;
     }
+}
+
+.pv-user.is-dark {
+    background: #141210;
+    color: #f4efe6;
+}
+
+.cd__v11-couple {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 8px;
+    font-size: 11px;
+    color: #d9be82;
+}
+
+.cd__v11-lock {
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(217, 190, 130, 0.18);
+    font-size: 10px;
 }
 </style>

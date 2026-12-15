@@ -1,5 +1,12 @@
 <template>
     <div class="decoration-tabbar">
+        <el-alert
+            type="warning"
+            show-icon
+            :closable="false"
+            class="mb-3"
+            title="小程序底部导航已固定为「首页 / 动态 / 查档期 / 我的」四主入口，后台编辑能力已退役，当前仅保留历史配置只读查看。"
+        />
         <div class="flex-1 min-h-0 w-full">
             <div class="h-full">
                 <ElScrollbar>
@@ -21,7 +28,7 @@
                                 </el-scrollbar>
                             </div>
                         </div>
-                        <el-scrollbar class="attr-setting flex-none">
+                        <el-scrollbar class="attr-setting flex-none is-retired-readonly">
                             <div class="px-5 pb-5">
                                 <component
                                     :is="currentTab.component?.attr"
@@ -33,16 +40,12 @@
                 </ElScrollbar>
             </div>
         </div>
-
-        <footer-btns :fixed="true" v-perms="['decorate.tabbar/save']">
-            <el-button type="primary" @click="setData">保存</el-button>
-        </footer-btns>
     </div>
 </template>
 <script lang="ts" setup name="decorationTabbar">
 import { markRaw } from 'vue'
 
-import { getDecorateTabbar, setDecorateTabbar } from '@/api/decoration'
+import { getDecorateTabbar } from '@/api/decoration'
 
 import Menu from './component/pages/menu.vue'
 import mobileTab from './component/tabbar/mobile'
@@ -86,14 +89,6 @@ const getData = async () => {
         type: activeMenu.value
     })
     menus['1'].data = data
-}
-const setData = async () => {
-    const { data } = currentTab.value
-
-    await setDecorateTabbar({
-        ...data
-    })
-    getData()
 }
 
 watch(
@@ -143,6 +138,11 @@ $scroll-height: calc(100vh - var(--navbar-height) - 74px);
     .attr-setting {
         width: 450px;
         height: 100%;
+    }
+
+    .is-retired-readonly {
+        pointer-events: none;
+        opacity: 0.72;
     }
 }
 </style>

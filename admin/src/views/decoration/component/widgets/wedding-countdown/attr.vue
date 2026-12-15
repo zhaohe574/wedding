@@ -13,7 +13,7 @@
                         :inactive-value="0"
                     />
                     <span class="text-xs text-tx-secondary">
-                        关闭后个人中心不显示婚期卡（有预约订单和无预约订单两种状态都不显示）
+                        关闭仅隐藏未预约引导卡与倒计时数字装饰；已预约新人的「我们的婚礼」系统入口与双人关系始终保留
                     </span>
                 </div>
             </el-form-item>

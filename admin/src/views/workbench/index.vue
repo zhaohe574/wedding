@@ -41,6 +41,43 @@
             </el-card>
         </div>
 
+        <!-- V11 统一审核中心六队列待办索引 -->
+        <el-card
+            v-if="auditQueues.length > 0"
+            v-perms="['ops.wedding/auditSummary']"
+            class="!border-none mb-4"
+            shadow="never"
+        >
+            <template #header>
+                <div class="flex items-center justify-between">
+                    <span class="font-bold text-base">统一审核中心 · 六队列待办</span>
+                    <span class="text-tx-secondary text-xs">待审合计 {{ auditTotal }} 项（直达原业务审核页）</span>
+                </div>
+            </template>
+            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                <div
+                    v-for="q in auditQueues"
+                    :key="q.key"
+                    class="p-3 rounded-lg cursor-pointer transition-all duration-200 border border-br-light hover:border-primary hover:bg-fill-light"
+                    @click="pushAuditQueue(q)"
+                >
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-medium text-tx-primary">{{ q.label }}</span>
+                        <el-tag v-if="q.urgent && q.count > 0" size="small" type="danger">加急</el-tag>
+                    </div>
+                    <div
+                        class="text-2xl font-bold mt-2"
+                        :class="q.count > 0 ? (q.urgent ? 'text-red-500' : 'text-primary') : 'text-tx-secondary'"
+                    >
+                        {{ q.count }}
+                    </div>
+                    <div v-if="q.sub" class="text-xs text-tx-secondary mt-1 truncate" :title="q.sub">
+                        {{ q.sub }}
+                    </div>
+                </div>
+            </div>
+        </el-card>
+
         <!-- 待办事项 -->
         <el-card id="todo-center" class="!border-none mb-4" shadow="never">
             <template #header>
@@ -233,6 +270,7 @@
 import { defineAsyncComponent } from 'vue'
 import { useRouter } from 'vue-router'
 
+import { weddingAuditSummary } from '@/api/wedding'
 import { getWorkbench } from '@/api/app'
 import { ensureEcharts } from '@/plugins/echart'
 import { getMenuPath, getRoutePath } from '@/router'
@@ -263,6 +301,23 @@ const routePaths = {
     staffWork: computed(() => getMenuPath('page.staff.work') || getRoutePath('ops.work/lists')),
     staffCertificate: computed(() => getMenuPath('page.staff.certificate') || getRoutePath('ops.staffCertificate/lists')),
     dynamic: computed(() => getMenuPath('page.dynamic.lists') || getRoutePath('growth.dynamic/lists')),
+    reviewHub: computed(() => getMenuPath('page.review.hub') || getRoutePath('growth.review/lists')),
+}
+
+const auditQueues = ref<any[]>([])
+const auditTotal = ref(0)
+
+const pushAuditQueue = (q: any) => {
+    const fallbackByKey: Record<string, string> = {
+        'page.order.lists': routePaths.order.value,
+        'page.order.refund': routePaths.refund.value,
+        'page.order.change': routePaths.change.value,
+        'page.order.pause': routePaths.pause.value,
+        'page.review.hub': routePaths.reviewHub.value,
+        'page.staff.work': routePaths.staffWork.value,
+    }
+    const targetPath = getMenuPath(q.target_menu_key) || fallbackByKey[q.target_menu_key] || ''
+    pushToPath(targetPath, q.query)
 }
 
 const pushToPath = (path: string, query?: Record<string, string | number | undefined>) => {
@@ -574,6 +629,14 @@ const getData = async () => {
         workbenchData.recent_orders = res.recent_orders ?? []
     } catch (err) {
         console.error('工作台数据加载失败', err)
+    }
+    try {
+        const auditRes: any = await weddingAuditSummary()
+        auditQueues.value = auditRes?.queues ?? []
+        auditTotal.value = Number(auditRes?.total_pending ?? 0)
+    } catch {
+        auditQueues.value = []
+        auditTotal.value = 0
     }
 }
 

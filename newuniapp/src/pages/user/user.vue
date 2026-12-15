@@ -48,7 +48,7 @@
                 <view class="sk sk--foot" />
             </view>
 
-            <view v-else-if="countdown.enabled === 1 && weddingDate" class="cd" @tap="openWedding">
+            <view v-else-if="weddingDate || weddingSummary" class="cd" @tap="openWedding">
                 <view v-if="weddingSummary" class="cd__couple">
                     <couple-status
                         :summary="weddingSummary"
@@ -58,8 +58,14 @@
                         @refresh="load"
                     />
                 </view>
-                <text class="cd__label">{{ countdown.label }}</text>
-                <view class="cd__num-row">
+                <text class="cd__label">
+                    {{ daysRemaining === 0 ? 'WEDDING DAY · 今日仪式' : countdown.label }}
+                </text>
+                <view v-if="daysRemaining === 0" class="cd__num-row">
+                    <text class="cd__empty-title">就是今天</text>
+                    <text class="cd__unit">点击查看今日流程与团队</text>
+                </view>
+                <view v-else-if="countdown.enabled === 1" class="cd__num-row">
                     <view class="cd__num">
                         <rolling-number
                             v-if="daysRemaining !== null"
@@ -69,6 +75,10 @@
                         <text v-else>—</text>
                     </view>
                     <text class="cd__unit">{{ countdown.unit_text }}</text>
+                </view>
+                <view v-else class="cd__num-row">
+                    <text class="cd__empty-title">我们的婚礼</text>
+                    <text class="cd__unit">{{ weddingDate || '进入共同备婚空间' }}</text>
                 </view>
 
                 <!-- 真实备婚进度：只认 me.wedding.progress；缺失 / 开关关闭 / 无婚期时整块不渲染，绝不补 0 -->
@@ -904,6 +914,9 @@ async function load() {
         fallbackUser.value = null
         loadingMe.value = false
         badgeStore.clear()
+        try {
+            uni.removeStorageSync('v11_wedding_date')
+        } catch {}
         return
     }
     loadUserDecorate()
@@ -911,6 +924,9 @@ async function load() {
     meError.value = false
     try {
         me.value = (await getMe()) || {}
+        try {
+            uni.setStorageSync('v11_wedding_date', me.value.wedding?.date || '')
+        } catch {}
         // 旧版 /v2/me 不带 order_stats.refunded：退款中可能残留已完成全额退款的脏数据，
         // 此时静默拉一次 /order/statistics 校正售后格，失败则保留原值
         if (

@@ -33,3 +33,8 @@ export function weddingCorrectRelation(params: {
 }) {
     return request.post({ url: '/ops.wedding/correctRelation', params })
 }
+
+// V11 第四期：统一审核中心六队列实时待办索引
+export function weddingAuditSummary() {
+    return request.get({ url: '/ops.wedding/auditSummary' })
+}

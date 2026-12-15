@@ -173,7 +173,7 @@ check('PAY-006', '支付回调与发起支付需使用事务/行锁保护状态�
   assertIncludes(payNotify(), 'Db::startTrans()', 'PayNotifyLogic must wrap callback in transaction')
   assertIncludes(payment(), "where('payment_sn', $paymentSn)->lock(true)->find()", 'Payment row must be locked')
   assertIncludes(payment(), "Order::where('id', (int)$lookup->order_id)->lock(true)->find()", 'Order row must be locked before payment row')
-  assertIncludes(read('server', 'app', 'common', 'logic', 'OrderPayLogic.php'), 'self::getPayableOrder((int)$orderData', 'pay entry must resolve payable order')
+  assertIncludes(read('server', 'app', 'common', 'logic', 'OrderPayLogic.php'), 'self::getPayableOrder($payerUserId, (int)$orderData', 'pay entry must resolve payable order')
 })
 
 check('PAY-007', '比例定金拆分必须按尾款向上凑整并支持百位单位', () => {

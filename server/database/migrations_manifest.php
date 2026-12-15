@@ -518,4 +518,12 @@ return [
         'depends_on' => ['20261218_v11_couple_and_shared_trade.php', '20261209_wedding_execution_suite.php'],
         'summary' => 'V11第三期结构化婚礼档案SSOT、双人分体问卷与隐私授权、双人回执、三合一任务与多单合并冲突表',
     ],
+    [
+        'name' => '20261220_v11_admin_360_and_audit_menus.php',
+        'type' => 'php',
+        'category' => 'data',
+        'in_baseline' => true,
+        'depends_on' => ['20261218_v11_couple_and_shared_trade.php', '20261219_v11_wedding_aggregation_delivery.php'],
+        'summary' => 'V11第四期婚礼360°详情路由、统一审核待办索引权限与术语名称收口',
+    ],
 ];

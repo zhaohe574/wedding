@@ -1,7 +1,16 @@
 <template>
     <div class="pv-splash">
+        <!-- V11 11.5：婚礼当天自动跳过营销开屏，直达今日安排 -->
+        <div v-if="previewIdentity === 'wedding_day'" class="pv-splash__off">
+            <el-icon :size="30"><Picture /></el-icon>
+            <p class="pv-splash__off-title">婚礼当天自动跳过营销开屏</p>
+            <p class="pv-splash__off-desc">
+                V11 生命周期优先规则：婚礼当天不展示开屏与首页弹窗，直接进入今日流程与服务团队。
+            </p>
+        </div>
+
         <!-- 未启用 / 无素材：真机直接进首页，这里给明确说明而不是空白 -->
-        <div v-if="!configured" class="pv-splash__off">
+        <div v-else-if="!configured" class="pv-splash__off">
             <el-icon :size="30"><Picture /></el-icon>
             <p class="pv-splash__off-title">{{ enabled ? '未上传开屏素材' : '开屏广告未启用' }}</p>
             <p class="pv-splash__off-desc">真机冷启动会直接进入首页，不展示开屏页。</p>
@@ -54,6 +63,7 @@
  */
 import { Picture } from '@element-plus/icons-vue'
 import {
+    type DecoratePreviewIdentity,
     effectiveSkipDelay,
     formatDecorateLinkSummary,
     isDecorateLinkConfigured,
@@ -68,6 +78,8 @@ const props = defineProps<{
     domain: string
     /** 每次自增触发倒计时重播 */
     replayKey: number
+    /** V11 五态预览身份 */
+    previewIdentity?: DecoratePreviewIdentity
 }>()
 
 const normalized = computed(() => normalizeSplashContent(props.content))

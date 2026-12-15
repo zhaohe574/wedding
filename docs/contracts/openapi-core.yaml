@@ -65,6 +65,22 @@ paths:
       responses:
         '200':
           description: 返回 objection_sn、班次快照与两项截止时间戳。
+  /ops.wedding/detail:
+    servers:
+      - url: /adminapi
+    get:
+      summary: 运营后台婚礼 360° 六区全量档案（含角色权限过滤与私密投诉隔离）
+      responses:
+        '200':
+          description: 返回概览、新人与绑定、订单与财务、筹备与团队、CRM跟进与审计日志、售后与评价及右侧决策栏风险项。
+  /ops.wedding/auditSummary:
+    servers:
+      - url: /adminapi
+    get:
+      summary: 运营后台统一审核中心六队列实时待办索引
+      responses:
+        '200':
+          description: 实时统计收款凭证、退款与异议、改期暂停、关系与合并冲突、评价与人员材料待审数。
   /ops.wedding/correctRelation:
     servers:
       - url: /adminapi

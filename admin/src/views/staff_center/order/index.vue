@@ -398,7 +398,7 @@
 
                 <div class="confirm-letter-entry mt-4">
                     <div class="confirm-letter-entry__main">
-                        <div class="confirm-letter-entry__title">婚礼方案装配台</div>
+                        <div class="confirm-letter-entry__title">婚礼方案编辑</div>
                         <div class="confirm-letter-entry__desc">问卷吸取、母版套用、听觉彩排与 A4 流程单。</div>
                     </div>
                     <el-button type="primary" plain @click="handleWeddingWorkspace(currentOrder)">

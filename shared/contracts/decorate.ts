@@ -47,6 +47,21 @@ export {
 
 export type DecoratePageKey = 'home' | 'user' | 'service' | 'splash' | 'login'
 
+/** V11 第四期：后台装修五态预览身份（仅预览模拟，不入库、不影响配置保存） */
+export type DecoratePreviewIdentity = 'guest' | 'solo' | 'dual' | 'wedding_day' | 'staff'
+
+export const DECORATE_PREVIEW_IDENTITIES: Array<{
+    value: DecoratePreviewIdentity
+    label: string
+    hint: string
+}> = [
+    { value: 'guest', label: '游客/未预约', hint: '展示品牌首屏与未预约引导' },
+    { value: 'solo', label: '单人备婚', hint: '展示系统锁定婚礼入口与邀请另一半' },
+    { value: 'dual', label: '双人备婚', hint: '展示双人头像、婚期与待办' },
+    { value: 'wedding_day', label: '婚礼当天', hint: '自动跳过开屏与弹窗，直达今日安排' },
+    { value: 'staff', label: '服务/管理', hint: '展示服务人员工作台快捷入口' }
+]
+
 export interface DecoratePageDef {
     /** 与 `la_decorate_page.id` 一致 */
     id: number

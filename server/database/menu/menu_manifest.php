@@ -144,7 +144,7 @@ return [
                         [
                             'key' => 'page.staff_center.wedding_arsenal',
                             'type' => 'C',
-                            'name' => '婚礼军火库',
+                            'name' => '婚礼素材库',
                             'sort' => 65,
                             'path' => 'wedding-arsenal',
                             'component' => 'staff_center/wedding_arsenal/index',
@@ -154,7 +154,7 @@ return [
                         [
                             'key' => 'page.staff_center.wedding_workspace',
                             'type' => 'C',
-                            'name' => '婚礼方案装配台',
+                            'name' => '婚礼方案编辑',
                             'sort' => 64,
                             'path' => 'wedding-workspace',
                             'component' => 'staff_center/wedding_workspace/index',
@@ -413,6 +413,18 @@ return [
                     'component' => 'order/lists/index',
                     'perms' => 'ops.order/lists',
                     'legacy_ids' => [188],
+                ],
+                [
+                    'key' => 'page.order.wedding_detail',
+                    'type' => 'C',
+                    'name' => '婚礼360°详情',
+                    'sort' => 95,
+                    'path' => 'wedding-detail',
+                    'component' => 'wedding/detail/index',
+                    'perms' => 'ops.wedding/detail',
+                    'selected' => '/order/lists',
+                    'is_show' => 0,
+                    'legacy_ids' => [],
                 ],
                 [
                     'key' => 'page.order.change',

@@ -1,7 +1,32 @@
 <template>
-    <div class="pv-home">
+    <div class="pv-home" :class="{ 'is-dark': previewTheme === 'dark' }">
         <div v-if="!heroImageVisible" class="pv-home__nav">
             <span class="pv-home__nav-title">{{ brand.name }}</span>
+        </div>
+        <!-- V11 系统锁定业务区：单人/双人备婚、婚礼当天与服务/管理预览示意 -->
+        <div v-if="showSystemWeddingCard" class="pv-v11-card">
+            <div class="pv-v11-card__top">
+                <span class="pv-v11-card__pill">
+                    {{
+                        previewIdentity === 'solo'
+                            ? '林晨 · ＋ 邀请另一半'
+                            : previewIdentity === 'wedding_day'
+                              ? '林晨 ∞ 陈曦 · 今日仪式'
+                              : '林晨 ∞ 陈曦 · 双人备婚'
+                    }}
+                </span>
+                <span class="pv-v11-card__lock">系统锁定区</span>
+            </div>
+            <div class="pv-v11-card__main">
+                <span class="pv-v11-card__title">
+                    {{ previewIdentity === 'wedding_day' ? '就是今天 · 查看今日流程' : '我们的婚礼 · 距婚期 26 天' }}
+                </span>
+                <span class="pv-v11-card__sub">12 月 20 日 · 云庭酒店 · 仪式终版待确认 ›</span>
+            </div>
+        </div>
+        <div v-else-if="previewIdentity === 'staff'" class="pv-v11-staff">
+            <span>工作台快捷入口 · 今日有 1 场婚礼待服务</span>
+            <span class="pv-v11-card__lock">系统区</span>
         </div>
         <!-- ============ 首屏（banner） ============ -->
         <div
@@ -259,7 +284,10 @@
             <div class="popup-card">
                 <div class="popup-card__head">
                     <span class="popup-card__title">弹窗广告</span>
-                    <el-tag v-if="popupEnabled" size="small" type="success">已启用</el-tag>
+                    <el-tag v-if="previewIdentity === 'wedding_day'" size="small" type="warning">
+                        婚礼当天自动压制
+                    </el-tag>
+                    <el-tag v-else-if="popupEnabled" size="small" type="success">已启用</el-tag>
                     <el-tag v-else size="small" type="info">未启用</el-tag>
                 </div>
                 <p class="popup-card__desc">
@@ -302,6 +330,7 @@
  */
 import { ArrowRight, Picture } from '@element-plus/icons-vue'
 import {
+    type DecoratePreviewIdentity,
     HOME_FLOW_DEFAULTS,
     HOME_SERVICE_CATEGORIES_DEFAULTS,
     isDecorateLinkConfigured,
@@ -323,7 +352,18 @@ const props = defineProps<{
     brand: { name: string; logo: string; slogan?: string }
     /** 文件域名，用于把相对路径补成可访问地址 */
     domain: string
+    /** V11 五态预览身份（仅模拟展示，不修改配置） */
+    previewIdentity?: DecoratePreviewIdentity
+    /** V11 深浅视觉切换 */
+    previewTheme?: 'light' | 'dark'
 }>()
+
+const showSystemWeddingCard = computed(
+    () =>
+        props.previewIdentity === 'solo' ||
+        props.previewIdentity === 'dual' ||
+        props.previewIdentity === 'wedding_day'
+)
 
 const emit = defineEmits<{
     (event: 'select', index: number): void
@@ -1309,5 +1349,68 @@ const popupEnabled = computed(() => Number(contentOf('home-popup-ad')?.enabled) 
     font-size: 11px;
     color: $ink-3;
     text-align: center;
+}
+
+.pv-home.is-dark {
+    background: #141210;
+    color: #f4efe6;
+}
+
+.pv-v11-card {
+    margin: 10px 14px;
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: #181614;
+    border: 1px solid #d8c9ad;
+    color: #fff;
+
+    &__top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        margin-bottom: 8px;
+    }
+
+    &__pill {
+        font-size: 11px;
+        color: #d9be82;
+    }
+
+    &__lock {
+        padding: 1px 6px;
+        border-radius: 999px;
+        background: rgba(217, 190, 130, 0.18);
+        color: #d9be82;
+        font-size: 10px;
+    }
+
+    &__main {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+    }
+
+    &__title {
+        font-size: 14px;
+        font-weight: 600;
+    }
+
+    &__sub {
+        font-size: 11px;
+        color: rgba(255, 255, 255, 0.72);
+    }
+}
+
+.pv-v11-staff {
+    margin: 10px 14px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: #1f4d7a;
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
 }
 </style>

@@ -490,8 +490,8 @@
 
         <app-toast />
 
-        <!-- 首页弹窗广告：数据来自装修组件 home-popup-ad，频次/时机由组件内部按契约判定 -->
-        <home-popup-ad v-if="popupAd" :content="popupAd" :show-key="homeShowKey" />
+        <!-- 首页弹窗广告：数据来自装修组件 home-popup-ad；V11 11.5 婚礼当天自动压制弹窗 -->
+        <home-popup-ad v-if="popupAd && !isWeddingDay" :content="popupAd" :show-key="homeShowKey" />
     </page-shell>
 
     <!-- 冷启动开屏层：首页作为 pages[0] 立即开始加载，广告层只盖在最上面，
@@ -590,8 +590,20 @@ interface LuckySlot {
 const appStore = useAppStore()
 const tabQuery = useTabQueryStore()
 const badgeStore = useBadgeStore()
-/** 仅本进程首次冷启动展示开屏；登录回跳 / reLaunch 不再重复盖层 */
-const splashVisible = ref(claimSplashEntry())
+function readIsWeddingDay(): boolean {
+    try {
+        const d = String(uni.getStorageSync('v11_wedding_date') || '').slice(0, 10)
+        if (!d) return false
+        const n = new Date()
+        const todayStr = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`
+        return d === todayStr
+    } catch {
+        return false
+    }
+}
+const isWeddingDay = ref(readIsWeddingDay())
+/** 仅本进程首次冷启动展示开屏；V11 11.5 婚礼当天自动跳过营销开屏 */
+const splashVisible = ref(!isWeddingDay.value && claimSplashEntry())
 /** 品牌（名称 / 图标 / Slogan）唯一来源：后台配置 → 缓存 → 兜底，页面不写死任何一个 */
 const { brand, refresh: refreshBrand } = useBrand()
 
@@ -1403,6 +1415,7 @@ const homeShowKey = ref(0)
 onShow(() => {
     bootTrace('index:onShow')
     syncNavTitle()
+    isWeddingDay.value = readIsWeddingDay()
     homeShowKey.value += 1
     // 年份进度线跟着真实日期走：跨天/跨年后回到首页要重算
     today.value = new Date()

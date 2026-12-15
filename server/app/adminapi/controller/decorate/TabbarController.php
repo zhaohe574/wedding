@@ -42,16 +42,14 @@ class TabbarController extends BaseAdminController
 
 
     /**
-     * @notes 底部导航保存
+     * @notes 底部导航保存（V11 第四期正式退役写接口，保留 detail 只读兼容）
      * @return \think\response\Json
      * @author 段誉
      * @date 2022/9/6 9:58
      */
     public function save()
     {
-        $params = $this->request->post();
-        DecorateTabbarLogic::save($params);
-        return $this->success('操作成功', [], 1, 1);
+        return $this->fail('小程序底部导航已固定为「首页 / 动态 / 查档期 / 我的」四主入口，后台编辑能力已退役');
     }
 
 

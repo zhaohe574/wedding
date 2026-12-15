@@ -4853,3 +4853,21 @@ INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`icon`,`sort`,`perms`,`paths`,
 SELECT MIN(`id`),'A','解决多工作台合并冲突','',0,'ops.weddingWorkspace/resolveMergeConflict','','','','',0,0,0,1776250000,1776250000 FROM `la_system_menu` WHERE `perms`='ops.weddingWorkspace/orderLists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS e WHERE e.`perms`='ops.weddingWorkspace/resolveMergeConflict');
 INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`icon`,`sort`,`perms`,`paths`,`component`,`selected`,`params`,`is_cache`,`is_show`,`is_disable`,`create_time`,`update_time`)
 SELECT MIN(`id`),'A','确认函回执查询','',0,'ops.order/confirmLetterReceipts','','','','',0,0,0,1776250000,1776250000 FROM `la_system_menu` WHERE `perms`='ops.order/lists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS e WHERE e.`perms`='ops.order/confirmLetterReceipts');
+
+UPDATE `la_system_menu`
+SET `pid` = COALESCE((SELECT `id` FROM (SELECT MIN(`id`) AS `id` FROM `la_system_menu` WHERE `paths`='order' AND `type`='M') AS t), `pid`),
+    `type` = 'C',
+    `name` = '婚礼360°详情',
+    `sort` = 95,
+    `paths` = 'wedding-detail',
+    `component` = 'wedding/detail/index',
+    `selected` = '/order/lists',
+    `is_show` = 0,
+    `update_time` = 1776260000
+WHERE `perms` = 'ops.wedding/detail';
+
+INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`icon`,`sort`,`perms`,`paths`,`component`,`selected`,`params`,`is_cache`,`is_show`,`is_disable`,`create_time`,`update_time`)
+SELECT MIN(`id`),'A','统一审核待办索引','',0,'ops.wedding/auditSummary','','','','',0,0,0,1776260000,1776260000 FROM `la_system_menu` WHERE `perms`='workbench/index' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS e WHERE e.`perms`='ops.wedding/auditSummary');
+
+UPDATE `la_system_menu` SET `name`='婚礼素材库', `update_time`=1776260000 WHERE `name`='婚礼军火库';
+UPDATE `la_system_menu` SET `name`='婚礼方案编辑', `update_time`=1776260000 WHERE `name`='婚礼方案装配台';

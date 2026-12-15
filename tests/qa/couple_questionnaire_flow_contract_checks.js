@@ -119,9 +119,9 @@ check('CQ-BE-003', '发送动作必须更新发送记录、失败原因/重试�
 check('CQ-BE-004', '用户只能查看和提交自己的问卷，提交必须加锁且禁止重复提交', () => {
   const detailBody = extractFunctionBody(service(), 'userTaskDetail')
   const submitBody = extractFunctionBody(service(), 'submitUserAnswers')
-  assertIncludes(detailBody, "where('user_id', $userId)", 'user detail must be scoped to current user')
+  assertIncludes(detailBody, 'WeddingAccessService::canAccessOrder($userId', 'user detail must be scoped via WeddingAccessService')
   assertIncludes(submitBody, 'Db::transaction', 'submit must run inside a DB transaction')
-  assertIncludes(submitBody, "where('user_id', $userId)", 'submit must be scoped to current user')
+  assertIncludes(submitBody, 'WeddingAccessService::canAccessOrder($userId', 'submit must be scoped via WeddingAccessService')
   assertIncludes(submitBody, '->lock(true)', 'submit must lock the task row')
   assertIncludes(submitBody, 'SEND_STATUS_SENT', 'submit must require the task to have been sent')
   assertIncludes(submitBody, 'SUBMITTABLE_STATUSES', 'submit must only allow explicitly submittable statuses')

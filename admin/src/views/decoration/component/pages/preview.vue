@@ -101,6 +101,32 @@
             <!-- 右：手机壳。375×812，默认 1:1，可切「适应」按画布高度缩放 -->
             <div ref="canvasRef" class="canvas">
                 <div class="canvas__toolbar">
+                    <div
+                        v-if="
+                            currentPageType === 'home' ||
+                            currentPageType === 'user' ||
+                            currentPageType === 'splash'
+                        "
+                        class="canvas__simbar"
+                    >
+                        <el-radio-group v-model="previewIdentity" size="small">
+                            <el-radio-button
+                                v-for="item in DECORATE_PREVIEW_IDENTITIES"
+                                :key="item.value"
+                                :label="item.value"
+                            >
+                                {{ item.label }}
+                            </el-radio-button>
+                        </el-radio-group>
+                        <el-radio-group
+                            v-if="currentPageType !== 'splash'"
+                            v-model="previewTheme"
+                            size="small"
+                        >
+                            <el-radio-button label="light">浅色</el-radio-button>
+                            <el-radio-button label="dark">深色</el-radio-button>
+                        </el-radio-group>
+                    </div>
                     <el-radio-group v-model="zoom" size="small">
                         <el-radio-button :label="0">适应</el-radio-button>
                         <el-radio-button :label="1">100%</el-radio-button>
@@ -115,6 +141,8 @@
                         :selected="effectiveModelValue"
                         :brand="brand"
                         :domain="domain"
+                        :preview-identity="previewIdentity"
+                        :preview-theme="previewTheme"
                         @select="(i) => emit('update:modelValue', i)"
                         @preview-popup="showPopup = true"
                     />
@@ -125,6 +153,7 @@
                         :content="splashContent"
                         :domain="domain"
                         :replay-key="replayKey"
+                        :preview-identity="previewIdentity"
                     />
 
                     <!-- 个人中心 -->
@@ -133,6 +162,8 @@
                         :widgets="pageData"
                         :selected="effectiveModelValue"
                         :brand="brand"
+                        :preview-identity="previewIdentity"
+                        :preview-theme="previewTheme"
                         @select="(i) => emit('update:modelValue', i)"
                     />
 
@@ -249,7 +280,11 @@
  * 可接受的差异见 docs §11；编辑与保存逻辑零改动（props / emits 与改造前一致）。
  */
 import { ArrowDownBold, ArrowUpBold, Delete, Hide, Monitor, View } from '@element-plus/icons-vue'
-import { DECORATE_PAGES } from '@shared/contracts/decorate'
+import {
+    DECORATE_PAGES,
+    DECORATE_PREVIEW_IDENTITIES,
+    type DecoratePreviewIdentity
+} from '@shared/contracts/decorate'
 import { cloneDeep } from 'lodash-es'
 import type { PropType } from 'vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
@@ -288,6 +323,9 @@ const availableWidgets = Array.from(new Set(DECORATE_PAGES.flatMap((page) => pag
 const showWidgetSelector = ref(false)
 const showPopup = ref(false)
 const replayKey = ref(0)
+/** V11 第四期：五态装修预览本地模拟态（绝不写入 pageData，不随保存上传） */
+const previewIdentity = ref<DecoratePreviewIdentity>('guest')
+const previewTheme = ref<'light' | 'dark'>('light')
 
 const props = defineProps({
     pageMeta: { type: Object as any, default: () => null },
@@ -626,6 +664,15 @@ const handleDeleteWidget = (index: number) => {
         font-size: 12px;
         color: var(--el-text-color-secondary);
     }
+}
+
+.canvas__simbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    margin-bottom: 6px;
 }
 
 /* ---------------- 右侧手机壳 ---------------- */
