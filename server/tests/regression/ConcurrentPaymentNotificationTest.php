@@ -101,6 +101,17 @@ try {
             return WechatNotificationService::send(1, 'concurrent_test', ['title' => '并发通知'], 'order', $id);
         }
         if ($kind === 'dispatch') { return WechatNotificationService::dispatchLog($id); }
+        if ($kind === 'handover') {
+            $version = (string)Db::table('test_handover')->where('id', $id)->value('version');
+            return Order::completeOrder($id, 91002, \app\common\model\order\OrderLog::OPERATOR_ADMIN,
+                'admin', $version, true);
+        }
+        if ($kind === 'ticket') {
+            return \app\api\logic\AfterSaleLogic::createTicket([
+                'user_id' => $id, 'type' => 2, 'title' => '并发咨询', 'content' => '同一请求仅创建一张工单',
+                'submit_key' => 'same_ticket_request',
+            ]);
+        }
         if ($kind === 'binding') {
             try {
                 \app\common\service\AccountBindingService::bind($id, 2999, 1, '并发关联测试');
@@ -285,6 +296,25 @@ try {
         $check(count(array_filter($consumed)) === 1, '同一邀请只能被一个账号并发消费');
         $winner = (int)OaFollower::where('openid', 'invitation_concurrent')->value('user_id');
         $check($action('invitation_confirm', $winner), '获胜账号重复确认幂等成功');
+        $dbOrderId = (int)$order->id;
+        Order::where('id', $dbOrderId)->update(['order_status' => Order::STATUS_IN_SERVICE]);
+        OrderItem::create(['order_id' => $dbOrderId, 'staff_id' => $staff->id, 'service_date' => $date,
+            'item_type' => OrderItem::TYPE_SERVICE, 'item_status' => OrderItem::STATUS_COMPLETED,
+            'price' => 100, 'subtotal' => 100]);
+        $version = \app\adminapi\logic\order\OrderLogic::detail($dbOrderId)['execution']['version'];
+        $pdo->exec('CREATE TABLE test_handover (id int PRIMARY KEY, version char(64)) ENGINE=InnoDB');
+        Db::table('test_handover')->insert(['id' => $dbOrderId, 'version' => $version]);
+        $results = $parallel('handover', [$dbOrderId, $dbOrderId]);
+        $check($results[0][0] && $results[1][0], '并发确认应返回相同完工事实' . json_encode($results, JSON_UNESCAPED_UNICODE));
+        $check(Db::name('order_log')->where('order_id', $dbOrderId)->where('action', 'complete')->count() === 1,
+            '并发完工不得重复记录');
+        $check(Db::name('staff_settlement')->where('order_id', $dbOrderId)->count() === 1, '并发完工只生成一份结算');
+        $check(Db::name('notification_event')->where('user_id', 1)->whereLike('payload', '%订单已完成，邀请您评价%')->count() === 1,
+            '并发完工只通知客户一次');
+        $results = $parallel('ticket', [1, 1]);
+        $check(!empty($results[0]['id']) && $results[0] === $results[1], '并发工单返回同一个编号');
+        $check(Db::name('after_sale_ticket')->where('user_id', 1)->where('submit_key', 'same_ticket_request')->count() === 1,
+            '并发工单重复建单');
         echo 'OK - 并发支付、账本与通知队列：' . $checks . " 项\n";
     }
 } finally {
