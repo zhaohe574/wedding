@@ -53,6 +53,7 @@ class Notification extends BaseModel
     {
         $tables = [
             'order' => 'order', 'change' => 'order_change', 'pause' => 'order_pause', 'refund' => 'refund',
+            'refund_objection' => 'refund_objection',
             'ticket' => 'after_sale_ticket', 'complaint' => 'complaint', 'callback' => 'service_callback',
             'review_detail' => 'review', 'review_list' => 'review', 'questionnaire' => 'couple_questionnaire_task',
             'waitlist' => 'waitlist', 'activity' => 'activity_registration',
@@ -68,12 +69,32 @@ class Notification extends BaseModel
                 $groups[$table][$id][] = (int)$row['id'];
             }
         }
+        $activeOrderIds = \app\common\service\WeddingAccessService::getAccessibleOrderIds($userId, false);
+        $fundingOrderIds = \app\common\service\WeddingAccessService::getAccessibleOrderIds($userId, true);
         foreach ($groups as $table => $targets) {
             $query = Db::name($table)->whereIn('id', array_keys($targets));
             if (in_array($table, ['order', 'order_change', 'order_pause', 'review'], true)) $query->whereNull('delete_time');
-            if (in_array($table, ['order_change', 'order_pause', 'refund'], true)) {
-                $query->whereIn('order_id', function ($orders) use ($userId) {
-                    $orders->name('order')->field('id')->where('user_id', $userId)->whereNull('delete_time');
+            if ($table === 'order') {
+                $query->whereIn('id', $activeOrderIds ?: [0]);
+            } elseif (in_array($table, ['order_change', 'order_pause'], true)) {
+                $query->whereIn('order_id', $activeOrderIds ?: [0]);
+            } elseif (in_array($table, ['refund', 'refund_objection'], true)) {
+                $query->whereIn('order_id', $fundingOrderIds ?: [0]);
+            } elseif ($table === 'after_sale_ticket') {
+                $query->where(function ($q) use ($userId, $activeOrderIds) {
+                    $q->where('user_id', $userId);
+                    if (!empty($activeOrderIds)) {
+                        $q->whereOr('order_id', 'in', $activeOrderIds);
+                    }
+                });
+            } elseif ($table === 'complaint') {
+                $query->where(function ($q) use ($userId, $activeOrderIds) {
+                    $q->where('user_id', $userId);
+                    if (!empty($activeOrderIds)) {
+                        $q->whereOr(function ($s) use ($activeOrderIds) {
+                            $s->where('share_with_partner', 1)->whereIn('order_id', $activeOrderIds);
+                        });
+                    }
                 });
             } else {
                 $query->where('user_id', $userId);

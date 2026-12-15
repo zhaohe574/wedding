@@ -8,6 +8,79 @@ servers:
 security:
   - UserToken: []
 paths:
+  /wedding/summary:
+    get:
+      summary: 获取当前用户关联的婚礼摘要、成员绑定状态与出资统计
+      responses:
+        '200':
+          description: 返回 active_wedding、weddings 与 funding_summary。
+  /wedding/invite:
+    post:
+      summary: 发起伴侣邀请或代办双人认领卡
+      description: 传入 wedding_id 或 order_id，可选 my_role(groom/bride)、target_role(groom/bride/any)。复用未过期同目标邀请。
+      responses:
+        '200':
+          description: 返回 invite_code、share_path 与有效期。
+  /wedding/invitePreview:
+    get:
+      summary: 脱敏预览婚礼邀请摘要（支持未登录）
+      responses:
+        '200':
+          description: 返回脱敏邀请人、婚期、可用席位与是否涉及代办转交。
+  /wedding/acceptInvite:
+    post:
+      summary: 本人确认接受邀请或认领席位
+      description: 并发占位受数据库唯一键与行锁保护；代办单首位新人认领后自动完成代办转交。
+      responses:
+        '200':
+          description: 返回 seat_role、proxy_handed_over 与 partner_bound。
+  /wedding/unbindPreview:
+    get:
+      summary: 解绑前逐场影响与出资保护披露
+      responses:
+        '200':
+          description: 按婚礼列出本人已支付金额、在途退款及退出后保留权益。
+  /wedding/unbind:
+    post:
+      summary: 解除伴侣关系或退出指定婚礼筹备
+      responses:
+        '200':
+          description: 退出筹备权限，永久保留历史交易与本人出资只读查询/申诉权。
+  /wedding/myFunding:
+    get:
+      summary: 我的出资（本人实付与退款跟踪）
+      responses:
+        '200':
+          description: 无论当前是否在筹备中，均返回本人出资记录、退款进度与一键异议入口。
+  /wedding/refundPreview:
+    get:
+      summary: 5A 退款去向核对与伴侣知会预览
+      responses:
+        '200':
+          description: 按原支付流水列出实际付款人、渠道与知会伴侣信息。
+  /wedding/refundObjection:
+    post:
+      summary: 一键提出退款异议并立即暂停本笔退款执行
+      description: 按客服班次计算 2 工作小时首响与 24 工作小时核实截止时间，仅暂停目标退款单。
+      responses:
+        '200':
+          description: 返回 objection_sn、班次快照与两项截止时间戳。
+  /ops.wedding/correctRelation:
+    servers:
+      - url: /adminapi
+    post:
+      summary: 后台可审计关系纠偏（冻结/解冻/强制解绑/解除冲突/代办有限授权）
+      responses:
+        '200':
+          description: 写入 wedding_audit_log 并通知相关人，不修改历史付款/退款事实。
+  /ops.refund/objectionResolve:
+    servers:
+      - url: /adminapi
+    post:
+      summary: 客服裁定退款异议（resume 解除暂停或 reject_refund 退回退款申请）
+      responses:
+        '200':
+          description: 更新异议结论并通知双方；解除暂停后由财务另行执行。
   /staff_center/orderItemAction:
     post:
       summary: 登记本人到场、开工、完工或现场异常

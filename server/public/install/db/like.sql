@@ -182,6 +182,7 @@ CREATE TABLE `la_after_sale_ticket` (
   `id` int(11) unsigned NOT NULL AUTO_INCREMENT COMMENT '工单ID',
   `ticket_sn` varchar(32) NOT NULL DEFAULT '' COMMENT '工单编号',
   `submit_key` varchar(64) DEFAULT NULL COMMENT '用户提交标识',
+  `wedding_id` int unsigned NOT NULL DEFAULT '0' COMMENT '关联婚礼ID',
   `order_id` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '关联订单ID',
   `user_id` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '用户ID',
   `type` tinyint(1) unsigned NOT NULL DEFAULT '1' COMMENT '工单类型:1-投诉,2-咨询,3-售后,4-建议,5-其他',
@@ -213,6 +214,7 @@ CREATE TABLE `la_after_sale_ticket` (
   UNIQUE KEY `uk_ticket_sn` (`ticket_sn`),
   UNIQUE KEY `uk_user_submit` (`user_id`,`submit_key`),
   KEY `idx_order_id` (`order_id`),
+  KEY `idx_wedding_id` (`wedding_id`),
   KEY `idx_user_id` (`user_id`),
   KEY `idx_type` (`type`),
   KEY `idx_status` (`status`),
@@ -349,6 +351,8 @@ CREATE TABLE `la_complaint` (
   `close_reason` varchar(255) NOT NULL DEFAULT '' COMMENT '关闭原因',
   `close_time` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '关闭时间',
   `satisfaction` tinyint(1) unsigned NOT NULL DEFAULT '0' COMMENT '满意度评分:0-未评价,1-5星',
+  `is_private` tinyint unsigned NOT NULL DEFAULT '1' COMMENT '是否私密投诉:1=专岗与本人,0=普通',
+  `share_with_partner` tinyint unsigned NOT NULL DEFAULT '0' COMMENT '是否经发起人显式同步伴侣:0=否,1=是',
   `source` tinyint(1) unsigned NOT NULL DEFAULT '1' COMMENT '来源:1-小程序,2-后台,3-电话',
   `create_time` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '创建时间',
   `update_time` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '更新时间',
@@ -1332,6 +1336,8 @@ CREATE TABLE `la_order` (
   `has_changed` tinyint(3) unsigned DEFAULT '0' COMMENT '是否有变更记录：0=否,1=是',
   `change_count` int(10) unsigned DEFAULT '0' COMMENT '变更次数',
   `source` tinyint(3) unsigned NOT NULL DEFAULT '1' COMMENT '订单来源：1=小程序,3=后台,4=服务人员录入',
+  `booking_role` varchar(16) NOT NULL DEFAULT '' COMMENT '下单人婚礼身份:groom/bride/proxy',
+  `proxy_user_id` int unsigned NOT NULL DEFAULT '0' COMMENT '原代办人账号ID',
   `creator_user_id` int unsigned NOT NULL DEFAULT 0 COMMENT '录单用户',
   `staff_submit_key` char(64) DEFAULT NULL COMMENT '本人录单幂等标识',
   `staff_submit_hash` char(64) NOT NULL DEFAULT '' COMMENT '录单内容摘要',
@@ -1364,6 +1370,9 @@ CREATE TABLE IF NOT EXISTS `la_order_receipt_request` (
   `amount` decimal(10,2) NOT NULL,
   `pay_voucher` varchar(512) NOT NULL,
   `collection_owner` tinyint unsigned NOT NULL DEFAULT 2,
+  `payer_user_id` int unsigned NOT NULL DEFAULT '0' COMMENT '实际付款账号ID',
+  `payer_name` varchar(64) NOT NULL DEFAULT '' COMMENT '实际付款人姓名',
+  `payer_verified` tinyint unsigned NOT NULL DEFAULT '1' COMMENT '实际付款人是否已核实',
   `status` tinyint unsigned NOT NULL DEFAULT 0 COMMENT '0待审核，1通过，2驳回',
   `pending_order_id` int unsigned GENERATED ALWAYS AS (CASE WHEN `status` = 0 THEN `order_id` ELSE NULL END) STORED,
   `payment_id` int unsigned NOT NULL DEFAULT 0,
@@ -1612,6 +1621,10 @@ CREATE TABLE `la_payment` (
   `order_id` int(10) unsigned NOT NULL COMMENT '订单ID',
   `order_sn` varchar(32) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '订单编号',
   `user_id` int(10) unsigned NOT NULL COMMENT '用户ID',
+  `payer_user_id` int unsigned NOT NULL DEFAULT '0' COMMENT '实际付款账号ID',
+  `payer_name` varchar(64) NOT NULL DEFAULT '' COMMENT '核实后的实际付款人姓名',
+  `payer_verified` tinyint unsigned NOT NULL DEFAULT '1' COMMENT '实际付款人是否已核实:1=是,0=待核实',
+  `uploader_user_id` int unsigned NOT NULL DEFAULT '0' COMMENT '凭证上传或发起人账号ID',
   `pay_type` tinyint(3) unsigned NOT NULL DEFAULT '1' COMMENT '支付类型：1=定金,2=尾款,3=全款',
   `pay_way` tinyint(3) unsigned NOT NULL DEFAULT '1' COMMENT '支付方式：1=微信，4=线下',
   `collection_owner` tinyint unsigned NOT NULL DEFAULT '1' COMMENT '收款归属：1=平台，2=服务人员代收',
@@ -1634,6 +1647,7 @@ CREATE TABLE `la_payment` (
   UNIQUE KEY `uk_transaction_id` (`transaction_id`),
   KEY `idx_order_id` (`order_id`),
   KEY `idx_user_id` (`user_id`),
+  KEY `idx_payer_user_id` (`payer_user_id`),
   KEY `idx_pay_status` (`pay_status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='支付记录表';
 CREATE TABLE `la_refund` (
@@ -1643,6 +1657,9 @@ CREATE TABLE `la_refund` (
   `order_id` int(10) unsigned NOT NULL COMMENT '订单ID',
   `payment_id` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '支付记录ID',
   `user_id` int(10) unsigned NOT NULL COMMENT '用户ID',
+  `applicant_user_id` int unsigned NOT NULL DEFAULT '0' COMMENT '实际发起退款申请人ID',
+  `objection_paused` tinyint unsigned NOT NULL DEFAULT '0' COMMENT '是否因异议暂停执行:0=否,1=是',
+  `active_objection_id` int unsigned NOT NULL DEFAULT '0' COMMENT '当前生效异议ID',
   `refund_type` tinyint(3) unsigned NOT NULL DEFAULT '1' COMMENT '退款类型：1=用户申请,2=管理员操作,3=系统自动',
   `refund_amount` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '退款金额',
   `actual_refund_amount` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '实际退款金额',
@@ -1661,7 +1678,8 @@ CREATE TABLE `la_refund` (
   UNIQUE KEY `uk_refund_sn` (`refund_sn`),
   KEY `idx_order_id` (`order_id`),
   KEY `idx_user_id` (`user_id`),
-  KEY `idx_refund_status` (`refund_status`)
+  KEY `idx_refund_status` (`refund_status`),
+  KEY `idx_objection_paused` (`objection_paused`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='退款记录表';
 CREATE TABLE `la_refund_item` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT COMMENT '主键ID',
@@ -1669,6 +1687,8 @@ CREATE TABLE `la_refund_item` (
   `refund_id` int(10) unsigned NOT NULL COMMENT '退款单ID',
   `order_id` int(10) unsigned NOT NULL COMMENT '订单ID',
   `payment_id` int(10) unsigned NOT NULL COMMENT '支付记录ID',
+  `payer_user_id` int unsigned NOT NULL DEFAULT '0' COMMENT '原支付实际付款账号ID',
+  `payer_name` varchar(64) NOT NULL DEFAULT '' COMMENT '原支付实际付款人姓名',
   `pay_way` tinyint(3) unsigned NOT NULL DEFAULT '0' COMMENT '支付方式：1=微信，4=线下',
   `pay_terminal` tinyint(3) unsigned NOT NULL DEFAULT '0' COMMENT '支付终端',
   `refund_amount` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '子项退款金额',
@@ -1732,6 +1752,8 @@ CREATE TABLE `la_review` (
   `is_top` tinyint(1) unsigned NOT NULL DEFAULT '0' COMMENT '是否置顶',
   `top_time` int(11) unsigned NOT NULL DEFAULT '0' COMMENT '置顶时间',
   `status` tinyint(1) unsigned NOT NULL DEFAULT '0' COMMENT '状态 0待审核 1已通过 2已拒绝',
+  `is_primary` tinyint unsigned NOT NULL DEFAULT '1' COMMENT '是否本单主评分:1=主评计分,0=补充印象',
+  `primary_item_key` varchar(40) DEFAULT NULL COMMENT '审核通过主评唯一键(order_id:order_item_id)',
   `reject_reason` varchar(255) NOT NULL DEFAULT '' COMMENT '拒绝原因',
   `security_remark` varchar(255) NOT NULL DEFAULT '' COMMENT '内容安全备注（微信命中/高风险强制审核原因）',
   `review_type` tinyint(1) unsigned NOT NULL DEFAULT '1' COMMENT '评价类型 1文字 2图文 3视频',
@@ -1751,6 +1773,7 @@ CREATE TABLE `la_review` (
   KEY `idx_status` (`status`),
   KEY `idx_score` (`score`),
   KEY `idx_is_top` (`is_top`),
+  UNIQUE KEY `uk_primary_item_key` (`primary_item_key`),
   KEY `idx_create_time` (`create_time`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='评价主表';
 CREATE TABLE `la_review_like` (
@@ -4497,3 +4520,197 @@ CREATE TABLE `la_order_wedding_collaborator` (
   KEY `idx_staff_order` (`staff_id`, `order_id`),
   KEY `idx_order_id` (`order_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='订单婚礼增派协同人员索引表';
+
+CREATE TABLE `la_partner_relationship` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `relation_no` varchar(32) NOT NULL COMMENT '伴侣关系编号',
+  `status` tinyint unsigned NOT NULL DEFAULT '1' COMMENT '1=有效,2=争议冻结,3=已解除',
+  `confirmed_at` int unsigned NOT NULL DEFAULT '0' COMMENT '双方确认时间',
+  `ended_at` int unsigned NOT NULL DEFAULT '0' COMMENT '解除时间',
+  `ended_by_user_id` int unsigned NOT NULL DEFAULT '0' COMMENT '解除发起人',
+  `end_reason` varchar(255) NOT NULL DEFAULT '' COMMENT '解除原因',
+  `create_time` int unsigned NOT NULL DEFAULT '0',
+  `update_time` int unsigned NOT NULL DEFAULT '0',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_relation_no` (`relation_no`),
+  KEY `idx_status` (`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='伴侣关系表';
+
+CREATE TABLE `la_partner_member` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `relationship_id` int unsigned NOT NULL COMMENT '伴侣关系ID',
+  `user_id` int unsigned NOT NULL COMMENT '账号ID',
+  `active_user_id` int unsigned DEFAULT NULL COMMENT '有效关系唯一约束占位(退出后置NULL)',
+  `status` tinyint unsigned NOT NULL DEFAULT '1' COMMENT '1=有效,2=争议冻结,3=已退出',
+  `confirmed_at` int unsigned NOT NULL DEFAULT '0',
+  `ended_at` int unsigned NOT NULL DEFAULT '0',
+  `create_time` int unsigned NOT NULL DEFAULT '0',
+  `update_time` int unsigned NOT NULL DEFAULT '0',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_rel_user` (`relationship_id`,`user_id`),
+  UNIQUE KEY `uk_active_user` (`active_user_id`),
+  KEY `idx_user_status` (`user_id`,`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='伴侣关系成员表';
+
+CREATE TABLE `la_wedding` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `wedding_no` varchar(32) NOT NULL COMMENT '婚礼编号',
+  `relationship_id` int unsigned NOT NULL DEFAULT '0' COMMENT '关联伴侣关系ID',
+  `event_type` varchar(24) NOT NULL DEFAULT 'main' COMMENT '宴席类型:main/return/other',
+  `title` varchar(80) NOT NULL DEFAULT '' COMMENT '婚礼名称',
+  `event_date` date DEFAULT NULL COMMENT '婚期',
+  `venue_name` varchar(150) NOT NULL DEFAULT '' COMMENT '主婚宴场地',
+  `lead_advisor_id` int unsigned NOT NULL DEFAULT '0' COMMENT '主顾问ID',
+  `lead_staff_id` int unsigned NOT NULL DEFAULT '0' COMMENT '总负责人服务人员ID',
+  `lifecycle_status` varchar(24) NOT NULL DEFAULT 'booking' COMMENT 'booking/preparing/wedding_day/post_wedding/closed',
+  `dispute_status` tinyint unsigned NOT NULL DEFAULT '0' COMMENT '0=正常,1=争议冻结',
+  `dispute_reason` varchar(255) NOT NULL DEFAULT '',
+  `version` int unsigned NOT NULL DEFAULT '1',
+  `create_time` int unsigned NOT NULL DEFAULT '0',
+  `update_time` int unsigned NOT NULL DEFAULT '0',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_wedding_no` (`wedding_no`),
+  KEY `idx_relationship` (`relationship_id`),
+  KEY `idx_event_date` (`event_date`),
+  KEY `idx_lead_advisor` (`lead_advisor_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='婚礼业务主体表';
+
+CREATE TABLE `la_wedding_member` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `wedding_id` int unsigned NOT NULL COMMENT '婚礼ID',
+  `seat_role` varchar(16) NOT NULL COMMENT 'groom/bride/proxy',
+  `active_seat_key` varchar(40) DEFAULT NULL COMMENT '新郎新娘每场唯一有效席位键',
+  `active_user_key` varchar(40) DEFAULT NULL COMMENT '同账号同场禁止兼占新郎新娘键',
+  `user_id` int unsigned NOT NULL DEFAULT '0' COMMENT '账号ID(0=占位未认领)',
+  `member_status` varchar(20) NOT NULL DEFAULT 'placeholder' COMMENT 'placeholder/invited/joined/handover_done/disputed/exited',
+  `display_name` varchar(64) NOT NULL DEFAULT '' COMMENT '婚礼称呼姓名',
+  `contact_mobile` varchar(32) NOT NULL DEFAULT '' COMMENT '本场联系电话',
+  `is_primary_contact` tinyint unsigned NOT NULL DEFAULT '0' COMMENT '是否主联系人',
+  `granted_scopes` varchar(255) NOT NULL DEFAULT '' COMMENT '代办接管后另授有限权限',
+  `grant_expire_time` int unsigned NOT NULL DEFAULT '0' COMMENT '另授截止时间',
+  `source` varchar(24) NOT NULL DEFAULT 'booking' COMMENT 'booking/invite/staff_claim/admin_invite/legacy_compat/admin_override',
+  `joined_at` int unsigned NOT NULL DEFAULT '0',
+  `exited_at` int unsigned NOT NULL DEFAULT '0',
+  `exit_reason` varchar(255) NOT NULL DEFAULT '',
+  `create_time` int unsigned NOT NULL DEFAULT '0',
+  `update_time` int unsigned NOT NULL DEFAULT '0',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_active_seat` (`active_seat_key`),
+  UNIQUE KEY `uk_active_wedding_user` (`active_user_key`),
+  KEY `idx_wedding_role` (`wedding_id`,`seat_role`,`member_status`),
+  KEY `idx_user_status` (`user_id`,`member_status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='婚礼成员席位与代办表';
+
+CREATE TABLE `la_wedding_order` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `wedding_id` int unsigned NOT NULL,
+  `order_id` int unsigned NOT NULL,
+  `active_order_id` int unsigned DEFAULT NULL COMMENT '每笔订单最多归属一场有效婚礼',
+  `link_status` tinyint unsigned NOT NULL DEFAULT '1' COMMENT '1=有效,0=历史解除',
+  `link_source` varchar(24) NOT NULL DEFAULT 'booking',
+  `linked_by_user_id` int unsigned NOT NULL DEFAULT '0',
+  `linked_by_admin_id` int unsigned NOT NULL DEFAULT '0',
+  `linked_at` int unsigned NOT NULL DEFAULT '0',
+  `unlinked_at` int unsigned NOT NULL DEFAULT '0',
+  `create_time` int unsigned NOT NULL DEFAULT '0',
+  `update_time` int unsigned NOT NULL DEFAULT '0',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_active_order` (`active_order_id`),
+  KEY `idx_wedding_status` (`wedding_id`,`link_status`),
+  KEY `idx_order_id` (`order_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='婚礼与订单关联表';
+
+CREATE TABLE `la_wedding_invitation` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `invite_code` varchar(24) NOT NULL COMMENT '邀请口令/码',
+  `wedding_id` int unsigned NOT NULL,
+  `order_id` int unsigned NOT NULL DEFAULT '0',
+  `invite_kind` varchar(24) NOT NULL DEFAULT 'partner' COMMENT 'partner/dual_claim/admin_invite',
+  `target_role` varchar(16) NOT NULL DEFAULT 'any' COMMENT 'groom/bride/any',
+  `expected_mobile` varchar(32) NOT NULL DEFAULT '' COMMENT '定向核验手机号',
+  `expected_name` varchar(64) NOT NULL DEFAULT '',
+  `inviter_type` varchar(16) NOT NULL DEFAULT 'user' COMMENT 'user/proxy/staff/admin',
+  `inviter_id` int unsigned NOT NULL DEFAULT '0',
+  `status` varchar(20) NOT NULL DEFAULT 'sent' COMMENT 'sent/opened/accepted/rejected/revoked/expired/conflict',
+  `groom_claimed_user_id` int unsigned NOT NULL DEFAULT '0',
+  `bride_claimed_user_id` int unsigned NOT NULL DEFAULT '0',
+  `claimed_user_id` int unsigned NOT NULL DEFAULT '0',
+  `claimed_role` varchar(16) NOT NULL DEFAULT '',
+  `conflict_reason` varchar(255) NOT NULL DEFAULT '',
+  `expire_time` int unsigned NOT NULL DEFAULT '0',
+  `opened_at` int unsigned NOT NULL DEFAULT '0',
+  `handled_at` int unsigned NOT NULL DEFAULT '0',
+  `create_time` int unsigned NOT NULL DEFAULT '0',
+  `update_time` int unsigned NOT NULL DEFAULT '0',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_invite_code` (`invite_code`),
+  KEY `idx_wedding_status` (`wedding_id`,`status`),
+  KEY `idx_order_status` (`order_id`,`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='婚礼邀请与双人认领卡表';
+
+CREATE TABLE `la_refund_objection` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `objection_sn` varchar(32) NOT NULL,
+  `refund_id` int unsigned NOT NULL,
+  `order_id` int unsigned NOT NULL,
+  `wedding_id` int unsigned NOT NULL DEFAULT '0',
+  `user_id` int unsigned NOT NULL COMMENT '异议提交账号ID',
+  `status` varchar(24) NOT NULL DEFAULT 'pending' COMMENT 'pending/verifying/escalated/resolved_resume/resolved_reject/cancelled',
+  `reason` varchar(500) NOT NULL DEFAULT '',
+  `evidence_images` text COMMENT '证据图片JSON',
+  `shift_snapshot` text COMMENT '提交时客服班次快照JSON',
+  `submitted_at` int unsigned NOT NULL DEFAULT '0',
+  `first_response_deadline` int unsigned NOT NULL DEFAULT '0',
+  `verify_deadline` int unsigned NOT NULL DEFAULT '0',
+  `first_responded_at` int unsigned NOT NULL DEFAULT '0',
+  `resolved_at` int unsigned NOT NULL DEFAULT '0',
+  `escalated_at` int unsigned NOT NULL DEFAULT '0',
+  `escalate_admin_id` int unsigned NOT NULL DEFAULT '0',
+  `handler_admin_id` int unsigned NOT NULL DEFAULT '0',
+  `resolution_note` varchar(500) NOT NULL DEFAULT '',
+  `create_time` int unsigned NOT NULL DEFAULT '0',
+  `update_time` int unsigned NOT NULL DEFAULT '0',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_objection_sn` (`objection_sn`),
+  KEY `idx_refund_status` (`refund_id`,`status`),
+  KEY `idx_order_id` (`order_id`),
+  KEY `idx_deadlines` (`status`,`first_response_deadline`,`verify_deadline`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='退款一键异议与客服班次SLA表';
+
+CREATE TABLE `la_wedding_audit_log` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `wedding_id` int unsigned NOT NULL DEFAULT '0',
+  `order_id` int unsigned NOT NULL DEFAULT '0',
+  `target_type` varchar(32) NOT NULL,
+  `target_id` int unsigned NOT NULL DEFAULT '0',
+  `action` varchar(40) NOT NULL,
+  `operator_type` varchar(16) NOT NULL,
+  `operator_id` int unsigned NOT NULL DEFAULT '0',
+  `before_snapshot` text,
+  `after_snapshot` text,
+  `reason` varchar(500) NOT NULL DEFAULT '',
+  `evidence_json` text,
+  `create_time` int unsigned NOT NULL DEFAULT '0',
+  PRIMARY KEY (`id`),
+  KEY `idx_wedding_time` (`wedding_id`,`create_time`),
+  KEY `idx_target` (`target_type`,`target_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='婚礼关系与交易保护审计日志表';
+
+INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`icon`,`sort`,`perms`,`paths`,`component`,`selected`,`params`,`is_cache`,`is_show`,`is_disable`,`create_time`,`update_time`)
+SELECT MIN(`id`),'A','退款异议列表','',0,'ops.refund/objectionLists','','','','',0,0,0,1776200000,1776200000 FROM `la_system_menu` WHERE `perms`='ops.refund/lists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS e WHERE e.`perms`='ops.refund/objectionLists');
+INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`icon`,`sort`,`perms`,`paths`,`component`,`selected`,`params`,`is_cache`,`is_show`,`is_disable`,`create_time`,`update_time`)
+SELECT MIN(`id`),'A','退款异议首次响应','',0,'ops.refund/objectionRespond','','','','',0,0,0,1776200000,1776200000 FROM `la_system_menu` WHERE `perms`='ops.refund/lists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS e WHERE e.`perms`='ops.refund/objectionRespond');
+INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`icon`,`sort`,`perms`,`paths`,`component`,`selected`,`params`,`is_cache`,`is_show`,`is_disable`,`create_time`,`update_time`)
+SELECT MIN(`id`),'A','退款异议核实裁定','',0,'ops.refund/objectionResolve','','','','',0,0,0,1776200000,1776200000 FROM `la_system_menu` WHERE `perms`='ops.refund/lists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS e WHERE e.`perms`='ops.refund/objectionResolve');
+INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`icon`,`sort`,`perms`,`paths`,`component`,`selected`,`params`,`is_cache`,`is_show`,`is_disable`,`create_time`,`update_time`)
+SELECT MIN(`id`),'A','查看客服班次SLA','',0,'ops.refund/slaConfig','','','','',0,0,0,1776200000,1776200000 FROM `la_system_menu` WHERE `perms`='ops.refund/lists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS e WHERE e.`perms`='ops.refund/slaConfig');
+INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`icon`,`sort`,`perms`,`paths`,`component`,`selected`,`params`,`is_cache`,`is_show`,`is_disable`,`create_time`,`update_time`)
+SELECT MIN(`id`),'A','保存客服班次SLA','',0,'ops.refund/saveSlaConfig','','','','',0,0,0,1776200000,1776200000 FROM `la_system_menu` WHERE `perms`='ops.refund/lists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS e WHERE e.`perms`='ops.refund/saveSlaConfig');
+INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`icon`,`sort`,`perms`,`paths`,`component`,`selected`,`params`,`is_cache`,`is_show`,`is_disable`,`create_time`,`update_time`)
+SELECT MIN(`id`),'A','婚礼列表查询','',0,'ops.wedding/lists','','','','',0,0,0,1776200000,1776200000 FROM `la_system_menu` WHERE `perms`='ops.order/lists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS e WHERE e.`perms`='ops.wedding/lists');
+INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`icon`,`sort`,`perms`,`paths`,`component`,`selected`,`params`,`is_cache`,`is_show`,`is_disable`,`create_time`,`update_time`)
+SELECT MIN(`id`),'A','婚礼关系与资金详情','',0,'ops.wedding/detail','','','','',0,0,0,1776200000,1776200000 FROM `la_system_menu` WHERE `perms`='ops.order/lists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS e WHERE e.`perms`='ops.wedding/detail');
+INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`icon`,`sort`,`perms`,`paths`,`component`,`selected`,`params`,`is_cache`,`is_show`,`is_disable`,`create_time`,`update_time`)
+SELECT MIN(`id`),'A','代发双人邀请','',0,'ops.wedding/createInvite','','','','',0,0,0,1776200000,1776200000 FROM `la_system_menu` WHERE `perms`='ops.order/lists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS e WHERE e.`perms`='ops.wedding/createInvite');
+INSERT INTO `la_system_menu` (`pid`,`type`,`name`,`icon`,`sort`,`perms`,`paths`,`component`,`selected`,`params`,`is_cache`,`is_show`,`is_disable`,`create_time`,`update_time`)
+SELECT MIN(`id`),'A','婚礼关系审计纠偏','',0,'ops.wedding/correctRelation','','','','',0,0,0,1776200000,1776200000 FROM `la_system_menu` WHERE `perms`='ops.order/lists' HAVING MIN(`id`) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT `perms` FROM `la_system_menu`) AS e WHERE e.`perms`='ops.wedding/correctRelation');

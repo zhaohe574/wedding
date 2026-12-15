@@ -20,6 +20,7 @@ use app\common\enum\YesNoEnum;
 use app\common\model\order\Order;
 use app\common\model\pay\PayWay;
 use app\common\service\StaffSettlementRepayService;
+use app\common\service\WeddingAccessService;
 
 
 /**
@@ -45,16 +46,16 @@ class PaymentLogic extends BaseLogic
             $order = [];
             switch ($params['from']) {
                 case 'order':
-                    $orderModel = Order::where('user_id', (int)$userId)
-                        ->where('id', (int)$params['order_id'])
-                        ->find();
+                    $access = WeddingAccessService::canAccessOrder((int)$userId, (int)$params['order_id']);
+                    if (!$access['allowed'] || !$access['can_pay']) {
+                        throw new \Exception($access['allowed'] ? '当前身份暂无该订单的支付权限' : '订单不存在');
+                    }
+                    $orderModel = Order::where('id', (int)$params['order_id'])->find();
                     if (!$orderModel) {
                         throw new \Exception('订单不存在');
                     }
                     Order::syncExpiredAutoCancel($orderModel);
-                    $orderModel = Order::where('user_id', (int)$userId)
-                        ->where('id', (int)$params['order_id'])
-                        ->find();
+                    $orderModel = Order::where('id', (int)$params['order_id'])->find();
                     if (!$orderModel) {
                         throw new \Exception('订单不存在');
                     }

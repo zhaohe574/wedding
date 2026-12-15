@@ -345,9 +345,28 @@ class WechatNotificationService
             if ($type === 'staff_dynamic') $query->where('user_type', Dynamic::USER_TYPE_STAFF);
             return (int)$query->value('staff_id') === $staffId;
         }
+        if (in_array($type, ['wedding_invite', 'wedding_claim', 'relation_verify', 'my_funding'], true)) {
+            return !$staffAudience;
+        }
+        if ($type === 'refund_objection') {
+            $objOrderId = (int)\think\facade\Db::name('refund_objection')->where('id', $id)->value('order_id');
+            if ($objOrderId <= 0) return false;
+            return !$staffAudience && WeddingAccessService::canAccessOrder($userId, $objOrderId)['allowed'];
+        }
         if (in_array($type, ['complaint', 'callback'], true)) {
-            $model = $type === 'complaint' ? \app\common\model\aftersale\Complaint::class : \app\common\model\aftersale\ServiceCallback::class;
-            return !$staffAudience && (int)$model::where('id', $id)->value('user_id') === $userId;
+            if ($staffAudience) return false;
+            if ($type === 'complaint') {
+                $complaint = \app\common\model\aftersale\Complaint::find($id);
+                if (!$complaint) return false;
+                if ((int)$complaint->user_id === $userId) return true;
+                return (int)($complaint->share_with_partner ?? 0) === 1
+                    && (int)$complaint->order_id > 0
+                    && WeddingAccessService::canAccessOrder($userId, (int)$complaint->order_id)['can_edit_prep'];
+            }
+            $cb = \app\common\model\aftersale\ServiceCallback::find($id);
+            if (!$cb) return false;
+            if ((int)$cb->user_id === $userId) return true;
+            return (int)$cb->order_id > 0 && WeddingAccessService::canAccessOrder($userId, (int)$cb->order_id)['can_view_order'];
         }
         if ($type === 'dynamic') return Dynamic::where('id', $id)->where('status', Dynamic::STATUS_PUBLISHED)->count() > 0;
         if ($type === 'article') return Article::where('id', $id)->where('is_show', 1)->count() > 0;
@@ -368,7 +387,8 @@ class WechatNotificationService
                 return false;
             }
             if (!$staffAudience) {
-                return (int)$ticket->user_id === $userId;
+                if ((int)$ticket->user_id === $userId) return true;
+                return (int)$ticket->order_id > 0 && WeddingAccessService::canAccessOrder($userId, (int)$ticket->order_id)['can_view_order'];
             }
             $admins = array_merge((array)ConfigService::get('customer_service', 'aftersale_admin_ids', []),
                 [(int)$ticket->assign_admin_id]);
@@ -389,7 +409,8 @@ class WechatNotificationService
             if (!$task) return false;
             return (int)($task['user_id'] ?? 0) === $userId;
         }
-        if (in_array($type, ['refund', 'refund_apply'], true)) {
+        $isRefundType = in_array($type, ['refund', 'refund_apply'], true);
+        if ($isRefundType) {
             $id = (int)\app\common\model\order\Refund::where('id', $id)->value('order_id');
         } elseif ($type === 'pause') {
             $id = (int)\app\common\model\order\OrderPause::where('id', $id)->value('order_id');
@@ -399,7 +420,13 @@ class WechatNotificationService
             return false;
         }
         if (!$staffAudience) {
-            return (int)\app\common\model\order\Order::where('id', $id)->value('user_id') === $userId;
+            $access = WeddingAccessService::canAccessOrder($userId, $id);
+            if (!$access['allowed']) return false;
+            // 已退出的出资人仅允许接收退款类消息，禁止接收未来共同筹备/改期/订单日常消息
+            if ($access['scope'] === 'payer_readonly' && !$isRefundType) {
+                return false;
+            }
+            return true;
         }
         $staffId = StaffService::getStaffIdByUserId($userId);
         if ($staffId <= 0) return false;

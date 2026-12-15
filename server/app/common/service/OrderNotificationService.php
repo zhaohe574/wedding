@@ -570,8 +570,12 @@ class OrderNotificationService
         $orderData['pay_time'] = date('Y-m-d H:i');
         $orderData['store_name'] = '格林社婚礼';
 
-        if ((int)$order->user_id > 0) {
-            StationNotificationService::send((int)$order->user_id,
+        $recipients = WeddingAccessService::getOrderRecipientUserIds($orderId, 'general');
+        if (empty($recipients) && (int)$order->user_id > 0) {
+            $recipients = [(int)$order->user_id];
+        }
+        foreach ($recipients as $recipientUid) {
+            StationNotificationService::send($recipientUid,
                 Notification::TYPE_ORDER,
                 $stageText['user_title'],
                 sprintf($stageText['user_content'], (string)$order->order_sn, $serviceName, $serviceDate),
@@ -580,7 +584,7 @@ class OrderNotificationService
                 0,
                 [
                     'event' => 'notifyUserAndStaffOnPaymentSuccess',
-                    'instance' => json_encode([$orderId, $payType]),
+                    'instance' => json_encode([$orderId, $payType, $recipientUid]),
                     'scene' => 'order_pay',
                     'skip_mnp' => true,
                     'data' => $orderData,
@@ -1331,8 +1335,12 @@ class OrderNotificationService
         $refundData['refund_time'] = date('Y-m-d H:i');
         $refundData['refund_reason'] = trim((string)($refund->refund_reason ?? '')) ?: '订单退款申请';
 
-        if ((int)$refund->user_id > 0) {
-            StationNotificationService::send((int)$refund->user_id,
+        $refundRecipients = WeddingAccessService::getOrderRecipientUserIds((int)$refund->order_id, 'refund');
+        if (empty($refundRecipients) && (int)$refund->user_id > 0) {
+            $refundRecipients = [(int)$refund->user_id];
+        }
+        foreach ($refundRecipients as $recipientUid) {
+            StationNotificationService::send($recipientUid,
                 Notification::TYPE_ORDER,
                 $refundTypeText,
                 $content,
@@ -1341,7 +1349,7 @@ class OrderNotificationService
                 0,
                 [
                     'event' => 'notifyUserAndStaffOnRefundApplied',
-                    'instance' => json_encode([(int)$refund->order_id, $refundId]),
+                    'instance' => json_encode([(int)$refund->order_id, $refundId, $recipientUid]),
                     'scene' => 'refund_update',
                     'skip_mnp' => true,
                     'data' => $refundData,
@@ -1370,7 +1378,12 @@ class OrderNotificationService
         $refundData['refund_time'] = date('Y-m-d H:i');
         $refundData['refund_reason'] = '退款审核已通过，正在安排打款';
 
-        StationNotificationService::send((int)$refund->user_id,
+        $recipients = WeddingAccessService::getOrderRecipientUserIds((int)$refund->order_id, 'refund');
+        if (empty($recipients) && (int)$refund->user_id > 0) {
+            $recipients = [(int)$refund->user_id];
+        }
+        foreach ($recipients as $recipientUid) {
+            StationNotificationService::send($recipientUid,
                 Notification::TYPE_ORDER,
                 '退款审核已通过',
                 sprintf('退款单%s审核已通过，金额%.2f元。', (string)$refund->refund_sn, (float)$refund->refund_amount),
@@ -1379,10 +1392,11 @@ class OrderNotificationService
                 0,
                 [
                     'event' => 'notifyUserOnRefundApproved',
-                    'instance' => json_encode([(int)$refund->order_id, $refundId]),
+                    'instance' => json_encode([(int)$refund->order_id, $refundId, $recipientUid]),
                     'scene' => 'refund_update',
                     'data' => $refundData,
                 ]);
+        }
     }
 
     /**

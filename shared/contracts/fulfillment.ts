@@ -59,3 +59,4 @@ export const notificationAliases = {
 export type NotificationTarget = typeof notificationAliases[keyof typeof notificationAliases]
     | 'staff_order' | 'pause' | 'complaint' | 'callback' | 'article' | 'activity' | 'activity_registration'
     | 'waitlist' | 'staff_order_list' | 'staff_schedule' | 'staff_dynamic' | 'staff_work' | 'staff_certificate'
+    | 'wedding_invite' | 'wedding_claim' | 'my_funding' | 'refund_objection' | 'relation_verify'

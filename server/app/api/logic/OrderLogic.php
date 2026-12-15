@@ -320,7 +320,11 @@ class OrderLogic extends BaseLogic
      */
     public static function getUserOrders(int $userId, array $params): array
     {
-        $query = Order::where('user_id', $userId)
+        $accessibleIds = \app\common\service\WeddingAccessService::getAccessibleOrderIds($userId, false);
+        if (empty($accessibleIds)) {
+            return ['data' => [], 'total' => 0, 'per_page' => (int)($params['page_size'] ?? 10), 'current_page' => 1, 'last_page' => 1];
+        }
+        $query = Order::whereIn('id', $accessibleIds)
             ->where('order_status', '<>', Order::STATUS_USER_DELETED);
 
         // 状态筛选
@@ -404,6 +408,11 @@ class OrderLogic extends BaseLogic
      */
     public static function getOrderDetail(int $orderId, int $userId): ?array
     {
+        $access = \app\common\service\WeddingAccessService::canAccessOrder($userId, $orderId);
+        if (!$access['allowed'] || !$access['can_view_order']) {
+            return null;
+        }
+
         $order = Order::with([
             'items' => function ($query) {
                 $query->with(['staff' => function ($q) {
@@ -416,7 +425,7 @@ class OrderLogic extends BaseLogic
             'logs' => function ($query) {
                 $query->order('create_time', 'desc')->limit(10);
             }
-        ])->where('user_id', $userId)->find($orderId);
+        ])->find($orderId);
 
         if (!$order) {
             return null;
@@ -439,7 +448,7 @@ class OrderLogic extends BaseLogic
                 'logs' => function ($query) {
                     $query->order('create_time', 'desc')->limit(10);
                 }
-            ])->where('user_id', $userId)->find($orderId);
+            ])->find($orderId);
             if (!$order) {
                 return null;
             }
@@ -473,7 +482,16 @@ class OrderLogic extends BaseLogic
         );
         $data['refundable_amount'] = OrderRefundService::getRefundableAmount((int)$order->id);
         $data['refund_apply_amount'] = $data['refundable_amount'];
-        $data['can_user_refund'] = OrderRefundService::canUserApplyRefund($order);
+        $data['can_user_refund'] = $access['can_high_risk'] && OrderRefundService::canUserApplyRefund($order);
+        $data['access'] = $access;
+        $data['wedding_id'] = (int)$access['wedding_id'];
+        // 出资只读视角脱敏其他付款人的完整流水明细，仅保留本人出资记录
+        if ($access['scope'] === 'payer_readonly' && is_array($data['payments'] ?? null)) {
+            $data['payments'] = array_values(array_filter($data['payments'], static function ($p) use ($userId): bool {
+                $pid = (int)($p['payer_user_id'] ?? 0) ?: (int)($p['user_id'] ?? 0);
+                return $pid === $userId;
+            }));
+        }
         $data['pending_reselect_items'] = self::extractPendingReselectItems(
             $data,
             is_array($data['items'] ?? null) ? $data['items'] : []
@@ -1163,7 +1181,15 @@ class OrderLogic extends BaseLogic
      */
     public static function cancelOrder(int $orderId, int $userId, string $reason = ''): array
     {
-        $order = Order::where('user_id', $userId)->find($orderId);
+        $access = \app\common\service\WeddingAccessService::canAccessOrder($userId, $orderId);
+        if (!$access['allowed'] || !$access['can_high_risk']) {
+            return [
+                'success' => false,
+                'message' => $access['is_disputed'] ? '当前婚礼处于关系核实冻结中，暂不可取消订单' : ($access['allowed'] ? '当前身份无权取消该订单' : '订单不存在'),
+                'error_code' => $access['allowed'] ? ErrorCodeEnum::ORDER_STATUS_INVALID : ErrorCodeEnum::ORDER_NOT_FOUND,
+            ];
+        }
+        $order = Order::find($orderId);
         if (!$order) {
             return ['success' => false, 'message' => '订单不存在', 'error_code' => ErrorCodeEnum::ORDER_NOT_FOUND];
         }
@@ -1173,6 +1199,18 @@ class OrderLogic extends BaseLogic
         }
 
         [$success, $message] = Order::cancelOrder($orderId, $userId, OrderLog::OPERATOR_USER, $reason);
+        if ($success && (int)$access['partner_user_id'] > 0) {
+            \app\common\service\StationNotificationService::send(
+                (int)$access['partner_user_id'],
+                \app\common\model\notification\Notification::TYPE_ORDER,
+                '伴侣已取消婚礼订单',
+                sprintf('订单 %s 已被伴侣取消%s，请及时核对。', (string)$order->order_sn, trim($reason) !== '' ? '（原因：' . trim($reason) . '）' : ''),
+                'order',
+                $orderId,
+                $userId,
+                ['event' => 'partner_order_cancelled', 'instance' => $orderId . ':' . $access['partner_user_id']]
+            );
+        }
         return [
             'success' => $success,
             'message' => $message,
@@ -1188,7 +1226,11 @@ class OrderLogic extends BaseLogic
      */
     public static function confirmComplete(int $orderId, int $userId): array
     {
-        $order = Order::where('user_id', $userId)->find($orderId);
+        $access = \app\common\service\WeddingAccessService::canAccessOrder($userId, $orderId);
+        if (!$access['allowed'] || !$access['can_edit_prep']) {
+            return ['success' => false, 'message' => '订单不存在', 'error_code' => ErrorCodeEnum::ORDER_NOT_FOUND];
+        }
+        $order = Order::find($orderId);
         if (!$order) {
             return ['success' => false, 'message' => '订单不存在', 'error_code' => ErrorCodeEnum::ORDER_NOT_FOUND];
         }
@@ -1265,16 +1307,18 @@ class OrderLogic extends BaseLogic
      */
     public static function getPayInfo(int $orderId, int $userId): ?array
     {
-        $order = Order::where('user_id', $userId)
-            ->where('order_status', '<>', Order::STATUS_USER_DELETED)
+        $access = \app\common\service\WeddingAccessService::canAccessOrder($userId, $orderId);
+        if (!$access['allowed'] || !$access['can_view_order']) {
+            return null;
+        }
+        $order = Order::where('order_status', '<>', Order::STATUS_USER_DELETED)
             ->find($orderId);
         if (!$order) {
             return null;
         }
 
         if (Order::syncExpiredAutoCancel($order)) {
-            $order = Order::where('user_id', $userId)
-                ->where('order_status', '<>', Order::STATUS_USER_DELETED)
+            $order = Order::where('order_status', '<>', Order::STATUS_USER_DELETED)
                 ->find($orderId);
             if (!$order) {
                 return null;
@@ -1359,6 +1403,10 @@ class OrderLogic extends BaseLogic
      */
     public static function getRefundDetail(int $orderId, int $userId): ?array
     {
+        $access = \app\common\service\WeddingAccessService::canAccessOrder($userId, $orderId);
+        if (!$access['allowed'] || !$access['can_view_order']) {
+            return null;
+        }
         $refundQuery = Refund::where('order_id', $orderId);
         if (RefundItem::isTableReady()) {
             $refundQuery = $refundQuery->with([
@@ -1369,7 +1417,6 @@ class OrderLogic extends BaseLogic
         }
 
         $refund = $refundQuery
-            ->where('user_id', $userId)
             ->order('id', 'desc')
             ->find();
 
@@ -1382,6 +1429,12 @@ class OrderLogic extends BaseLogic
         $data['refund_status_desc'] = $refund->refund_status_desc;
         $data['refund_type_desc'] = $refund->refund_type_desc;
         $data['can_confirm_offline'] = (int)$refund->can_confirm_offline;
+        $data['objection_paused'] = (int)($refund->objection_paused ?? 0) === 1;
+        $data['active_objection_id'] = (int)($refund->active_objection_id ?? 0);
+        $data['objection'] = \app\common\service\RefundObjectionService::detailByRefund((int)$refund->id, $userId, false);
+        $data['can_object_refund'] = $access['can_object_refund']
+            && in_array((int)$refund->refund_status, [Refund::STATUS_PENDING, Refund::STATUS_APPROVED, Refund::STATUS_PROCESSING], true)
+            && !(bool)$data['objection_paused'];
         return $data;
     }
 
@@ -1392,6 +1445,7 @@ class OrderLogic extends BaseLogic
      */
     public static function getUserOrderStatistics(int $userId): array
     {
+        $accessibleIds = \app\common\service\WeddingAccessService::getAccessibleOrderIds($userId, false);
         $counts = [];
         foreach ([
             'pending_confirm' => Order::STATUS_PENDING_CONFIRM,
@@ -1405,7 +1459,11 @@ class OrderLogic extends BaseLogic
             'refunding' => Order::STATUS_REFUNDING,
             'refund' => Order::STATUS_REFUNDED,
         ] as $key => $status) {
-            $query = Order::where('user_id', $userId)
+            if (empty($accessibleIds)) {
+                $counts[$key] = 0;
+                continue;
+            }
+            $query = Order::whereIn('id', $accessibleIds)
                 ->where('order_status', '<>', Order::STATUS_USER_DELETED)
                 ->where('order_status', $status);
             // 全额退款已到账但订单状态尚未同步到「已退款」的脏数据，不再计入「退款中」
@@ -1415,9 +1473,11 @@ class OrderLogic extends BaseLogic
             $counts[$key] = $query->count();
         }
         $counts['pending_service'] = (int)($counts['paid'] ?? 0);
-        $counts['all'] = Order::where('user_id', $userId)
-            ->where('order_status', '<>', Order::STATUS_USER_DELETED)
-            ->count();
+        $counts['all'] = empty($accessibleIds)
+            ? 0
+            : Order::whereIn('id', $accessibleIds)
+                ->where('order_status', '<>', Order::STATUS_USER_DELETED)
+                ->count();
 
         return $counts;
     }

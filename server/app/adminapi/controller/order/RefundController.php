@@ -14,6 +14,7 @@ use app\adminapi\validate\order\RefundValidate;
 use app\common\model\order\OrderItem;
 use app\common\model\order\Refund;
 use app\common\service\OrderRefundService;
+use app\common\service\RefundObjectionService;
 use app\common\service\StaffService;
 
 /**
@@ -126,6 +127,51 @@ class RefundController extends BaseAdminController
         $params['staff_scope_id'] = StaffService::getStaffScopeId($this->adminId, $this->adminInfo);
         $result = RefundLogic::statistics($params);
         return $this->data($result);
+    }
+
+    public function objectionLists()
+    {
+        return $this->data(RefundObjectionService::adminLists($this->request->get()));
+    }
+
+    public function objectionRespond()
+    {
+        try {
+            $id = (int)$this->request->post('id', 0);
+            $note = trim((string)$this->request->post('note', ''));
+            $result = RefundObjectionService::firstRespond($id, $this->adminId, $note);
+            return $this->success('已登记客服首次响应', $result);
+        } catch (\Throwable $e) {
+            return $this->fail($e->getMessage());
+        }
+    }
+
+    public function objectionResolve()
+    {
+        try {
+            $id = (int)$this->request->post('id', 0);
+            $decision = trim((string)$this->request->post('decision', ''));
+            $note = trim((string)$this->request->post('note', ''));
+            $result = RefundObjectionService::resolveObjection($id, $this->adminId, $decision, $note);
+            return $this->success('已提交退款异议核实结论', $result);
+        } catch (\Throwable $e) {
+            return $this->fail($e->getMessage());
+        }
+    }
+
+    public function slaConfig()
+    {
+        return $this->data(RefundObjectionService::getShiftConfig());
+    }
+
+    public function saveSlaConfig()
+    {
+        try {
+            $result = RefundObjectionService::saveShiftConfig($this->request->post());
+            return $this->success('客服班次 SLA 配置已保存', $result);
+        } catch (\Throwable $e) {
+            return $this->fail($e->getMessage());
+        }
     }
 
     /**

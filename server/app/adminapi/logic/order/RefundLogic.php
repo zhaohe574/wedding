@@ -127,6 +127,12 @@ class RefundLogic extends BaseLogic
                 return false;
             }
 
+            if ((int)($refund->objection_paused ?? 0) === 1) {
+                self::setError('该退款存在未核实异议，已暂停执行，请等待客服核实');
+                Db::rollback();
+                return false;
+            }
+
             if (!in_array((int)$refund->refund_status, [Refund::STATUS_APPROVED, Refund::STATUS_PROCESSING], true)) {
                 self::setError('当前状态不允许此操作');
                 Db::rollback();

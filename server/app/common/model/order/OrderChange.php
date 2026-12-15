@@ -467,8 +467,9 @@ class OrderChange extends BaseModel
         $order = Order::with(['items'])->find($orderId);
         
         // 检查订单所有者
-        if ($order->user_id != $userId) {
-            return [false, '无权操作此订单', null];
+        $access = \app\common\service\WeddingAccessService::canAccessOrder($userId, $orderId);
+        if (!$access['allowed'] || !$access['can_high_risk']) {
+            return [false, $access['is_disputed'] ? '当前婚礼处于关系核实冻结中，暂不可申请改期' : '无权操作此订单', null];
         }
 
         // 验证新日期
@@ -484,7 +485,8 @@ class OrderChange extends BaseModel
             $scopeOrderIds = UserBookingConflictService::lockUserScope($userId);
             // 锁内重新加载订单与有效订单项，避免使用事务外的旧快照
             $order = Order::where('id', $orderId)->lock(true)->find();
-            if (!$order || (int)$order->user_id !== $userId) {
+            $lockedAccess = \app\common\service\WeddingAccessService::canAccessOrder($userId, $orderId);
+            if (!$order || !$lockedAccess['allowed'] || !$lockedAccess['can_high_risk']) {
                 throw new \RuntimeException('无权操作此订单');
             }
             if (!in_array((int)$order->order_status, [Order::STATUS_PAID, Order::STATUS_IN_SERVICE], true) || (int)($order->is_paused ?? 0) === 1) {
@@ -563,6 +565,18 @@ class OrderChange extends BaseModel
 
             \app\common\service\OrderNotificationService::recordChange((int)$change->id, 'Applied');
             Db::commit();
+            if ((int)($lockedAccess['partner_user_id'] ?? 0) > 0) {
+                \app\common\service\StationNotificationService::send(
+                    (int)$lockedAccess['partner_user_id'],
+                    \app\common\model\notification\Notification::TYPE_ORDER,
+                    '伴侣已发起订单改期申请',
+                    sprintf('订单 %s 已提交改期申请（%s → %s），请知悉并及时核对。', (string)$order->order_sn, (string)$firstItem->service_date, $newDate),
+                    'change',
+                    (int)$change->id,
+                    $userId,
+                    ['event' => 'partner_order_change_applied', 'instance' => $change->id . ':' . $lockedAccess['partner_user_id']]
+                );
+            }
             return [true, '改期申请已提交，请等待审核', $change];
         } catch (\app\common\exception\UserBookingConflictException $e) {
             Db::rollback();
@@ -602,7 +616,8 @@ class OrderChange extends BaseModel
         }
 
         $order = Order::find($orderId);
-        if ($order->user_id != $userId) {
+        $addAccess = \app\common\service\WeddingAccessService::canAccessOrder($userId, $orderId);
+        if (!$order || !$addAccess['allowed'] || !$addAccess['can_high_risk']) {
             return [false, '无权操作此订单', null];
         }
 
@@ -634,7 +649,8 @@ class OrderChange extends BaseModel
             // 当前读锁定用户订单范围，防止事务快照看不到并发提交的重复预约
             $scopeOrderIds = UserBookingConflictService::lockUserScope($userId);
             $order = Order::where('id', $orderId)->lock(true)->find();
-            if (!$order || (int)$order->user_id !== $userId) {
+            $addLockedAccess = \app\common\service\WeddingAccessService::canAccessOrder($userId, $orderId);
+            if (!$order || !$addLockedAccess['allowed'] || !$addLockedAccess['can_high_risk']) {
                 throw new \RuntimeException('无权操作此订单');
             }
             if (!in_array((int)$order->order_status, [Order::STATUS_PAID, Order::STATUS_IN_SERVICE], true) || (int)($order->is_paused ?? 0) === 1) {

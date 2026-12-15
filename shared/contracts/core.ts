@@ -74,6 +74,10 @@ export interface PaymentReceipt {
     pay_voucher?: string
     transaction_id?: string
     pay_time?: number | string
+    payer_user_id?: number
+    payer_name?: string
+    payer_verified?: number | boolean
+    uploader_user_id?: number
 }
 
 export interface OfflineReceiptRequest {

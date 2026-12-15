@@ -213,7 +213,7 @@ class Payment extends BaseModel
             : time() + ($expireMinutes * 60);
 
         if ($payWay === self::WAY_WECHAT) {
-            $existing = self::where('order_id', $orderId)->where('pay_type', $payType)
+            $existing = self::where('order_id', $orderId)->where('user_id', $userId)->where('pay_type', $payType)
                 ->where('pay_way', $payWay)->where('pay_status', self::STATUS_PENDING)
                 ->where('closed_time', 0)->lock(true)->order('id', 'desc')->find();
             if ($existing) {
@@ -223,11 +223,18 @@ class Payment extends BaseModel
                 return $existing;
             }
         }
+        $payerName = $userId > 0
+            ? (string)(\think\facade\Db::name('user')->where('id', $userId)->value('nickname') ?: '')
+            : '';
         return self::create([
             'payment_sn' => self::generatePaymentSn(),
             'order_id' => $orderId,
             'order_sn' => $orderSn,
             'user_id' => $userId,
+            'payer_user_id' => $userId,
+            'payer_name' => mb_substr($payerName, 0, 64),
+            'payer_verified' => $payWay === self::WAY_WECHAT ? 1 : ($userId > 0 ? 1 : 0),
+            'uploader_user_id' => $userId,
             'pay_type' => $payType,
             'pay_way' => $payWay,
             'pay_amount' => $payAmount,
@@ -729,18 +736,19 @@ class Payment extends BaseModel
             return $isJsapiTerminal ? '微信支付回调缺少支付者openid' : '';
         }
 
-        $allowedOpenids = self::getExpectedWechatOpenids((int)$payment->user_id, $terminal);
+        $payerUserId = (int)($payment->payer_user_id ?: $payment->user_id);
+        $allowedOpenids = self::getExpectedWechatOpenids($payerUserId, $terminal);
         if (empty($allowedOpenids)) {
             // 仅沙箱回调允许：用户完全没有小程序授权记录时使用兜底 openid
             if (PayMockService::isMockCallback($callbackData)
-                && $openid === PayMockService::buildFallbackOpenid((int)$payment->user_id)) {
+                && $openid === PayMockService::buildFallbackOpenid($payerUserId)) {
                 return '';
             }
             return $isJsapiTerminal ? '无法校验微信支付者身份' : '';
         }
 
         if (!in_array($openid, $allowedOpenids, true)) {
-            return '微信支付者身份与订单用户不一致';
+            return '微信支付者身份与实际付款人不一致';
         }
 
         return '';
@@ -840,7 +848,7 @@ class Payment extends BaseModel
             'biz_id' => (int)$payment->id,
             'biz_sn' => (string)$payment->payment_sn,
             'order_id' => (int)$order->id,
-            'user_id' => (int)$order->user_id,
+            'user_id' => (int)($payment->payer_user_id ?: ($payment->user_id ?: $order->user_id)),
             'amount' => round((float)$payment->pay_amount, 2),
             'direction' => FinancialFlow::DIRECTION_IN,
             'pay_way' => (int)$payment->pay_way,

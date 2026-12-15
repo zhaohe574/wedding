@@ -708,6 +708,10 @@ class OrderCreationService
                 'user_remark' => $source === Order::SOURCE_MINIAPP ? trim((string)($params['remark'] ?? '')) : '',
                 'admin_remark' => $source !== Order::SOURCE_MINIAPP ? trim((string)($params['admin_remark'] ?? '')) : '',
                 'source' => $source,
+                'booking_role' => in_array(trim((string)($params['booking_role'] ?? '')), ['groom', 'bride', 'proxy'], true)
+                    ? trim((string)($params['booking_role'] ?? ''))
+                    : '',
+                'proxy_user_id' => trim((string)($params['booking_role'] ?? '')) === 'proxy' ? $userId : 0,
                 'creator_user_id' => $creatorUserId,
                 'pay_type' => Order::PAY_WAY_NONE,
                 'pay_voucher' => '',
@@ -730,6 +734,12 @@ class OrderCreationService
 
             /** @var Order $order */
             $order = Order::create($orderPayload);
+            WeddingAccessService::ensureWeddingForOrder($order, [
+                'booking_role' => (string)($orderPayload['booking_role'] ?? ''),
+                'wedding_id' => (int)($params['wedding_id'] ?? 0),
+                'source' => $source === Order::SOURCE_MINIAPP ? 'booking' : ($source === Order::SOURCE_STAFF ? 'staff_claim' : 'admin_invite'),
+                'admin_id' => $adminId,
+            ]);
 
             $mainOrderItemId = 0;
             $createdItems = [];

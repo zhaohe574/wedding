@@ -1162,7 +1162,8 @@ class WeddingWorkspaceService
         }
 
         $operatorStaffId = 0;
-        if ((int)$order->user_id !== $userId) {
+        $coupleAccess = WeddingAccessService::canAccessOrder($userId, $orderId);
+        if (!$coupleAccess['allowed'] || !$coupleAccess['can_edit_prep']) {
             $operatorStaffId = StaffService::getStaffIdByUserId($userId);
             if ($operatorStaffId <= 0) {
                 throw new \RuntimeException('无权访问该订单的婚礼协同主舱');

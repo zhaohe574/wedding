@@ -89,6 +89,9 @@ class V2Logic
             ? self::safe('staff_todo', static fn () => StaffCenterLogic::getTodoSummary($userId), self::emptyStaffTodo())
             : self::emptyStaffTodo();
 
+        $weddings = self::safe('weddings', static fn () => \app\common\service\WeddingAccessService::getWeddingSummariesForUser($userId), []);
+        $fundingSummary = self::safe('funding', static fn () => \app\common\service\WeddingAccessService::getMyFundingSummary($userId), ['orders' => [], 'total_paid_amount' => 0, 'total_refunded_amount' => 0, 'active_refund_count' => 0]);
+
         return [
             'user' => [
                 'id' => (int)($user['id'] ?? $userId),
@@ -117,6 +120,13 @@ class V2Logic
                 'venue' => (string)($wedding['wedding_venue'] ?? ''),
                 'order_sn' => (string)($wedding['order_sn'] ?? ''),
                 'progress' => $weddingProgress,
+                'summary' => $weddings[0] ?? null,
+                'list' => $weddings,
+            ],
+            'funding' => [
+                'order_count' => count((array)($fundingSummary['orders'] ?? [])),
+                'total_paid_amount' => $fundingSummary['total_paid_amount'] ?? 0,
+                'active_refund_count' => (int)($fundingSummary['active_refund_count'] ?? 0),
             ],
             'unread' => self::normalizeUnread($unread),
             'roles' => [
@@ -278,34 +288,44 @@ class V2Logic
         );
 
         $items = is_array($detail['items'] ?? null) ? $detail['items'] : [];
-        $pendingReview = $detail['can_review']
+        $access = is_array($detail['access'] ?? null)
+            ? $detail['access']
+            : \app\common\service\WeddingAccessService::canAccessOrder($userId, $orderId);
+        $refundDetail = self::safe('refund_detail', static fn () => OrderLogic::getRefundDetail($orderId, $userId), null);
+        $weddingSummary = (int)($access['wedding_id'] ?? 0) > 0
+            ? self::safe('wedding_summary', static fn () => \app\common\service\WeddingAccessService::buildWeddingSummary((int)$access['wedding_id'], $userId), null)
+            : null;
+        $pendingReview = ($detail['can_review'] && !empty($access['can_review']))
             ? self::safe('pending_review', static fn () => self::buildPendingReview($orderId, $userId, $items), null)
             : null;
         $actions = [
-            'pay' => $detail['can_pay_now'] && $needPay > 0 && !$offlineActive,
-            'cancel' => in_array($status, [Order::STATUS_PENDING_CONFIRM, Order::STATUS_PENDING_PAY], true)
+            'pay' => !empty($access['can_pay']) && $detail['can_pay_now'] && $needPay > 0 && !$offlineActive,
+            'cancel' => !empty($access['can_high_risk'])
+                && in_array($status, [Order::STATUS_PENDING_CONFIRM, Order::STATUS_PENDING_PAY], true)
                 && (int)($detail['complete_time'] ?? 0) === 0
                 && !$detail['service_completed']
                 && !$receiptPending,
-            'confirm_complete' => (int)($detail['can_user_complete'] ?? 0) === 1,
-            'apply_refund' => (int)($detail['can_user_refund'] ?? 0) === 1,
-            'delete' => in_array($status, [
+            'confirm_complete' => !empty($access['can_edit_prep']) && (int)($detail['can_user_complete'] ?? 0) === 1,
+            'apply_refund' => !empty($access['can_high_risk']) && (int)($detail['can_user_refund'] ?? 0) === 1,
+            'object_refund' => !empty($refundDetail['can_object_refund']),
+            'delete' => !empty($access['can_high_risk']) && in_array($status, [
                 Order::STATUS_COMPLETED,
                 Order::STATUS_REVIEWED,
                 Order::STATUS_CANCELLED,
                 Order::STATUS_REFUNDED,
             ], true),
-            'change_date' => (bool)$canChange,
-            'pause' => (bool)$canChange && (int)($detail['is_paused'] ?? 0) === 0,
+            'change_date' => !empty($access['can_high_risk']) && (bool)$canChange,
+            'pause' => !empty($access['can_high_risk']) && (bool)$canChange && (int)($detail['is_paused'] ?? 0) === 0,
             'review' => $pendingReview !== null,
-            'fill_questionnaire' => !empty($pendingQuestionnaire) && (int)($pendingQuestionnaire['is_issued'] ?? 0) === 1,
-            'upload_voucher' => $detail['can_pay_now']
+            'fill_questionnaire' => !empty($access['can_edit_prep']) && !empty($pendingQuestionnaire) && (int)($pendingQuestionnaire['is_issued'] ?? 0) === 1,
+            'upload_voucher' => !empty($access['can_upload_voucher'])
+                && $detail['can_pay_now']
                 && $needPay > 0
                 && $offlineActive
                 && !$receiptPending
                 && !$voucherPending,
             'contact_advisor' => true,
-            'reselect_collaborator' => !empty($pendingReselectItems),
+            'reselect_collaborator' => !empty($access['can_edit_prep']) && !empty($pendingReselectItems),
         ];
 
         $reasons = [];
@@ -382,6 +402,9 @@ class V2Logic
                 'pay_voucher_audit_remark' => (string)($detail['pay_voucher_audit_remark'] ?? ''),
                 'receipt_pending' => $receiptPending,
             ],
+            'access' => $access,
+            'wedding_summary' => $weddingSummary,
+            'refund_detail' => $refundDetail,
             'server_time' => time(),
             'degraded' => self::$degraded,
         ];
@@ -650,6 +673,7 @@ class V2Logic
         $itemIds = array_column($candidates, 'id');
         $reviewed = Review::where('user_id', $userId)
             ->whereIn('order_item_id', $itemIds)
+            ->whereIn('status', [Review::STATUS_PENDING, Review::STATUS_APPROVED])
             ->column('order_item_id');
         $reviewed = array_map('intval', $reviewed ?: []);
 

@@ -377,6 +377,9 @@ class OrderRefundService
             if ((int)$refund->refund_status === Refund::STATUS_COMPLETED) {
                 return ['done' => true, 'result' => [true, '退款已完成']];
             }
+            if ((int)($refund->objection_paused ?? 0) === 1) {
+                return ['done' => true, 'result' => [false, '该退款存在未核实异议，已暂停执行，请等待客服核实']];
+            }
             if (!in_array((int)$refund->refund_status, [Refund::STATUS_APPROVED, Refund::STATUS_PROCESSING], true)) {
                 return ['done' => true, 'result' => [false, '当前退款状态不允许执行']];
             }
@@ -459,7 +462,7 @@ class OrderRefundService
     {
         return Db::transaction(static function () use ($task): bool {
             $refund = Refund::where('id', $task['refund_id'])->lock(true)->find();
-            if (!$refund || !in_array((int)$refund->refund_status, [Refund::STATUS_APPROVED, Refund::STATUS_PROCESSING], true)) {
+            if (!$refund || (int)($refund->objection_paused ?? 0) === 1 || !in_array((int)$refund->refund_status, [Refund::STATUS_APPROVED, Refund::STATUS_PROCESSING], true)) {
                 return false;
             }
             $claimed = RefundItem::where([
@@ -508,6 +511,7 @@ class OrderRefundService
         return RefundItem::alias('ri')
             ->join('refund r', 'r.id = ri.refund_id')
             ->where('r.refund_status', Refund::STATUS_PROCESSING)
+            ->where('r.objection_paused', 0)
             ->where('ri.refund_status', RefundItem::STATUS_PENDING)
             ->where('ri.pay_way', Payment::WAY_WECHAT)
             ->distinct(true)->limit(100)->column('ri.refund_id');
@@ -629,6 +633,9 @@ class OrderRefundService
             $refund = Refund::where('id', $refundId)->lock(true)->find();
             if (!$refund) {
                 return ['done' => true, 'result' => [false, '退款记录不存在']];
+            }
+            if ((int)($refund->objection_paused ?? 0) === 1) {
+                return ['done' => true, 'result' => [false, '该退款存在未核实异议，已暂停执行，请等待客服核实']];
             }
             if (!in_array((int)$refund->refund_status, [Refund::STATUS_FAILED, Refund::STATUS_PROCESSING], true)) {
                 return ['done' => true, 'result' => [false, '当前状态无需重试']];
@@ -1070,6 +1077,8 @@ class OrderRefundService
                 'refund_id' => (int)$refund->id,
                 'order_id' => (int)$refund->order_id,
                 'payment_id' => (int)$payment->id,
+                'payer_user_id' => (int)($payment->payer_user_id ?: $payment->user_id),
+                'payer_name' => (string)($payment->payer_name ?? ''),
                 'pay_way' => (int)$payment->pay_way,
                 'pay_terminal' => UserTerminalEnum::WECHAT_MMP,
                 'refund_amount' => $refundAmount,

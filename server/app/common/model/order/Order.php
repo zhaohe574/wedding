@@ -345,7 +345,7 @@ class Order extends BaseModel
                 && ScheduleOccupancyService::isOrderOccupying($state),
             'can_pay_now' => $status === self::STATUS_PENDING_PAY && !$paused
                 && in_array($collection, ['deposit', 'balance', 'full'], true),
-            'can_review' => $status === self::STATUS_COMPLETED && $settled,
+            'can_review' => in_array($status, [self::STATUS_COMPLETED, self::STATUS_REVIEWED], true) && $settled,
         ];
     }
 
@@ -353,8 +353,10 @@ class Order extends BaseModel
     public static function weddingForUser(int $userId): ?self
     {
         if ($userId <= 0) return null;
+        $orderIds = \app\common\service\WeddingAccessService::getActiveCoupleOrderIds($userId);
+        if (empty($orderIds)) return null;
         $today = date('Y-m-d');
-        return self::where('user_id', $userId)
+        return self::whereIn('id', $orderIds)
             ->where('order_type', '<>', self::TYPE_COMMERCIAL)
             ->where('pay_status', '<>', self::PAY_STATUS_FULL_REFUND)
             ->where('is_paused', 0)

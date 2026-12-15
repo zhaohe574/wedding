@@ -69,6 +69,18 @@ class ReviewLogic extends BaseLogic
 
             Db::startTrans();
             try {
+                // 锁定关联订单，确保同一订单服务项并发审核通过时，严格按后端确认顺序仅授予唯一主评分
+                $orderId = (int)$review->order_id;
+                if ($orderId > 0) {
+                    \app\common\model\order\Order::where('id', $orderId)->lock(true)->find();
+                }
+                $review = Review::where('id', $reviewId)->lock(true)->find();
+                if (!$review || (int)$review->status !== Review::STATUS_PENDING) {
+                    Db::rollback();
+                    self::setError('该评价已审核');
+                    return false;
+                }
+
                 $updateData = [
                     'status' => $params['status'],
                     'admin_id' => $params['admin_id'],
@@ -77,13 +89,31 @@ class ReviewLogic extends BaseLogic
 
                 if ($params['status'] == Review::STATUS_REJECTED) {
                     $updateData['reject_reason'] = $params['reject_reason'] ?? '';
+                    $updateData['is_primary'] = 0;
+                    $updateData['primary_item_key'] = null;
+                } elseif ($params['status'] == Review::STATUS_APPROVED) {
+                    $primaryKey = $orderId . ':' . (int)$review->order_item_id;
+                    $hasPrimary = Review::where('order_id', $orderId)
+                        ->where('order_item_id', (int)$review->order_item_id)
+                        ->where('status', Review::STATUS_APPROVED)
+                        ->where('is_primary', 1)
+                        ->where('id', '<>', $reviewId)
+                        ->lock(true)
+                        ->count() > 0;
+                    if ($hasPrimary) {
+                        $updateData['is_primary'] = 0;
+                        $updateData['primary_item_key'] = null;
+                    } else {
+                        $updateData['is_primary'] = 1;
+                        $updateData['primary_item_key'] = $primaryKey;
+                    }
                 }
 
                 $review->save($updateData);
 
-                // 如果审核通过，更新人员统计
+                // 如果审核通过，更新人员统计（仅主评分计入统计权重）
                 if ($params['status'] == Review::STATUS_APPROVED) {
-                    StaffReviewStats::recalculate($review->staff_id);
+                    StaffReviewStats::recalculate((int)$review->staff_id);
                 }
 
                 Db::commit();
@@ -118,17 +148,39 @@ class ReviewLogic extends BaseLogic
             try {
                 $staffIds = [];
                 foreach ($params['ids'] as $id) {
-                    $review = Review::find($id);
-                    if ($review && $review->status == Review::STATUS_PENDING) {
-                        $review->save([
+                    $lookup = Review::find($id);
+                    if (!$lookup) {
+                        continue;
+                    }
+                    if ((int)$lookup->order_id > 0) {
+                        \app\common\model\order\Order::where('id', (int)$lookup->order_id)->lock(true)->find();
+                    }
+                    $review = Review::where('id', (int)$id)->lock(true)->find();
+                    if ($review && (int)$review->status === Review::STATUS_PENDING) {
+                        $saveData = [
                             'status' => $params['status'],
                             'admin_id' => $params['admin_id'],
                             'audit_time' => time(),
                             'reject_reason' => $params['reject_reason'] ?? '',
-                        ]);
+                        ];
+                        if ((int)$params['status'] === Review::STATUS_APPROVED) {
+                            $hasPrimary = Review::where('order_id', (int)$review->order_id)
+                                ->where('order_item_id', (int)$review->order_item_id)
+                                ->where('status', Review::STATUS_APPROVED)
+                                ->where('is_primary', 1)
+                                ->where('id', '<>', (int)$review->id)
+                                ->lock(true)
+                                ->count() > 0;
+                            $saveData['is_primary'] = $hasPrimary ? 0 : 1;
+                            $saveData['primary_item_key'] = $hasPrimary ? null : ((int)$review->order_id . ':' . (int)$review->order_item_id);
+                        } else {
+                            $saveData['is_primary'] = 0;
+                            $saveData['primary_item_key'] = null;
+                        }
+                        $review->save($saveData);
                         $auditedReviewIds[] = (int)$review->id;
                         if ($params['status'] == Review::STATUS_APPROVED) {
-                            $staffIds[] = $review->staff_id;
+                            $staffIds[] = (int)$review->staff_id;
                         }
                     }
                 }

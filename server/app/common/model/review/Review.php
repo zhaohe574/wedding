@@ -298,7 +298,16 @@ class Review extends BaseModel
         return self::where([
             'user_id' => $userId,
             'order_item_id' => $orderItemId,
-        ])->count() > 0;
+        ])->whereIn('status', [self::STATUS_PENDING, self::STATUS_APPROVED])->count() > 0;
+    }
+
+    public static function findRejectedReview(int $userId, int $orderItemId): ?self
+    {
+        return self::where([
+            'user_id' => $userId,
+            'order_item_id' => $orderItemId,
+            'status' => self::STATUS_REJECTED,
+        ])->order('id', 'desc')->find();
     }
 
     /**

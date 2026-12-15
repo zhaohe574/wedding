@@ -167,7 +167,13 @@ class OrderPayLogic extends BaseLogic
      */
     public static function getPayableOrder(int $userId, int $orderId, bool $lock = false)
     {
-        $query = Order::where('user_id', $userId)->where('id', $orderId);
+        $access = \app\common\service\WeddingAccessService::canAccessOrder($userId, $orderId);
+        if (!$access['allowed'] || !$access['can_pay']) {
+            self::setError($access['allowed'] ? '当前身份暂无该订单的支付权限' : '订单不存在');
+            return false;
+        }
+
+        $query = Order::where('id', $orderId);
         if ($lock) {
             $query->lock(true);
         }
@@ -282,7 +288,9 @@ class OrderPayLogic extends BaseLogic
 
         return [
             'id' => (int)$order->id,
-            'user_id' => (int)$order->user_id,
+            'user_id' => (int)$params['user_id'],
+            'payer_user_id' => (int)$params['user_id'],
+            'order_user_id' => (int)$order->user_id,
             'sn' => (string)$order->order_sn,
             'order_sn' => (string)$order->order_sn,
             'order_amount' => (float)$payContext['pay_amount'],
@@ -343,7 +351,11 @@ class OrderPayLogic extends BaseLogic
             $userId = (int)$params['user_id'];
             $orderId = (int)$params['order_id'];
             $paymentSn = trim((string)($params['payment_sn'] ?? ''));
-            $query = OrderPayment::where('user_id', $userId)->where('order_id', $orderId)
+            $access = \app\common\service\WeddingAccessService::canAccessOrder($userId, $orderId);
+            if (!$access['allowed'] || !$access['can_view_order']) {
+                throw new \Exception('订单不存在');
+            }
+            $query = OrderPayment::where('order_id', $orderId)
                 ->where('pay_way', OrderPayment::WAY_WECHAT)->whereIn('pay_status', [OrderPayment::STATUS_PENDING, OrderPayment::STATUS_FAILED]);
             if ($paymentSn !== '') {
                 $query->where('payment_sn', $paymentSn);
@@ -354,30 +366,25 @@ class OrderPayLogic extends BaseLogic
 
             if ($paymentSn !== '') {
                 $payment = OrderPayment::where('payment_sn', $paymentSn)
-                    ->where('user_id', $userId)
                     ->where('order_id', $orderId)
                     ->find();
                 if (!$payment) {
                     throw new \Exception('支付记录不存在');
                 }
 
-                $order = Order::where('user_id', $userId)
-                    ->where('id', (int)$payment->order_id)
-                    ->find();
+                $order = Order::where('id', (int)$payment->order_id)->find();
                 if (!$order) {
                     throw new \Exception('订单不存在');
                 }
 
                 Order::syncExpiredAutoCancel($order);
                 $payment = OrderPayment::where('payment_sn', $paymentSn)
-                    ->where('user_id', $userId)
+                    ->where('order_id', $orderId)
                     ->find();
                 if (!$payment) {
                     throw new \Exception('支付记录不存在');
                 }
-                $order = Order::where('user_id', $userId)
-                    ->where('id', (int)$payment->order_id)
-                    ->find();
+                $order = Order::where('id', (int)$payment->order_id)->find();
                 if (!$order) {
                     throw new \Exception('订单不存在');
                 }
@@ -408,17 +415,13 @@ class OrderPayLogic extends BaseLogic
                 ], $exceptionPayload);
             }
 
-            $order = Order::where('user_id', $userId)
-                ->where('id', $orderId)
-                ->find();
+            $order = Order::where('id', $orderId)->find();
             if (!$order) {
                 throw new \Exception('订单不存在');
             }
 
             Order::syncExpiredAutoCancel($order);
-            $order = Order::where('user_id', $userId)
-                ->where('id', $orderId)
-                ->find();
+            $order = Order::where('id', $orderId)->find();
             if (!$order) {
                 throw new \Exception('订单不存在');
             }
@@ -473,9 +476,10 @@ class OrderPayLogic extends BaseLogic
         $payment = null;
         $payAmount = 0;
 
+        $payerUserId = (int)($orderData['payer_user_id'] ?? $orderData['user_id'] ?? 0);
         Db::startTrans();
         try {
-            $order = self::getPayableOrder((int)$orderData['user_id'], (int)$orderData['id'], true);
+            $order = self::getPayableOrder($payerUserId, (int)$orderData['id'], true);
             if ($order === false) {
                 throw new \Exception(self::getError());
             }
@@ -494,7 +498,7 @@ class OrderPayLogic extends BaseLogic
             $payment = OrderPayment::createPayment(
                 (int)$order->id,
                 (string)$order->order_sn,
-                (int)$order->user_id,
+                $payerUserId,
                 (int)$payContext['pay_type'],
                 OrderPayment::WAY_WECHAT,
                 $payAmount,
@@ -515,7 +519,7 @@ class OrderPayLogic extends BaseLogic
 
         $payload = [
             'id' => (int)$orderData['id'],
-            'user_id' => (int)$orderData['user_id'],
+            'user_id' => $payerUserId,
             'sn' => (string)$payment->payment_sn,
             'pay_sn' => (string)$payment->payment_sn,
             'payment_sn' => (string)$payment->payment_sn,
@@ -528,7 +532,7 @@ class OrderPayLogic extends BaseLogic
                 : (int)($orderData['pay_deadline_time'] ?? 0),
         ];
 
-        $payService = new WeChatPayService($terminal, (int)$orderData['user_id']);
+        $payService = new WeChatPayService($terminal, $payerUserId);
         $result = $payService->pay('order', $payload);
         if ($result === false) {
             OrderPayment::update([

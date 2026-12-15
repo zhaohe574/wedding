@@ -502,4 +502,12 @@ return [
         'depends_on' => [],
         'summary' => '履约到场、后置动作去重、工单提交标识及候补建单映射',
     ],
+    [
+        'name' => '20261218_v11_couple_and_shared_trade.php',
+        'type' => 'php',
+        'category' => 'schema',
+        'in_baseline' => true,
+        'depends_on' => ['20261217_v11_fulfillment.php'],
+        'summary' => 'V11第二期伴侣关系、婚礼主体、席位代办、付款人事实、退款异议班次与双人主评结构',
+    ],
 ];

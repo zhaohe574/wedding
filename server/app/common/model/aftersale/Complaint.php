@@ -240,6 +240,8 @@ class Complaint extends BaseModel
                 'contact_name' => self::trimText((string)($data['contact_name'] ?? ''), 50),
                 'contact_mobile' => trim((string)($data['contact_mobile'] ?? '')),
                 'status' => self::STATUS_PENDING,
+                'is_private' => isset($data['is_private']) ? ((int)$data['is_private'] === 0 ? 0 : 1) : 1,
+                'share_with_partner' => !empty($data['share_with_partner']) ? 1 : 0,
                 'deadline' => $deadline,
                 'source' => 1,
                 'create_time' => time(),
@@ -382,10 +384,13 @@ class Complaint extends BaseModel
         if ($orderId <= 0 || $userId <= 0) {
             return null;
         }
+        $access = \app\common\service\WeddingAccessService::canAccessOrder($userId, $orderId);
+        if (!$access['allowed'] || !$access['can_view_order']) {
+            return null;
+        }
 
         return Order::with(['items'])
             ->where('id', $orderId)
-            ->where('user_id', $userId)
             ->find();
     }
 

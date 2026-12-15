@@ -180,11 +180,17 @@ class AfterSaleTicket extends BaseModel
         if (trim((string)($data['title'] ?? '')) === '') return [false, '请填写工单标题', null];
         $orderId = (int)($data['order_id'] ?? 0);
         $order = null;
+        $weddingId = 0;
         if ($orderId > 0) {
-            $order = Order::where('id', $orderId)->where('user_id', $userId)->find();
+            $access = \app\common\service\WeddingAccessService::canAccessOrder($userId, $orderId);
+            if (!$access['allowed'] || !$access['can_view_order']) {
+                return [false, '关联订单不存在', null];
+            }
+            $order = Order::where('id', $orderId)->find();
             if (!$order) {
                 return [false, '关联订单不存在', null];
             }
+            $weddingId = (int)($access['wedding_id'] ?? 0);
         }
 
         Db::startTrans();
@@ -223,6 +229,7 @@ class AfterSaleTicket extends BaseModel
             $ticket = self::create([
                 'ticket_sn' => self::generateTicketSn(),
                 'submit_key' => $key === '' ? null : $key,
+                'wedding_id' => $weddingId,
                 'order_id' => $orderId,
                 'user_id' => $userId,
                 'type' => $data['type'] ?? self::TYPE_AFTER_SALE,

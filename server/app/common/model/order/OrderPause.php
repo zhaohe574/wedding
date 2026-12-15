@@ -137,9 +137,10 @@ class OrderPause extends BaseModel
             return [false, '订单不存在'];
         }
 
-        // 检查所有者
-        if ($order->user_id != $userId) {
-            return [false, '无权操作此订单'];
+        // 检查所有者或共同婚礼成员高危权限
+        $access = \app\common\service\WeddingAccessService::canAccessOrder($userId, $orderId);
+        if (!$access['allowed'] || !$access['can_high_risk']) {
+            return [false, $access['is_disputed'] ? '当前婚礼处于关系核实冻结中，暂不可申请暂停' : '无权操作此订单'];
         }
 
         // 只有已支付或服务中的订单可以暂停
@@ -241,6 +242,19 @@ class OrderPause extends BaseModel
 
             \app\common\service\OrderNotificationService::recordPause((int)$pause->id, 'Applied');
             Db::commit();
+            $partnerUid = \app\common\service\WeddingAccessService::getPartnerUserIdForOrder($orderId, $userId);
+            if ($partnerUid > 0) {
+                \app\common\service\StationNotificationService::send(
+                    $partnerUid,
+                    \app\common\model\notification\Notification::TYPE_ORDER,
+                    '伴侣已发起订单暂停申请',
+                    sprintf('订单 %s 已提交暂停申请（%s 至 %s），请知悉并及时核对。', (string)$order->order_sn, $startDate, $endDate),
+                    'pause',
+                    (int)$pause->id,
+                    $userId,
+                    ['event' => 'partner_order_pause_applied', 'instance' => $pause->id . ':' . $partnerUid]
+                );
+            }
             return [true, '暂停申请已提交，请等待审核', $pause];
         } catch (\Throwable $e) {
             Db::rollback();

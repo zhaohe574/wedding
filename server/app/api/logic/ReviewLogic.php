@@ -86,15 +86,27 @@ class ReviewLogic extends BaseLogic
     {
         $page = (int)($params['page'] ?? 1);
         $limit = (int)($params['limit'] ?? 10);
+        $userId = (int)($params['user_id'] ?? 0);
 
-        // 获取已评价的订单项ID
-        $reviewedItemIds = Review::where('user_id', $params['user_id'])
+        $eligibleOrderIds = \app\common\service\WeddingAccessService::getActiveCoupleOrderIds($userId);
+        // 兼容商单本人评价
+        $commercialOrderIds = array_map('intval', \app\common\model\order\Order::where('user_id', $userId)
+            ->where('order_type', Order::TYPE_COMMERCIAL)
+            ->column('id'));
+        $candidateOrderIds = array_values(array_unique(array_merge($eligibleOrderIds, $commercialOrderIds)));
+        if (empty($candidateOrderIds)) {
+            return ['lists' => [], 'total' => 0, 'page' => $page, 'limit' => $limit, 'has_more' => false];
+        }
+
+        // 仅排除已待审/已通过的订单项；被驳回的评价允许本人修改后补交
+        $reviewedItemIds = Review::where('user_id', $userId)
+            ->whereIn('status', [Review::STATUS_PENDING, Review::STATUS_APPROVED])
             ->column('order_item_id');
 
-        // 查询已完成但未评价的订单项
+        // 结清且交易完成（兼容单人已提交后变为 STATUS_REVIEWED 仍开放给另一半评价）
         $where = [
-            ['order.user_id', '=', $params['user_id']],
-            ['order.order_status', '=', Order::STATUS_COMPLETED],
+            ['order.id', 'in', $candidateOrderIds],
+            ['order.order_status', 'in', [Order::STATUS_COMPLETED, Order::STATUS_REVIEWED]],
             ['order.pay_status', 'in', [Order::PAY_STATUS_PAID, Order::PAY_STATUS_PARTIAL_REFUND]],
             ['item.item_status', '=', OrderItem::STATUS_COMPLETED],
             ['item.staff_id', '>', 0],
@@ -125,6 +137,20 @@ class ReviewLogic extends BaseLogic
             ->page($page, $limit)
             ->select()
             ->toArray();
+
+        $rejectedMap = !empty($lists)
+            ? Review::where('user_id', $userId)
+                ->where('status', Review::STATUS_REJECTED)
+                ->whereIn('order_item_id', array_column($lists, 'id'))
+                ->column('id,reject_reason', 'order_item_id')
+            : [];
+        foreach ($lists as &$row) {
+            $rej = $rejectedMap[$row['id']] ?? null;
+            $row['editable_review_id'] = (int)($rej['id'] ?? 0);
+            $row['reject_reason'] = (string)($rej['reject_reason'] ?? '');
+            $row['rule_notice'] = '本单计 1 次主评分，以最先审核通过者为准，另一方作补充印象展示';
+        }
+        unset($row);
 
         return [
             'lists' => $lists,
@@ -193,6 +219,8 @@ class ReviewLogic extends BaseLogic
             $item['create_time_text'] = self::formatReviewTime($item['create_time'] ?? 0, 'Y-m-d');
             $item['is_liked'] = in_array($item['id'], $likedIds);
             $item['tags'] = self::buildDisplayTags($item);
+            $item['is_primary'] = (int)($item['is_primary'] ?? 1) === 1;
+            $item['review_role_label'] = $item['is_primary'] ? '主评分' : '补充印象';
 
             // 匿名处理
             if ($item['is_anonymous'] && $item['user']) {
@@ -277,25 +305,27 @@ class ReviewLogic extends BaseLogic
                 return false;
             }
 
-            if ((int)$orderItem->order->user_id !== $userId) {
+            $access = \app\common\service\WeddingAccessService::canAccessOrder($userId, (int)$orderItem->order_id);
+            if (!$access['allowed'] || !$access['can_review']) {
                 self::setError('无权评价该订单');
                 return false;
             }
 
-            // 检查订单状态
-            if ((int)$orderItem->order->order_status !== Order::STATUS_COMPLETED
+            // 检查订单状态：必须本单已结清且交易已完成（兼容已有一方提交过评价后的 STATUS_REVIEWED）
+            if (!in_array((int)$orderItem->order->order_status, [Order::STATUS_COMPLETED, Order::STATUS_REVIEWED], true)
                 || (int)$orderItem->staff_id <= 0
                 || !in_array((int)$orderItem->item_type, [OrderItem::TYPE_SERVICE, OrderItem::TYPE_RELATED_STAFF], true)
                 || !Order::isSettled($orderItem->order->getData()) || (int)$orderItem->item_status !== OrderItem::STATUS_COMPLETED) {
-                self::setError('订单未完成，不能评价');
+                self::setError('订单需结清尾款并完成交易后才可评价');
                 return false;
             }
 
-            // 检查是否已评价
+            // 检查是否已存在待审/已通过的本人评价；驳回评价允许修改补交
             if (Review::hasReviewed($userId, $orderItemId)) {
                 self::setError('您已评价过此订单');
                 return false;
             }
+            $rejectedReview = Review::findRejectedReview($userId, $orderItemId);
 
             // ① 本地敏感词库：离线快路径，命中禁止级直接拒绝，不依赖接口可用性
             $content = trim((string)($params['content'] ?? ''));
@@ -347,10 +377,23 @@ class ReviewLogic extends BaseLogic
                     // 评价当前一律落待审（后台人工审核）；命中微信检测或高风险用户只补原因，
                     // 不会因为“没命中”就自动通过，也不会因为命中就丢掉用户内容。
                     'status' => Review::STATUS_PENDING,
+                    'is_primary' => 0,
+                    'primary_item_key' => null,
+                    'reject_reason' => '',
                     'security_remark' => self::buildSecurityRemark($wechatHit, $forceReview, $wechatCheckResult),
                 ];
 
-                $review = Review::createReview($reviewData);
+                if ($rejectedReview) {
+                    $reviewData['score'] = round(($scoreService + $scoreProfessional + $scorePunctual + $scoreEffect) / 4, 1);
+                    $reviewData['review_type'] = !empty($reviewData['video'])
+                        ? Review::TYPE_VIDEO
+                        : (!empty($reviewData['images']) ? Review::TYPE_IMAGE : Review::TYPE_TEXT);
+                    $reviewData['update_time'] = time();
+                    $rejectedReview->save($reviewData);
+                    $review = $rejectedReview;
+                } else {
+                    $review = Review::createReview($reviewData);
+                }
 
                 if (!empty($params['tag_ids'])) {
                     $tagIds = array_values(array_unique(array_filter(array_map('intval', $params['tag_ids']))));

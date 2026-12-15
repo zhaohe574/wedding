@@ -55,9 +55,10 @@ class StaffReviewStats extends BaseModel
     {
         $stats = self::getOrCreate($staffId);
 
-        // 统计各类评价数量
+        // 统计各类评价数量（双人评价仅主评分计入一次权重，补充印象不重复计分）
         $data = Review::where('staff_id', $staffId)
             ->where('status', Review::STATUS_APPROVED)
+            ->where('is_primary', 1)
             ->field([
                 'COUNT(*) as total_count',
                 'SUM(CASE WHEN score >= 4 THEN 1 ELSE 0 END) as good_count',
@@ -114,6 +115,7 @@ class StaffReviewStats extends BaseModel
         // 计算回复率
         $repliedCount = Review::where('staff_id', $staffId)
             ->where('status', Review::STATUS_APPROVED)
+            ->where('is_primary', 1)
             ->where('reply_count', '>', 0)
             ->count();
         $replyRate = $totalCount > 0

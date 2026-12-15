@@ -111,6 +111,11 @@ class StationNotificationService
             'staff_schedule' => ['staff_schedule', '', 'packages/pkg-staff/pages/schedule/schedule', 'staff'],
             'staff_order_list' => ['staff_order_list', '', 'packages/pkg-staff/pages/order-list/order-list', 'staff'],
             'refund' => ['refund', 'refund_update', 'pages/order/order', 'user'],
+            'wedding_invite' => ['wedding_invite', '', 'pages/user/user', 'user'],
+            'wedding_claim' => ['wedding_claim', '', 'pages/user/user', 'user'],
+            'my_funding' => ['my_funding', '', 'pages/order/order', 'user'],
+            'refund_objection' => ['refund_objection', 'refund_update', 'pages/order/order', 'user'],
+            'relation_verify' => ['relation_verify', '', 'pages/user/user', 'user'],
         ];
         [$business, $scene, $page, $audience] = $targets[$type] ?? ['', '', '', 'user'];
         return ['business_type' => $business, 'scene' => $scene, 'page' => $page, 'audience' => $audience];

@@ -267,7 +267,10 @@ class OrderReceiptService
         return Db::transaction(static function () use ($userId, $params) {
             $order = Order::where('id', (int)($params['order_id'] ?? 0))->lock(true)->find();
             if (!$order) throw new \RuntimeException('订单不存在');
-            if ((int)$order->user_id !== $userId) throw new \RuntimeException('只能为本人订单提交收款凭证');
+            $access = WeddingAccessService::canAccessOrder($userId, (int)$order->id);
+            if (!$access['allowed'] || !$access['can_upload_voucher']) {
+                throw new \RuntimeException('当前身份无权为该订单提交收款凭证');
+            }
 
             Order::syncExpiredAutoCancel($order);
 
@@ -360,6 +363,15 @@ class OrderReceiptService
         }
 
         $now = time();
+        $payerUserId = (int)($params['payer_user_id'] ?? ($submitRole === self::SUBMIT_ROLE_USER ? $submitUserId : (int)$order->user_id));
+        $payerName = trim((string)($params['payer_name'] ?? ''));
+        if ($payerName === '' && $payerUserId > 0) {
+            $payerName = (string)(Db::name('user')->where('id', $payerUserId)->value('nickname') ?: '');
+        }
+        $payerVerified = array_key_exists('payer_verified', $params)
+            ? ((int)$params['payer_verified'] === 1 ? 1 : 0)
+            : ($payerUserId > 0 || $payerName !== '' ? 1 : 0);
+
         $id = (int)Db::name('order_receipt_request')->insertGetId([
             'order_id' => (int)$order->id,
             'staff_id' => $staffId,
@@ -372,6 +384,9 @@ class OrderReceiptService
             'amount' => $amount,
             'pay_voucher' => $receipt['pay_voucher'],
             'collection_owner' => $receipt['collection_owner'],
+            'payer_user_id' => $payerUserId,
+            'payer_name' => mb_substr($payerName, 0, 64),
+            'payer_verified' => $payerVerified,
             'status' => 0,
             'create_time' => $now,
             'update_time' => $now,
@@ -462,9 +477,18 @@ class OrderReceiptService
                     if (MoneyService::yuanToFen($amount) !== MoneyService::yuanToFen($row['amount'])) throw new \RuntimeException('当前应收与申请金额不一致，请核实已收款项');
                     if (Payment::where('order_id', $orderId)->where('pay_status', Payment::STATUS_PENDING)->where('closed_time', 0)->lock(true)->find()) throw new \RuntimeException('存在未核实支付，请先处理支付结果');
                     if (Order::isFirstPaidStage((int)$row['pay_type'])) Order::lockSchedulesAfterFirstPayment($order);
+                    $payerUid = (int)($row['payer_user_id'] ?? 0) ?: ($submitRole === self::SUBMIT_ROLE_USER ? $submitUserId : (int)$order->user_id);
+                    $payerNameVal = trim((string)($row['payer_name'] ?? ''));
+                    if ($payerNameVal === '' && $payerUid > 0) {
+                        $payerNameVal = (string)(Db::name('user')->where('id', $payerUid)->value('nickname') ?: '');
+                    }
                     $payment = Payment::create([
                         'payment_sn' => Payment::generatePaymentSn(), 'order_id' => $orderId,
-                        'order_sn' => (string)$order->order_sn, 'user_id' => (int)$order->user_id,
+                        'order_sn' => (string)$order->order_sn, 'user_id' => $payerUid,
+                        'payer_user_id' => $payerUid,
+                        'payer_name' => mb_substr($payerNameVal, 0, 64),
+                        'payer_verified' => (int)($row['payer_verified'] ?? ($payerUid > 0 || $payerNameVal !== '' ? 1 : 0)),
+                        'uploader_user_id' => $submitUserId,
                         'pay_type' => (int)$row['pay_type'], 'pay_way' => Payment::WAY_OFFLINE,
                         'collection_owner' => $resolvedCollectionOwner, 'pay_voucher' => $row['pay_voucher'],
                         'pay_amount' => $amount, 'pay_status' => Payment::STATUS_PAID,

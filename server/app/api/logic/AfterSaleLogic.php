@@ -33,8 +33,17 @@ class AfterSaleLogic extends BaseLogic
         $page = (int)($params['page'] ?? 1);
         $limit = (int)($params['limit'] ?? 10);
         $status = $params['status'] ?? null;
+        $userId = (int)$params['user_id'];
+        $sharedOrderIds = \app\common\service\WeddingAccessService::getAccessibleOrderIds($userId, false);
 
-        $query = AfterSaleTicket::where('user_id', $params['user_id']);
+        $query = AfterSaleTicket::where(function ($q) use ($userId, $sharedOrderIds) {
+            $q->where('user_id', $userId);
+            if (!empty($sharedOrderIds)) {
+                $q->whereOr(function ($shared) use ($sharedOrderIds) {
+                    $shared->where('order_id', 'in', $sharedOrderIds);
+                });
+            }
+        });
 
         if ($status === 'unfinished') {
             $query->whereIn('status', [
@@ -78,9 +87,16 @@ class AfterSaleLogic extends BaseLogic
      */
     public static function getTicketDetail(int $id, int $userId): array
     {
-        $ticket = AfterSaleTicket::with(['order'])->where('id', $id)->where('user_id', $userId)->find();
+        $ticket = AfterSaleTicket::with(['order'])->where('id', $id)->find();
         if (!$ticket) {
             return [];
+        }
+        if ((int)$ticket->user_id !== $userId) {
+            $orderId = (int)$ticket->order_id;
+            $access = $orderId > 0 ? \app\common\service\WeddingAccessService::canAccessOrder($userId, $orderId) : ['allowed' => false, 'can_view_order' => false];
+            if (!$access['allowed'] || !$access['can_view_order']) {
+                return [];
+            }
         }
 
         $data = $ticket->toArray();
@@ -198,7 +214,18 @@ class AfterSaleLogic extends BaseLogic
         $limit = (int)($params['limit'] ?? 10);
         $status = $params['status'] ?? null;
 
-        $query = Complaint::where('user_id', $params['user_id']);
+        $userId = (int)$params['user_id'];
+        $sharedOrderIds = \app\common\service\WeddingAccessService::getActiveCoupleOrderIds($userId);
+
+        // 私密投诉默认仅本人可见；仅当发起人显式勾选 share_with_partner=1 时，同婚礼有效伴侣方可见
+        $query = Complaint::where(function ($q) use ($userId, $sharedOrderIds) {
+            $q->where('user_id', $userId);
+            if (!empty($sharedOrderIds)) {
+                $q->whereOr(function ($shared) use ($sharedOrderIds) {
+                    $shared->where('share_with_partner', 1)->whereIn('order_id', $sharedOrderIds);
+                });
+            }
+        });
 
         if ($status === 'unfinished') {
             $query->where(function ($q) {
@@ -246,9 +273,18 @@ class AfterSaleLogic extends BaseLogic
      */
     public static function getComplaintDetail(int $id, int $userId): array
     {
-        $complaint = Complaint::with(['staff', 'order'])->where('id', $id)->where('user_id', $userId)->find();
+        $complaint = Complaint::with(['staff', 'order'])->where('id', $id)->find();
         if (!$complaint) {
             return [];
+        }
+        if ((int)$complaint->user_id !== $userId) {
+            if ((int)($complaint->share_with_partner ?? 0) !== 1 || (int)$complaint->order_id <= 0) {
+                return [];
+            }
+            $access = \app\common\service\WeddingAccessService::canAccessOrder($userId, (int)$complaint->order_id);
+            if (!$access['allowed'] || !$access['can_edit_prep']) {
+                return [];
+            }
         }
 
         $data = $complaint->toArray();

@@ -173,9 +173,10 @@ class Refund extends BaseModel
                 return [false, '订单不存在', null];
             }
 
-            if ((int)$order->user_id !== $userId) {
+            $access = \app\common\service\WeddingAccessService::canAccessOrder($userId, $orderId);
+            if (!$access['allowed'] || !$access['can_high_risk']) {
                 Db::rollback();
-                return [false, '无权操作此订单', null];
+                return [false, $access['is_disputed'] ? '当前婚礼处于关系核实冻结中，暂不可申请退款' : '无权操作此订单', null];
             }
 
             if (!in_array((int)$order->order_status, [Order::STATUS_PAID, Order::STATUS_IN_SERVICE], true)) {
@@ -195,7 +196,10 @@ class Refund extends BaseModel
                 'refund_sn' => self::generateRefundSn(),
                 'order_id' => $orderId,
                 'payment_id' => $paymentId,
-                'user_id' => $userId,
+                'user_id' => (int)$order->user_id ?: $userId,
+                'applicant_user_id' => $userId,
+                'objection_paused' => 0,
+                'active_objection_id' => 0,
                 'refund_type' => self::TYPE_USER,
                 'refund_amount' => $refundAmount,
                 'actual_refund_amount' => 0,
@@ -220,8 +224,21 @@ class Refund extends BaseModel
 
             // 先提交事务再发通知，避免回滚后出现「通知已发、退款单不存在」
             Db::commit();
-            self::safeNotify(function () use ($refund): void {
+            $partnerUid = (int)($access['partner_user_id'] ?? 0);
+            self::safeNotify(function () use ($refund, $partnerUid, $userId, $order): void {
                 OrderNotificationService::notifyUserAndStaffOnRefundApplied((int)$refund->id);
+                if ($partnerUid > 0 && $partnerUid !== $userId) {
+                    \app\common\service\StationNotificationService::send(
+                        $partnerUid,
+                        \app\common\model\notification\Notification::TYPE_ORDER,
+                        '伴侣已发起退款申请（可提出异议）',
+                        sprintf('订单 %s 已发起 ¥%.2f 退款申请，如您有异议，可在打款前进入订单详情一键暂停核实。', (string)$order->order_sn, (float)$refund->refund_amount),
+                        'refund',
+                        (int)$refund->id,
+                        $userId,
+                        ['event' => 'partner_refund_applied', 'instance' => $refund->id . ':' . $partnerUid]
+                    );
+                }
             });
             return [true, '退款申请已提交', $refund];
         } catch (\Throwable $e) {
@@ -349,6 +366,10 @@ class Refund extends BaseModel
             if ((int)$refund->refund_status !== self::STATUS_PENDING) {
                 Db::rollback();
                 return [false, '当前状态不可审核'];
+            }
+            if ($approved && (int)($refund->objection_paused ?? 0) === 1) {
+                Db::rollback();
+                return [false, '该退款存在未核实异议，已暂停执行，请等待客服核实'];
             }
 
             $beforeOrderStatus = (int)$order->order_status;

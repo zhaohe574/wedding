@@ -1,9 +1,9 @@
 {
-  "generated_at": "2026-12-15T00:11:18.148Z",
+  "generated_at": "2026-12-15T00:58:53.090Z",
   "base": "/api",
-  "controller_count": 30,
-  "endpoint_count": 314,
-  "client_endpoint_count": 212,
+  "controller_count": 31,
+  "endpoint_count": 330,
+  "client_endpoint_count": 228,
   "endpoints": [
     {
       "id": "after_sale.ticketLists",
@@ -2804,6 +2804,166 @@
       "auth": true,
       "client": true,
       "source": "app/api/controller/WeddingArsenalController.php"
+    },
+    {
+      "id": "wedding.summary",
+      "method": "ANY",
+      "path": "/api/wedding/summary",
+      "controller": "Wedding",
+      "action": "summary",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingController.php"
+    },
+    {
+      "id": "wedding.invite",
+      "method": "ANY",
+      "path": "/api/wedding/invite",
+      "controller": "Wedding",
+      "action": "invite",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingController.php"
+    },
+    {
+      "id": "wedding.invitePreview",
+      "method": "ANY",
+      "path": "/api/wedding/invitePreview",
+      "controller": "Wedding",
+      "action": "invitePreview",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingController.php"
+    },
+    {
+      "id": "wedding.acceptInvite",
+      "method": "ANY",
+      "path": "/api/wedding/acceptInvite",
+      "controller": "Wedding",
+      "action": "acceptInvite",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingController.php"
+    },
+    {
+      "id": "wedding.rejectInvite",
+      "method": "ANY",
+      "path": "/api/wedding/rejectInvite",
+      "controller": "Wedding",
+      "action": "rejectInvite",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingController.php"
+    },
+    {
+      "id": "wedding.revokeInvite",
+      "method": "ANY",
+      "path": "/api/wedding/revokeInvite",
+      "controller": "Wedding",
+      "action": "revokeInvite",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingController.php"
+    },
+    {
+      "id": "wedding.unbindPreview",
+      "method": "ANY",
+      "path": "/api/wedding/unbindPreview",
+      "controller": "Wedding",
+      "action": "unbindPreview",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingController.php"
+    },
+    {
+      "id": "wedding.unbind",
+      "method": "ANY",
+      "path": "/api/wedding/unbind",
+      "controller": "Wedding",
+      "action": "unbind",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingController.php"
+    },
+    {
+      "id": "wedding.setPrimaryContact",
+      "method": "ANY",
+      "path": "/api/wedding/setPrimaryContact",
+      "controller": "Wedding",
+      "action": "setPrimaryContact",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingController.php"
+    },
+    {
+      "id": "wedding.updateContact",
+      "method": "ANY",
+      "path": "/api/wedding/updateContact",
+      "controller": "Wedding",
+      "action": "updateContact",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingController.php"
+    },
+    {
+      "id": "wedding.myFunding",
+      "method": "ANY",
+      "path": "/api/wedding/myFunding",
+      "controller": "Wedding",
+      "action": "myFunding",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingController.php"
+    },
+    {
+      "id": "wedding.refundPreview",
+      "method": "ANY",
+      "path": "/api/wedding/refundPreview",
+      "controller": "Wedding",
+      "action": "refundPreview",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingController.php"
+    },
+    {
+      "id": "wedding.refundObjection",
+      "method": "ANY",
+      "path": "/api/wedding/refundObjection",
+      "controller": "Wedding",
+      "action": "refundObjection",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingController.php"
+    },
+    {
+      "id": "wedding.refundObjectionDetail",
+      "method": "ANY",
+      "path": "/api/wedding/refundObjectionDetail",
+      "controller": "Wedding",
+      "action": "refundObjectionDetail",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingController.php"
+    },
+    {
+      "id": "wedding.shareComplaint",
+      "method": "ANY",
+      "path": "/api/wedding/shareComplaint",
+      "controller": "Wedding",
+      "action": "shareComplaint",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingController.php"
+    },
+    {
+      "id": "wedding.staffClaimCard",
+      "method": "ANY",
+      "path": "/api/wedding/staffClaimCard",
+      "controller": "Wedding",
+      "action": "staffClaimCard",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingController.php"
     },
     {
       "id": "wedding_live.cockpit",

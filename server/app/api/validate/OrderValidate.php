@@ -46,6 +46,8 @@ class OrderValidate extends BaseValidate
         'voucher' => 'require|max:500',
         'waitlist_id' => 'integer|gt:0',
         'quote_hash' => 'max:128',
+        'booking_role' => 'in:groom,bride,proxy',
+        'wedding_id' => 'integer|egt:0',
     ];
 
     protected $message = [
@@ -124,7 +126,9 @@ class OrderValidate extends BaseValidate
             'director_staff_id',
             'director_package_id',
             'director_needed',
-            'quote_hash'
+            'quote_hash',
+            'booking_role',
+            'wedding_id'
         ]);
     }
 

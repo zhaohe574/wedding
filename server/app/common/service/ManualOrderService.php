@@ -652,7 +652,7 @@ class ManualOrderService
             'biz_id' => (int)$payment->id,
             'biz_sn' => (string)$payment->payment_sn,
             'order_id' => (int)$order->id,
-            'user_id' => (int)$order->user_id,
+            'user_id' => (int)($payment->payer_user_id ?: ($payment->user_id ?: $order->user_id)),
             'amount' => round((float)$payment->pay_amount, 2),
             'direction' => FinancialFlow::DIRECTION_IN,
             'pay_way' => FinancialFlow::PAY_WAY_OFFLINE,
