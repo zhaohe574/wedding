@@ -1,4 +1,5 @@
 import request from '@/utils/request'
+import type { WaitlistIntent, WaitlistProgress } from '@shared/contracts'
 
 // 候补列表
 export function waitlistLists(params?: any) {
@@ -21,8 +22,8 @@ export function waitlistNotify(params: any) {
 }
 
 // 确认意向或邀请客户自助预约
-export function waitlistConvert(params: any) {
-    return request.post({ url: '/ops.waitlist/convert', params })
+export function waitlistConvert(params: WaitlistIntent) {
+    return request.post<WaitlistProgress>({ url: '/ops.waitlist/convert', params })
 }
 
 // 失效

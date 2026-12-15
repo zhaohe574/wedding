@@ -197,4 +197,15 @@ Db::name('admin')->where('id', $admin)->update(['disable' => 1]);
 $check(!BusinessNotificationService::canReceive($staffEvent) && !WechatNotificationService::canReceiveBusiness($log), '撤权后仍可重试');
 $check(!WechatNotificationService::canReceiveBusiness($legacyLog), '旧默认身份绕过撤权');
 $check(!Notification::visibleQuery($worker)->where('target_type', 'staff_order')->count(), '撤权后仍可访问站内消息');
+$controller = (new ReflectionClass(\app\adminapi\controller\ops\WaitlistController::class))->newInstanceWithoutConstructor();
+$requestProperty = new ReflectionProperty($controller, 'request');
+$requestProperty->setAccessible(true);
+$requestProperty->setValue($controller, (object)['adminInfo' => ['admin_id' => $admin, 'role_id' => [1]]]);
+$denied = false;
+try {
+    $controller->initialize();
+} catch (\think\exception\HttpResponseException $e) {
+    $denied = (int)$e->getResponse()->getData()['code'] === 0;
+}
+$check($denied, '已停用服务人员进入运营候补全量范围');
 echo '第一期工单、候补、通知及工作台回归通过，' . $count . ' 项' . PHP_EOL;

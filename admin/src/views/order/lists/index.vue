@@ -60,7 +60,7 @@
                     <template #default="{ row }">
                         <div class="single">{{ row.fulfillment_text || row.order_status_desc }}</div>
                         <div class="secondary" v-if="row.order_status === 0">{{ getConfirmRemainText(row) }}</div>
-                        <div class="secondary" v-else-if="row.order_status === 1">{{ getPayRemainText(row) }}</div>
+                        <div class="secondary" v-else-if="row.order_status === 1 && row.pay_deadline_time > 0 && !row.receipt_pending">{{ getPayRemainText(row) }}</div>
                     </template>
                 </el-table-column>
                 <el-table-column label="款项" align="right" :min-width="15">

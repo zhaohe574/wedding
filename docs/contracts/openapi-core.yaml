@@ -30,6 +30,8 @@ paths:
         '200':
           description: 重复确认返回既有完工结果。
   /ops.order/complete:
+    servers:
+      - url: /adminapi
     post:
       summary: 运营按订单核对完成
       description: 读取详情的 execution，提交 id、execution_version 和 handover_confirmed，重新核实有效项和交接。
@@ -37,6 +39,8 @@ paths:
         '200':
           description: 返回单次核对结果。
   /ops.order/myOrderComplete:
+    servers:
+      - url: /adminapi
     post:
       summary: 服务人员后台按单完工
       description: 与小程序逐单核对使用相同的版本及交接参数，限本单负责人。
@@ -51,12 +55,23 @@ paths:
         '200':
           description: data 返回 id 和 ticket_sn，通过 ticketDetail 与 ticketLists 查回。
   /ops.waitlist/convert:
+    servers:
+      - url: /adminapi
     post:
       summary: 确认候补意向并转待建单
       description: 首次确认意向，待建单时可传 invite=1 登记自助邀请。自助预约或代录时传 waitlist_id 和 quote_hash。真实建单返回 order_id，锁档由首款和该单已预约档期共同判定。
       responses:
         '200':
           description: 返回 stage、stage_text、order_id 和预留截止时间，历史无关联记录为待核实。
+  /ops.waitlist/myWaitlistConvert:
+    servers:
+      - url: /adminapi
+    post:
+      summary: 服务人员确认本人候补意向或邀请自助预约
+      description: 仅允许已关联的服务人员处理本人的候补编号 id。邀请时传 invite=1，确认和邀请均不创建订单。
+      responses:
+        '200':
+          description: 返回候补阶段和独立的预留信息。档期预留不能单独作为成交凭据。
   /staff_center/orderCustomerLookup:
     post:
       summary: 服务人员通过完整手机号精确选择客户

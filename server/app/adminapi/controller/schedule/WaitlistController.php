@@ -12,6 +12,7 @@ use app\adminapi\lists\schedule\WaitlistLists;
 use app\adminapi\logic\schedule\WaitlistLogic;
 use app\adminapi\validate\schedule\WaitlistValidate;
 use app\common\model\schedule\Waitlist;
+use app\common\service\JsonService;
 use app\common\service\StaffService;
 
 /**
@@ -21,6 +22,15 @@ use app\common\service\StaffService;
  */
 class WaitlistController extends BaseAdminController
 {
+    /** 运营和服务人员共用控制器。未绑定档案的服务账号不能回落到运营全量范围。 */
+    public function initialize()
+    {
+        parent::initialize();
+        if (StaffService::isStaffRole($this->adminInfo) && $this->getRequiredStaffScopeId() <= 0) {
+            JsonService::throw($this->getRequiredStaffScopeDeniedMessage());
+        }
+    }
+
     /**
      * @notes 获取服务人员数据范围（my* 接口必须）
      * @return int

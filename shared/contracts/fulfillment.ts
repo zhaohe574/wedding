@@ -36,6 +36,11 @@ export interface OrderHandover {
     handover_confirmed: 1
 }
 
+export interface WaitlistIntent {
+    id: number
+    invite?: 0 | 1
+}
+
 export interface WaitlistProgress {
     stage: 'waiting' | 'available' | 'notified' | 'pending_order' | 'ordered' | 'booked' | 'verify' | 'closed'
     stage_text: string

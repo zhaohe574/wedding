@@ -1,5 +1,5 @@
 import request from '@/utils/request'
-import type { OrderExecutionDetail, OrderHandover } from '@shared/contracts'
+import type { OrderExecutionDetail, OrderHandover, WaitlistIntent, WaitlistProgress } from '@shared/contracts'
 
 // 服务端出图（Imagick 栅格化）耗时较长，统一放宽到 60s，避免默认超时被中断
 const CONFIRM_LETTER_RENDER_TIMEOUT = 60000
@@ -334,8 +334,8 @@ export function myWaitlistNotify(params: any) {
     return request.post({ url: '/ops.waitlist/myWaitlistNotify', params })
 }
 
-export function myWaitlistConvert(params: any) {
-    return request.post({ url: '/ops.waitlist/myWaitlistConvert', params })
+export function myWaitlistConvert(params: WaitlistIntent) {
+    return request.post<WaitlistProgress>({ url: '/ops.waitlist/myWaitlistConvert', params })
 }
 
 export function myWaitlistInvalidate(params: any) {

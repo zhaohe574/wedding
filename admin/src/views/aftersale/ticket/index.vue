@@ -762,6 +762,7 @@
 
 <script setup lang="ts">
 import { useRouteFilters } from '@/hooks/useRouteFilters'
+import { useRoute } from 'vue-router'
 /**
  * 售后管理（工单 / 投诉 / 回访）。
  *
@@ -808,6 +809,10 @@ const statistics = ref<any>({})
 
 // 标签页：单页入口固定在自己的 tab 上
 const activeTab = ref(props.defaultTab || 'ticket')
+const route = useRoute()
+const syncTicketTab = () => {
+    if (!singleMode.value && route.query.tab === 'ticket') activeTab.value = 'ticket'
+}
 
 // 工单相关
 const ticketList = ref<any[]>([])
@@ -1546,11 +1551,13 @@ const getNestedValue = (data: any, key: string) => {
 }
 
 useRouteFilters(ticketSearch, ['status'], () => {
+    syncTicketTab()
     ticketPager.page = 1
     getTicketList()
 })
 
 onMounted(() => {
+    syncTicketTab()
     getStatistics()
     getAdminList()
     getTicketList()
