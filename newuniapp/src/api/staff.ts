@@ -1,5 +1,5 @@
 import request from '@/request'
-import type { OrderExecution, ServiceAction, OrderTracks } from '@shared/contracts'
+import type { OrderExecution, OrderHandover, ServiceAction, OrderTracks } from '@shared/contracts'
 
 /**
  * 服务人员中心（订单、履约、档期、结算与候补）。
@@ -47,7 +47,7 @@ export function staffOrderItemAction(params: { id: number; item_id: number; acti
 }
 
 /** @endpoint staff_center.orderComplete */
-export function staffOrderComplete(params: { id: number; execution_version: string; handover_confirmed: 1 }) {
+export function staffOrderComplete(params: OrderHandover) {
     return request.post<null>('/staff_center/orderComplete', params, {
         auth: true,
         dedupe: false,

@@ -29,6 +29,20 @@ paths:
       responses:
         '200':
           description: 重复确认返回既有完工结果。
+  /ops.order/complete:
+    post:
+      summary: 运营按订单核对完成
+      description: 读取详情的 execution，提交 id、execution_version 和 handover_confirmed，重新核实有效项和交接。
+      responses:
+        '200':
+          description: 返回单次核对结果。
+  /ops.order/myOrderComplete:
+    post:
+      summary: 服务人员后台按单完工
+      description: 与小程序逐单核对使用相同的版本及交接参数，限本单负责人。
+      responses:
+        '200':
+          description: 返回单次核对结果。
   /after_sale/createTicket:
     post:
       summary: 创建普通服务工单

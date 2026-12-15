@@ -1,4 +1,5 @@
 import request from '@/utils/request'
+import type { OrderExecutionDetail, OrderHandover } from '@shared/contracts'
 
 // 服务端出图（Imagick 栅格化）耗时较长，统一放宽到 60s，避免默认超时被中断
 const CONFIRM_LETTER_RENDER_TIMEOUT = 60000
@@ -352,7 +353,7 @@ export function myOrders(params?: any) {
 }
 
 export function myOrderDetail(params: any) {
-    return request.get({ url: '/ops.order/myOrderDetail', params })
+    return request.get<OrderExecutionDetail>({ url: '/ops.order/myOrderDetail', params })
 }
 
 export function myOrderConfirm(params: any) {
@@ -363,7 +364,7 @@ export function myOrderStartService(params: any) {
     return request.post({ url: '/ops.order/myOrderStartService', params })
 }
 
-export function myOrderComplete(params: any) {
+export function myOrderComplete(params: OrderHandover) {
     return request.post({ url: '/ops.order/myOrderComplete', params })
 }
 

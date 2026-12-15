@@ -114,16 +114,16 @@
                                         改期
                                     </el-dropdown-item>
                                     <el-dropdown-item
-                                        v-if="row.order_status === 2"
+                                        v-if="row.can_staff_start"
                                         command="startService"
                                     >
                                         开始服务
                                     </el-dropdown-item>
                                     <el-dropdown-item
-                                        v-if="row.order_status === 3"
+                                        v-if="row.can_staff_complete"
                                         command="complete"
                                     >
-                                        完成服务
+                                        核对完工
                                     </el-dropdown-item>
                                     <el-dropdown-item
                                         v-if="row.can_admin_refund"
@@ -259,6 +259,7 @@ import {
 } from '@/api/order'
 import { staffAll, staffGetAddonConfig } from '@/api/staff'
 import OfflineOrderDrawer from '@/components/order/offline-order-drawer.vue'
+import { confirmHandover } from '@/components/order/confirm-handover'
 import { useRouteFilters } from '@/hooks/useRouteFilters'
 import { usePaging } from '@/hooks/usePaging'
 import { getMenuPath, getRoutePath } from '@/router'
@@ -639,8 +640,9 @@ const handleStartService = async (row: any) => {
 }
 
 const handleComplete = async (row: any) => {
-    await feedback.confirm('确定要完成订单吗？')
-    await orderComplete({ id: row.id })
+    const handover = await confirmHandover(await orderDetail({ id: row.id }))
+    if (!handover) return
+    await orderComplete(handover)
     feedback.msgSuccess('操作成功')
     getLists()
     getStatistics()

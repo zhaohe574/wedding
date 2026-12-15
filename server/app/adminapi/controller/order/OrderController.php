@@ -65,11 +65,11 @@ class OrderController extends BaseAdminController
         if ($response = $this->checkOrderScope((int)$params['id'])) {
             return $response;
         }
-        $result = OrderLogic::detail((int)$params['id']);
+        $staffScopeId = $this->getRequiredStaffScopeId();
+        $result = OrderLogic::detail((int)$params['id'], $staffScopeId);
         if ($result === null) {
             return $this->fail('订单不存在');
         }
-        $staffScopeId = StaffService::getStaffScopeId($this->adminId, $this->adminInfo);
         $canManageWholeOrder = true;
         if ($staffScopeId > 0) {
             $result = $this->applyStaffVisibleOrderAmounts($result, $staffScopeId);
@@ -367,10 +367,7 @@ class OrderController extends BaseAdminController
         if ($response = $this->checkOrderScope((int)$params['id'])) {
             return $response;
         }
-        if ($response = $this->checkWholeOrderManageScope((int)$params['id'], '共享订单不支持当前整单履约操作')) {
-            return $response;
-        }
-        $result = OrderLogic::startService((int)$params['id'], $this->adminId);
+        $result = OrderLogic::startService((int)$params['id'], $this->adminId, StaffService::isStaffRole($this->adminInfo));
         if (true === $result) {
             return $this->success('操作成功');
         }
@@ -387,12 +384,9 @@ class OrderController extends BaseAdminController
         if ($response = $this->checkOrderScope((int)$params['id'])) {
             return $response;
         }
-        if ($response = $this->checkWholeOrderManageScope((int)$params['id'], '共享订单不支持当前整单履约操作')) {
-            return $response;
-        }
-        $staffScopeId = StaffService::getStaffScopeId($this->adminId, $this->adminInfo);
-        $triggerRole = $staffScopeId > 0 ? 'staff' : 'admin';
-        $result = OrderLogic::complete((int)$params['id'], $this->adminId, $triggerRole);
+        $role = StaffService::isStaffRole($this->adminInfo) ? 'staff' : 'admin';
+        $result = OrderLogic::complete((int)$params['id'], $this->adminId, $role,
+            (string)$this->request->post('execution_version', ''), (int)$this->request->post('handover_confirmed', 0) === 1);
         if (true === $result) {
             return $this->success('操作成功');
         }
@@ -774,7 +768,7 @@ class OrderController extends BaseAdminController
     {
         $staffScopeId = StaffService::getStaffScopeId($this->adminId, $this->adminInfo);
         if ($staffScopeId <= 0) {
-            return null;
+            return StaffService::isStaffRole($this->adminInfo) ? $this->failRequiredStaffScope() : null;
         }
         $exists = OrderItem::where('order_id', $orderId)
             ->where('staff_id', $staffScopeId)
@@ -887,7 +881,7 @@ class OrderController extends BaseAdminController
             return $response;
         }
 
-        $result = OrderLogic::detail((int)$params['id']);
+        $result = OrderLogic::detail((int)$params['id'], $staffScopeId);
         if ($result === null) {
             return $this->fail('订单不存在');
         }
@@ -1038,10 +1032,7 @@ class OrderController extends BaseAdminController
         if ($response = $this->checkOrderScope((int)$params['id'])) {
             return $response;
         }
-        if ($response = $this->checkWholeOrderManageScope((int)$params['id'], '共享订单不支持当前整单履约操作')) {
-            return $response;
-        }
-        $result = OrderLogic::startService((int)$params['id'], $this->adminId);
+        $result = OrderLogic::startService((int)$params['id'], $this->adminId, true);
         if (true === $result) {
             return $this->success('操作成功', [], 1, 1);
         }
@@ -1061,10 +1052,8 @@ class OrderController extends BaseAdminController
         if ($response = $this->checkOrderScope((int)$params['id'])) {
             return $response;
         }
-        if ($response = $this->checkWholeOrderManageScope((int)$params['id'], '共享订单不支持当前整单履约操作')) {
-            return $response;
-        }
-        $result = OrderLogic::complete((int)$params['id'], $this->adminId, 'staff');
+        $result = OrderLogic::complete((int)$params['id'], $this->adminId, 'staff',
+            (string)$this->request->post('execution_version', ''), (int)$this->request->post('handover_confirmed', 0) === 1);
         if (true === $result) {
             return $this->success('操作成功', [], 1, 1);
         }

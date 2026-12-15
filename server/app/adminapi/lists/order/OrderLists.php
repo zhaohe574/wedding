@@ -273,8 +273,9 @@ class OrderLists extends BaseAdminDataLists implements ListsExcelInterface, List
             $item['pending_confirm_count'] = $isPendingConfirmOrder ? (int)($pendingCounts[$item['id']] ?? 0) : 0;
             $item['has_pending_confirm'] = $item['pending_confirm_count'] > 0 ? 1 : 0;
             $item['can_staff_manage_payment'] = true;
-            $item['can_staff_start'] = 0;
-            $item['can_staff_complete'] = 0;
+            $responsible = !$staffScopeId || (int)($mainItemMap[$orderId]['staff_id'] ?? 0) === $staffScopeId;
+            $item['can_staff_start'] = (int)($responsible && !$item['is_paused'] && (int)$item['order_status'] === Order::STATUS_PENDING_SERVICE);
+            $item['can_staff_complete'] = (int)($responsible && !$item['is_paused'] && (int)$item['order_status'] === Order::STATUS_IN_SERVICE);
             if ($staffScopeId > 0) {
                 $visibleActiveItemCount = count(array_filter($item['items'] ?? [], static function ($orderItem) {
                     return (int)($orderItem['item_status'] ?? 0) !== OrderItem::STATUS_CANCELLED;
@@ -282,15 +283,6 @@ class OrderLists extends BaseAdminDataLists implements ListsExcelInterface, List
                 $totalItemCount = (int)($orderItemTotals[$item['id']] ?? $visibleActiveItemCount);
                 $canManageWholeOrder = $totalItemCount > 0 && $totalItemCount === $visibleActiveItemCount;
                 $item['can_staff_manage_payment'] = $canManageWholeOrder;
-                $item['can_staff_start'] = (int)($item['order_status'] ?? -1) === Order::STATUS_PENDING_SERVICE
-                    && $canManageWholeOrder
-                    ? 1
-                    : 0;
-                $item['can_staff_complete'] = (int)($item['order_status'] ?? -1) === Order::STATUS_IN_SERVICE
-                    && $canManageWholeOrder
-                    && Order::canStaffCompleteService()
-                    ? 1
-                    : 0;
             }
             $item['can_direct_reschedule'] = OrderChange::canDirectRescheduleByState(
                 (int)($item['order_status'] ?? -1),

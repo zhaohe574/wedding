@@ -69,6 +69,10 @@ OrderExecutionService::act($other, $id, $item[$other], 'complete', '');
 $check(!StaffCenterLogic::orderComplete($main, $id, $before['version'], true), '旧核对版本通过');
 $ready = $summary();
 $check($ready['can_complete'], '核对未开放');
+$ops = \app\adminapi\logic\order\OrderLogic::detail($id)['execution'];
+$check($ops['can_complete'] && $ops['version'] === $ready['version'], '后台与真机核对不一致');
+$check(!Order::completeOrder($id, 1)[0], '后台未核对交接完工');
+$check(!Order::completeOrder($id, 1, 2, 'admin', $before['version'], true)[0], '后台未重验核对版本');
 $check(!StaffCenterLogic::orderComplete($other, $id, $ready['version'], true), '协作人越权完工');
 $check(!StaffCenterLogic::orderComplete($main, $id, $ready['version'], false), '未确认交接');
 $check(StaffCenterLogic::orderComplete($main, $id, $ready['version'], true), '完工失败：' . StaffCenterLogic::getError());
@@ -99,6 +103,11 @@ $counts = static fn () => [Db::name('staff_settlement')->where('order_id', $id)-
 $beforeRetry = $counts();
 $retry = OrderCompletionService::handlePostCommit($id);
 $check($beforeRetry === $counts() && $beforeRetry[0] > 0 && $beforeRetry[1] > 0, '结算或通知数量异常 ' . json_encode($counts()));
+$settlementId = Db::name('staff_settlement')->where('order_id', $id)->where('staff_id', $staff[$main])->value('id');
+$check($settlementId > 0 && StaffCenterLogic::settlementLists($main, ['target_id' => $settlementId])['count'] === 1,
+    '通知未定位本人的结算记录');
+$check(StaffCenterLogic::settlementLists($other, ['target_id' => $settlementId])['count'] === 0,
+    '协作人能定位他人结算记录');
 foreach (OrderCompletionService::STEPS as $step) {
     $check(!empty($retry['steps'][$step]['skipped']), '后置动作重复或执行失败：' . json_encode($retry, JSON_UNESCAPED_UNICODE));
 }

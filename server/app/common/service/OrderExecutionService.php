@@ -25,19 +25,19 @@ final class OrderExecutionService
         return $grouped;
     }
 
-    public static function summary(array $order, array $items, int $staffId): array
+    public static function summary(array $order, array $items, int $staffId, bool $operations = false): array
     {
         $status = (int)$order['order_status'];
         $scheduled = $status === Order::STATUS_PENDING_SERVICE && empty($order['is_paused']);
         $serving = $status === Order::STATUS_IN_SERVICE && empty($order['is_paused']);
-        $responsible = false;
+        $responsible = $operations;
         foreach ($items as $item) {
             if ($staffId > 0 && (int)$item['staff_id'] === $staffId && (int)$item['item_type'] === OrderItem::TYPE_SERVICE) {
                 $responsible = true;
             }
         }
         $canCheck = $serving && $responsible;
-        $enabled = $canCheck && Order::canStaffCompleteService();
+        $enabled = $canCheck && ($operations || Order::canStaffCompleteService());
         $ready = Order::itemsReady($items);
         $rows = [];
         foreach ($items as $item) {
@@ -63,7 +63,8 @@ final class OrderExecutionService
             ];
         }
         $balance = (float)($order['balance_amount'] ?? 0) > 0 && empty($order['balance_paid']);
-        $version = [$order['id'], $status, $items, $order['balance_amount'] ?? 0, $order['balance_paid'] ?? 0, $order['pay_status']];
+        $version = [$order['id'], $status, $items, $order['balance_amount'] ?? 0, $order['balance_paid'] ?? 0,
+            $order['pay_status'], $order['paid_amount'] ?? 0, $order['pay_amount'] ?? 0, $order['deposit_paid'] ?? 0];
         return [
             'version' => hash('sha256', json_encode($version, JSON_THROW_ON_ERROR)),
             'responsible' => $responsible, 'can_start' => $scheduled && $responsible,

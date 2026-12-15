@@ -24,6 +24,18 @@ export interface OrderExecution {
     items: ServiceCheckItem[]
 }
 
+export interface OrderExecutionDetail {
+    id: number
+    order_sn: string
+    execution?: OrderExecution
+}
+
+export interface OrderHandover {
+    id: number
+    execution_version: string
+    handover_confirmed: 1
+}
+
 export interface WaitlistProgress {
     stage: 'waiting' | 'available' | 'notified' | 'pending_order' | 'ordered' | 'booked' | 'verify' | 'closed'
     stage_text: string

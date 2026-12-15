@@ -26,6 +26,7 @@ use app\common\model\user\User;
 use app\common\service\BookingFlowService;
 use app\common\service\StaffScheduleConfirmLetterService;
 use app\common\service\OrderNotificationService;
+use app\common\service\OrderExecutionService;
 use app\common\service\OrderRefundService;
 use app\common\service\PackageRegionPriceService;
 use app\common\service\ScheduleOccupancyService;
@@ -250,7 +251,7 @@ class OrderLogic extends BaseLogic
      * @param int $id
      * @return array|null
      */
-    public static function detail(int $id): ?array
+    public static function detail(int $id, int $staffScopeId = 0): ?array
     {
         $order = Order::with([
             'user' => function ($query) {
@@ -272,6 +273,8 @@ class OrderLogic extends BaseLogic
         }
 
         $data = $order->toArray();
+        $data['execution'] = OrderExecutionService::summary($order->getData(),
+            OrderExecutionService::items([$id])[$id] ?? [], $staffScopeId, $staffScopeId === 0);
         $data['receipt_requests'] = \app\common\service\OrderReceiptService::history($id);
         $data['receipt_pending'] = \app\common\service\OrderReceiptService::pending($id);
         $data['source_desc'] = (int)$order->source === Order::SOURCE_STAFF ? '服务人员录入' : ((int)$order->source === Order::SOURCE_ADMIN ? '后台' : '小程序');
@@ -1098,9 +1101,9 @@ class OrderLogic extends BaseLogic
      * @param int $adminId
      * @return bool
      */
-    public static function startService(int $orderId, int $adminId): bool
+    public static function startService(int $orderId, int $adminId, bool $staffBackend = false): bool
     {
-        [$success, $message] = Order::startService($orderId, $adminId, OrderLog::OPERATOR_ADMIN, '开始服务');
+        [$success, $message] = Order::startService($orderId, $adminId, OrderLog::OPERATOR_ADMIN, '开始服务', $staffBackend);
         if (!$success) {
             self::setError($message);
             return false;
@@ -1114,9 +1117,9 @@ class OrderLogic extends BaseLogic
      * @param int $adminId
      * @return bool
      */
-    public static function complete(int $orderId, int $adminId, string $triggerRole = 'admin'): bool
+    public static function complete(int $orderId, int $adminId, string $triggerRole, string $version, bool $handover): bool
     {
-        [$success, $message] = Order::completeOrder($orderId, $adminId, OrderLog::OPERATOR_ADMIN, $triggerRole);
+        [$success, $message] = Order::completeOrder($orderId, $adminId, OrderLog::OPERATOR_ADMIN, $triggerRole, $version, $handover);
         if (!$success) {
             self::setError($message);
             return false;

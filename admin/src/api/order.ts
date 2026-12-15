@@ -1,4 +1,5 @@
 import request from '@/utils/request'
+import type { OrderExecutionDetail, OrderHandover } from '@shared/contracts'
 
 import type { OfflineReceiptRequest, OrderPaymentSummary } from '../../../shared/contracts/core'
 
@@ -13,7 +14,7 @@ export function orderLists(params?: any) {
 
 // 订单详情
 export function orderDetail(params: any) {
-    return request.get<OrderPaymentSummary & Record<string, any>>({ url: '/ops.order/detail', params })
+    return request.get<OrderExecutionDetail & OrderPaymentSummary & Record<string, any>>({ url: '/ops.order/detail', params })
 }
 
 // 创建订单
@@ -42,7 +43,7 @@ export function orderStartService(params: any) {
 }
 
 // 完成订单
-export function orderComplete(params: any) {
+export function orderComplete(params: OrderHandover) {
     return request.post({ url: '/ops.order/complete', params })
 }
 

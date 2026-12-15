@@ -363,7 +363,9 @@ try {
     $check(!$premature, '缺少有效服务项不得完工');
     Db::name('order_item')->insert(['order_id' => $wechatOrder->id, 'staff_id' => 1, 'service_date' => date('Y-m-d'),
         'item_status' => \app\common\model\order\OrderItem::STATUS_COMPLETED]);
-    [$finished, $message] = Order::completeOrder((int)$wechatOrder->id, 1);
+    $checked = \app\adminapi\logic\order\OrderLogic::detail((int)$wechatOrder->id)['execution'];
+    [$finished, $message] = Order::completeOrder((int)$wechatOrder->id, 1, \app\common\model\order\OrderLog::OPERATOR_ADMIN,
+        'admin', $checked['version'], true);
     $check($finished, '完成履约失败：' . $message);
     $completedService = Order::find($wechatOrder->id);
     $check((int)$completedService->order_status === Order::STATUS_PENDING_PAY && (float)$completedService->paid_amount === 30.0,

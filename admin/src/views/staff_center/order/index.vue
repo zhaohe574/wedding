@@ -194,7 +194,7 @@
                             link
                             @click="handleComplete(row)"
                         >
-                            完成
+                            核对完工
                         </el-button>
                         <el-button
                             v-if="Number(row.can_direct_reschedule || 0) === 1"
@@ -604,6 +604,7 @@ import type { FormInstance, FormRules } from 'element-plus'
 import { ElMessageBox } from 'element-plus'
 import { computed, onActivated, onDeactivated, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { confirmHandover } from '@/components/order/confirm-handover'
 
 import {
     myOrderAddCommercial,
@@ -1282,8 +1283,9 @@ const handleStartService = async (row: any) => {
 }
 
 const handleComplete = async (row: any) => {
-    await feedback.confirm('确定要完成订单吗？')
-    await myOrderComplete({ id: row.id })
+    const handover = await confirmHandover(await myOrderDetail({ id: row.id }))
+    if (!handover) return
+    await myOrderComplete(handover)
     feedback.msgSuccess('操作成功')
     getLists()
     getStatistics()

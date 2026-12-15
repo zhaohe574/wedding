@@ -2840,7 +2840,7 @@ class Order extends BaseModel
      * @param int $operatorType
      * @return array [bool $success, string $message]
      */
-    public static function completeOrder(int $orderId, int $operatorId, int $operatorType = 1,
+    public static function completeOrder(int $orderId, int $operatorId, int $operatorType = OrderLog::OPERATOR_ADMIN,
         string $triggerRole = 'admin', string $version = '', bool $handover = false): array
     {
         Db::startTrans();
@@ -2860,6 +2860,10 @@ class Order extends BaseModel
                     ? StaffService::getStaffIdByAdminId($operatorId) : StaffService::getStaffIdByUserId($operatorId);
                 $execution = OrderExecutionService::summary($data, $items, $staffId);
                 if (!$execution['responsible']) throw new \RuntimeException('仅本单负责人可完工');
+            } elseif ($triggerRole === 'admin' && $operatorType === OrderLog::OPERATOR_ADMIN) {
+                $execution = OrderExecutionService::summary($data, $items, 0, true);
+            } elseif ($triggerRole !== 'user') {
+                throw new \RuntimeException('无权核对本单');
             }
             if ($order->isInBalancePendingPaymentStage() || in_array((int)$order->order_status, [self::STATUS_COMPLETED, self::STATUS_REVIEWED], true)) {
                 Db::commit();
@@ -2869,9 +2873,9 @@ class Order extends BaseModel
                 throw new \RuntimeException('当前订单状态不可完成');
             }
             if (!self::itemsReady($items)) throw new \RuntimeException('请先完成全部有效服务项');
-            if ($triggerRole === 'staff') {
+            if ($triggerRole !== 'user') {
                 if (!$execution['can_complete']) throw new \RuntimeException($execution['blocked_reason']);
-                if ($operatorType !== OrderLog::OPERATOR_ADMIN && (!$handover || !hash_equals($execution['version'], $version))) {
+                if (!$handover || !hash_equals($execution['version'], $version)) {
                     throw new \RuntimeException('请重新核对本单服务项、交接及尾款');
                 }
             }
@@ -2938,7 +2942,8 @@ class Order extends BaseModel
         int $orderId,
         int $operatorId,
         int $operatorType = OrderLog::OPERATOR_ADMIN,
-        string $logContent = '开始服务'
+        string $logContent = '开始服务',
+        bool $staffBackend = false
     ): array {
         Db::startTrans();
         try {
@@ -2947,8 +2952,9 @@ class Order extends BaseModel
                 throw new \RuntimeException('订单不存在');
             }
 
-            if ($operatorType === OrderLog::OPERATOR_STAFF) {
-                $staffId = StaffService::getStaffIdByUserId($operatorId);
+            if ($operatorType === OrderLog::OPERATOR_STAFF || $staffBackend) {
+                $staffId = $staffBackend ? StaffService::getStaffIdByAdminId($operatorId)
+                    : StaffService::getStaffIdByUserId($operatorId);
                 $items = OrderExecutionService::items([$orderId], true)[$orderId] ?? [];
                 $execution = OrderExecutionService::summary($order->getData(), $items, $staffId);
                 if (!$execution['can_start']) throw new \RuntimeException('仅本单负责人可开工，请刷新核对');
