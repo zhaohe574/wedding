@@ -720,8 +720,11 @@ final class FinancialChainAuditRegressionTest
 
         $validateSource = $this->readSource('app/api/validate/StaffCenterValidate.php');
         $this->assertContains("'only_due' => 'in:0,1'", $validateSource, 'only_due 必须限定 0/1');
-        $this->assertContains("only(['status', 'only_due', 'page_no', 'page_size'])", $validateSource,
-            'sceneSettlementLists 必须放行 only_due');
+        $this->assertContains("only(['target_id', 'status', 'only_due', 'page_no', 'page_size'])",
+            $this->extractFunctionBody($validateSource, 'sceneSettlementLists'),
+            '结算场景必须同时放行通知定位与待补款筛选');
+        $this->assertContains("->where('staff_id', \$staffId)", $listsBody, '通知定位必须保留本人范围');
+        $this->assertContains("->where('id', (int)\$params['target_id'])", $listsBody, '按通知编号定位本人结算');
     }
 
     private function assertLockOrder(string $body, string $settlementNeedle, string $transferNeedle, string $scene): void

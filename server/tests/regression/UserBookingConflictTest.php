@@ -175,9 +175,11 @@ final class UserBookingConflictTest
     private function testLockCoversCommit(): void
     {
         $creation = $this->readSource('app/common/service/OrderCreationService.php');
-        $createBody = $this->extractFunctionBody($creation, 'createNormalOrder');
+        $this->assertContains('self::createWithSubmissionLock(', $this->extractFunctionBody($creation, 'createNormalOrder'),
+            '下单入口必须调用带用户日期锁的建单流程');
+        $createBody = $this->extractFunctionBody($creation, 'createWithSubmissionLock');
         $acquirePos = strpos($createBody, 'UserBookingConflictService::acquireForItems');
-        $commitPos = strpos($createBody, 'Db::commit()');
+        $commitPos = strrpos($createBody, 'Db::commit()');
         $releasePos = strpos($createBody, 'UserBookingConflictService::releaseLocks($guardLocks)');
         $this->assertTrue(
             $acquirePos !== false && $commitPos !== false && $releasePos !== false

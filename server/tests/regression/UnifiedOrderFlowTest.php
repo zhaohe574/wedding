@@ -100,7 +100,9 @@ final class UnifiedOrderFlowTest
         $this->assertContains('OrderCreationService::createNormalOrder', $staff, '服务人员录单必须委托统一建单引擎');
 
         $engine = $this->readSource('/app/common/service/OrderCreationService.php');
-        $createBody = $this->extractFunctionBody($engine, 'createNormalOrder');
+        $this->assertContains('self::createWithSubmissionLock(', $this->extractFunctionBody($engine, 'createNormalOrder'),
+            '统一建单入口必须委托提交锁内的建单流程');
+        $createBody = $this->extractFunctionBody($engine, 'createWithSubmissionLock');
         $this->assertContains('OrderItemAddon::createSnapshots', $createBody, '附加项必须统一落 order_item_addon 快照');
         $this->assertNotContains('TYPE_CUSTOM_OPTION', $createBody, '统一建单不得再写 TYPE_CUSTOM_OPTION 附加项');
 
@@ -157,7 +159,7 @@ final class UnifiedOrderFlowTest
         $this->assertContains('isOrderHoldingReservationById', $releaseBody, '脏预占自愈必须核对订单最新状态');
 
         $engine = $this->readSource('/app/common/service/OrderCreationService.php');
-        $createBody = $this->extractFunctionBody($engine, 'createNormalOrder');
+        $createBody = $this->extractFunctionBody($engine, 'createWithSubmissionLock');
         $this->assertContains('$source !== Order::SOURCE_MINIAPP', $createBody, '人工建单入口必须与 C 端分流');
         $this->assertContains('Schedule::reserveForManualOrder', $createBody, '人工建单必须建单即预占档期');
     }

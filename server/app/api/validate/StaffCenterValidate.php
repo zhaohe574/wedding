@@ -19,7 +19,6 @@ class StaffCenterValidate extends BaseValidate
     protected $rule = [
         'id' => 'require|integer|gt:0',
         'reason' => 'require|checkCancelReason',
-        'target_id' => 'integer|gt:0',
         'name' => 'max:100',
         'avatar' => 'max:255',
         'mobile' => 'mobile',
