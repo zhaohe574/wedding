@@ -225,3 +225,28 @@ export function paymentStatusOptions() {
 export function refundRetry(params: { id: number }) {
     return request.post({ url: '/ops.refund/retry', params })
 }
+
+// V11 退款异议列表
+export function refundObjectionLists(params?: any) {
+    return request.get({ url: '/ops.refund/objectionLists', params })
+}
+
+// V11 登记退款异议首次响应
+export function refundObjectionRespond(params: { id: number; note?: string }) {
+    return request.post({ url: '/ops.refund/objectionRespond', params })
+}
+
+// V11 退款异议核实裁决（resume / reject_refund）
+export function refundObjectionResolve(params: { id: number; decision: 'resume' | 'reject_refund'; note?: string }) {
+    return request.post({ url: '/ops.refund/objectionResolve', params })
+}
+
+// V11 读取客服班次 SLA 配置
+export function refundSlaConfig() {
+    return request.get({ url: '/ops.refund/slaConfig' })
+}
+
+// V11 保存客服班次 SLA 配置
+export function refundSaveSlaConfig(params: any) {
+    return request.post({ url: '/ops.refund/saveSlaConfig', params })
+}

@@ -59,6 +59,48 @@
                         <text class="ohero__num-v t-num">{{ moneyText(order.total_amount) }}</text>
                     </view>
                 </view>
+
+                <view v-if="weddingSummary" class="ohero__couple">
+                    <couple-status
+                        :summary="weddingSummary"
+                        :order-id="orderId"
+                        surface="dark"
+                        compact
+                        @refresh="load"
+                    />
+                </view>
+            </view>
+
+            <!-- 5A 退款异议与暂停提示 -->
+            <view v-if="showRefundBanner" class="rbanner" :class="{ 'rbanner--paused': isRefundPaused }">
+                <view class="rbanner__main">
+                    <view class="rbanner__head">
+                        <tn-icon :name="isRefundPaused ? 'lock' : 'warning'" :size="26" />
+                        <text class="rbanner__title">
+                            {{
+                                isRefundPaused
+                                    ? '本笔退款已因异议暂停审核与打款'
+                                    : `本单正在退款中（${refundDetail?.refund_status_desc || '处理中'}）`
+                            }}
+                        </text>
+                    </view>
+                    <text class="rbanner__desc">
+                        {{
+                            isRefundPaused
+                                ? '客服将在工作时间内 2 工作小时首响、24 工作小时内核实反馈，核实前绝不自动放行打款。'
+                                : '如对本次退款或付款去向有异议，可在打款前一键提出异议并立即暂停本笔退款。'
+                        }}
+                    </text>
+                </view>
+                <view v-if="actions.object_refund" class="rbanner__op">
+                    <base-button
+                        text="对退款提出异议"
+                        variant="danger"
+                        size="sm"
+                        :block="false"
+                        @click="openObjectionSheet"
+                    />
+                </view>
             </view>
 
             <!-- 待确认 / 线下凭证审核提示 -->
@@ -406,6 +448,14 @@
                     </view>
                 </template>
             </snap-sheet>
+
+            <!-- 5A 退款异议抽屉 -->
+            <refund-objection-sheet
+                v-model="objectionSheetVisible"
+                :refund-id="Number(refundDetail?.id || 0)"
+                :refund-sn="String(refundDetail?.refund_sn || '')"
+                @submitted="load"
+            />
         </template>
 
         <template #bottom>
@@ -485,6 +535,7 @@ import { toast } from '@/composables/useToast'
 import { chooseImages } from '@/composables/useChooseImage'
 import { FB } from '@/constants/feedback'
 import { isShareLocked, safeReturnToLockedStaff } from '@/utils/share-lock'
+import RefundObjectionSheet from '@/packages/pkg-order/components/refund-objection-sheet/refund-objection-sheet.vue'
 
 const orderId = ref(0)
 const loading = ref(true)
@@ -519,13 +570,29 @@ const isQuestionnaireIssued = computed(() => {
 })
 const pendingReview = ref<any>(null)
 const serverMilestones = ref<any[]>([])
-const actions = ref<OrderActions & { apply_refund?: boolean; upload_voucher?: boolean; review?: boolean }>({
+const actions = ref<
+    OrderActions & { apply_refund?: boolean; object_refund?: boolean; upload_voucher?: boolean; review?: boolean }
+>({
     pay: false,
     cancel: false,
     change_date: false,
     pause: false,
     contact_advisor: true
 })
+const weddingSummary = ref<any>(null)
+const refundDetail = ref<any>(null)
+const objectionSheetVisible = ref(false)
+const showRefundBanner = computed(() => {
+    const r = refundDetail.value
+    if (!r || !Number(r.id || 0)) return false
+    const st = Number(r.refund_status ?? -1)
+    return Boolean(r.objection_paused) || [0, 1, 2, 5].includes(st)
+})
+const isRefundPaused = computed(() => Boolean(refundDetail.value?.objection_paused))
+function openObjectionSheet() {
+    if (!Number(refundDetail.value?.id || 0)) return
+    objectionSheetVisible.value = true
+}
 const payReason = ref('')
 const remainSeconds = ref(0)
 
@@ -1061,7 +1128,7 @@ interface MainAction {
 }
 
 const canReviewEntry = computed(
-    () => statusNum.value === 4 && order.value?.can_review !== false && (!!pendingReview.value?.id || Boolean(actions.value.review))
+    () => [4, 5].includes(statusNum.value) && order.value?.can_review !== false && (!!pendingReview.value?.id || Boolean(actions.value.review))
 )
 
 const mainAction = computed<MainAction | null>(() => {
@@ -1277,6 +1344,8 @@ function applyDetail(res: any, legacy = false) {
     // can_user_refund / refundable_amount 在付款摘要里（v2 的 pay / payment，老接口在 order 上）
     payment.value = res?.payment || res?.order?.payment || res?.pay || (legacy ? order.value : {})
     offlineInfo.value = res?.offline || {}
+    weddingSummary.value = res?.wedding_summary || null
+    refundDetail.value = res?.refund_detail || null
     pendingQuestionnaire.value = res?.pending_questionnaire || null
     pendingReview.value = res?.pending_review || null
     serverMilestones.value = Array.isArray(res?.milestones) ? res.milestones : []
@@ -1448,6 +1517,47 @@ onUnload(() => stopCountdown())
 
 <style lang="scss" scoped>
 /* ========== 骨架 ========== */
+.rbanner {
+    margin: var(--sp-2) var(--page-gutter) 0;
+    padding: var(--sp-3);
+    border-radius: var(--r-md);
+    background: var(--c-warning-bg);
+    border: 1rpx solid var(--c-warning-border);
+    color: var(--c-warning);
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+
+    &--paused {
+        background: var(--c-danger-bg);
+        border-color: var(--c-danger-border);
+        color: var(--c-danger);
+    }
+
+    &__head {
+        display: flex;
+        align-items: center;
+        gap: var(--sp-1);
+    }
+
+    &__title {
+        font-size: var(--fs-md);
+        font-weight: var(--fw-semibold);
+    }
+
+    &__desc {
+        display: block;
+        margin-top: var(--sp-1);
+        font-size: var(--fs-xs);
+        line-height: var(--lh-body);
+    }
+
+    &__op {
+        display: flex;
+        justify-content: flex-end;
+    }
+}
+
 .sk {
     padding: var(--sp-3) 42rpx;
 
@@ -1477,6 +1587,10 @@ onUnload(() => stopCountdown())
 
     &--muted {
         background: var(--c-dark-3);
+    }
+
+    &__couple {
+        margin-top: var(--sp-3);
     }
 
     &__chip {

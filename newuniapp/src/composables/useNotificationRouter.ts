@@ -50,7 +50,12 @@ const routes: Record<NotificationTarget, string> = {
     staff_dynamic: '/packages/pkg-staff/pages/dynamic-list/dynamic-list',
     staff_schedule: '/packages/pkg-staff/pages/schedule/schedule',
     staff_order_list: '/packages/pkg-staff/pages/order-list/order-list',
-    refund: '/packages/pkg-order/pages/detail/detail'
+    refund: '/packages/pkg-order/pages/detail/detail',
+    wedding_invite: '/packages/pkg-wedding/pages/claim/claim',
+    wedding_claim: '/packages/pkg-wedding/pages/claim/claim',
+    my_funding: '/packages/pkg-user/pages/funding/funding',
+    refund_objection: '/packages/pkg-order/pages/detail/detail',
+    relation_verify: '/pages/user/user'
 }
 
 const fallback: Partial<Record<NotificationTarget, string>> = {
@@ -60,7 +65,12 @@ const fallback: Partial<Record<NotificationTarget, string>> = {
     complaint: '/packages/pkg-service/pages/aftersale/complaint-list',
     callback: '/packages/pkg-service/pages/aftersale/callback-list',
     staff: '/packages/pkg-catalog/pages/staff-list/staff-list',
-    dynamic: '/pages/feed/feed', activity: '/pages/feed/feed'
+    dynamic: '/pages/feed/feed', activity: '/pages/feed/feed',
+    wedding_invite: '/packages/pkg-wedding/pages/claim/claim',
+    wedding_claim: '/packages/pkg-wedding/pages/claim/claim',
+    my_funding: '/packages/pkg-user/pages/funding/funding',
+    refund_objection: '/packages/pkg-user/pages/funding/funding',
+    relation_verify: '/pages/user/user'
 }
 
 export function notificationRoute(item: NotificationLike) {
@@ -69,7 +79,16 @@ export function notificationRoute(item: NotificationLike) {
         ? notificationAliases[raw as keyof typeof notificationAliases] : raw
     if (!Object.prototype.hasOwnProperty.call(routes, alias)) return null
     let key = alias as NotificationTarget
-    const rawId = key === 'refund' ? item.refund_order_id : item.target_id
+    if (key === 'wedding_invite' || key === 'wedding_claim') {
+        const inviteCode = String(item.params?.invite_code || '').trim()
+        return inviteCode ? { path: routes[key], query: { code: inviteCode } } : { path: routes[key] }
+    }
+    if (key === 'my_funding' || key === 'relation_verify') {
+        return { path: routes[key] }
+    }
+    const rawId = key === 'refund' || key === 'refund_objection'
+        ? (item.refund_order_id || item.params?.order_id)
+        : item.target_id
     const id = /^[1-9]\d*$/.test(String(rawId)) ? Number(rawId) : 0
     if ((key === 'order' || key === 'refund') && item.audience === 'staff') key = 'staff_order'
     if (key === 'change' && item.params?.type === 'pause') key = 'pause'

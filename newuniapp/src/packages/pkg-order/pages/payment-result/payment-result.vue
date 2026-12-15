@@ -168,6 +168,16 @@
                 </view>
             </view>
 
+            <!-- 支付成功后的轻量次级引导：邀请另一半共同筹备 -->
+            <view v-if="!payException && weddingSummary && weddingSummary.binding_stage !== 'bound'" class="pay-invite">
+                <couple-status
+                    :summary="weddingSummary"
+                    :order-id="orderId"
+                    surface="light"
+                    @refresh="loadDetail"
+                />
+            </view>
+
             <!-- 接下来：只拼真实字段，凑不出两项就不渲染 -->
             <view v-if="nextSteps.length >= 2" class="steps-card">
                 <view class="steps-card__head">
@@ -421,6 +431,7 @@ const payTypeDescFromStatus = ref('')
 const payException = ref(false)
 const payExceptionDesc = ref('')
 const refundId = ref(0)
+const weddingSummary = ref<any>(null)
 
 let cancelled = false
 
@@ -787,6 +798,7 @@ async function loadDetail() {
         items.value = Array.isArray(res?.items) ? res.items : []
         pendingQuestionnaire.value = res?.pending_questionnaire || null
         payInfo.value = res?.pay || res?.payment || {}
+        weddingSummary.value = res?.wedding_summary || null
     } catch (e: any) {
         detailError.value = true
         report('api_error', {
@@ -816,6 +828,10 @@ onUnload(() => {
 
 <style lang="scss" scoped>
 /* ========== 导航左侧关闭按钮（88rpx 热区，其余交给 nav-bar） ========== */
+.pay-invite {
+    margin: var(--sp-3) var(--page-gutter) 0;
+}
+
 .pnav-close {
     display: flex;
     align-items: center;

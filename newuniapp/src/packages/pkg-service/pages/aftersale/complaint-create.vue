@@ -102,6 +102,22 @@
                 </view>
             </base-card>
 
+            <base-card>
+                <view class="priv-row">
+                    <view class="priv-row__body">
+                        <text class="priv-row__title">同步给伴侣查看</text>
+                        <text class="priv-row__desc">
+                            投诉默认仅本人与平台售后专岗可见，不会推送给伴侣或无关服务人员；开启后伴侣可在投诉列表查看进展。
+                        </text>
+                    </view>
+                    <elastic-switch
+                        :model-value="form.shareWithPartner"
+                        aria-label="同步给伴侣查看"
+                        @change="(v: boolean) => (form.shareWithPartner = !!v)"
+                    />
+                </view>
+            </base-card>
+
             <view class="tips">
                 <!-- v1 u-icon → v2 tn-icon：info-circle → tips -->
                 <tn-icon name="tips" :size="24" class="ic-ink-3" />
@@ -159,7 +175,8 @@ const form = reactive({
     title: '',
     content: '',
     expect_result: '',
-    images: [] as string[]
+    images: [] as string[],
+    shareWithPartner: false
 })
 
 function levelTone(lv: number) {
@@ -193,7 +210,8 @@ async function handleSubmit() {
             title: form.title.trim(),
             content: form.content.trim() || undefined,
             expect_result: form.expect_result.trim() || undefined,
-            images: form.images.length ? form.images : undefined
+            images: form.images.length ? form.images : undefined,
+            share_with_partner: form.shareWithPartner ? 1 : 0
         })
         toast.success('已提交')
         setTimeout(() => uni.navigateBack(), 700)
@@ -335,6 +353,33 @@ onLoad((options: any) => {
    颜色必须靠 CSS 落在图标根节点上再由内部 <text> 继承。 */
 .ic-ink-3 {
     color: var(--c-ink-3);
+}
+
+.priv-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sp-3);
+
+    &__body {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: var(--sp-1);
+    }
+
+    &__title {
+        font-size: var(--fs-md);
+        font-weight: var(--fw-medium);
+        color: var(--c-ink);
+    }
+
+    &__desc {
+        font-size: var(--fs-xs);
+        color: var(--c-ink-3);
+        line-height: var(--lh-body);
+    }
 }
 
 /* v10 §3.13：减弱动效下芯片直接换色，不做过渡 */

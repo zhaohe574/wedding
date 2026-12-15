@@ -58,6 +58,32 @@ test('工作身份、退款解析及旧暂停参数', () => {
     assert.equal(route({ target_type: 'refund_apply', target_id: 17 }).path, '/pages/order/order')
 })
 
+test('V11 婚礼邀请、认领、我的出资、退款异议与关系核实路由', () => {
+    const inv = route({ target_type: 'wedding_invite', params: { invite_code: 'WED12345' } })
+    assert.equal(inv.path, '/packages/pkg-wedding/pages/claim/claim')
+    assert.equal(inv.query.code, 'WED12345')
+    assert.ok(registered.has(inv.path))
+
+    const claimNoCode = route({ target_type: 'wedding_claim' })
+    assert.equal(claimNoCode.path, '/packages/pkg-wedding/pages/claim/claim')
+    assert.equal(claimNoCode.query, undefined)
+
+    const funding = route({ target_type: 'my_funding' })
+    assert.equal(funding.path, '/packages/pkg-user/pages/funding/funding')
+    assert.ok(registered.has(funding.path))
+
+    const objWithOrder = route({ target_type: 'refund_objection', refund_order_id: 88 })
+    assert.equal(objWithOrder.path, '/packages/pkg-order/pages/detail/detail')
+    assert.equal(objWithOrder.query.id, 88)
+
+    const objFallback = route({ target_type: 'refund_objection' })
+    assert.equal(objFallback.path, '/packages/pkg-user/pages/funding/funding')
+
+    const rel = route({ target_type: 'relation_verify' })
+    assert.equal(rel.path, '/pages/user/user')
+    assert.ok(registered.has(rel.path))
+})
+
 test('缺失或非法编号降级，未知或伪造目标只显示消息详情', () => {
     for (const target_id of ['-2', '1e2', '0x10', '7&x=3', 0, 0.1, 2 ** 54]) {
         assert.equal(route({ target_type: 'order', target_id }).path, '/pages/order/order')

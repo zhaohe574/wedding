@@ -243,6 +243,7 @@ export function useBookingOrder(options: {
                 quote_hash: quoteHash.value
             }
             if (form.remark.trim()) params.remark = form.remark.trim()
+            if (form.booking_role) params.booking_role = form.booking_role
 
             try {
                 const av: any = await checkAvailable({ staff_id: staffId.value, date: date.value })

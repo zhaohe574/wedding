@@ -33,6 +33,21 @@
                     @update:model-value="onFieldInput('contact_mobile', String($event ?? ''))"
                     @blur="validateDraftField('contact_mobile')"
                 />
+                <view class="role-pick">
+                    <text class="role-pick__label">下单身份（选填，便于自动同步婚礼）</text>
+                    <view class="role-pick__pills">
+                        <view
+                            v-for="opt in BOOKING_ROLE_OPTIONS"
+                            :key="opt.value"
+                            class="role-pick__pill"
+                            :class="{ 'is-active': draft.booking_role === opt.value }"
+                            hover-class="is-pressed"
+                            @tap="toggleBookingRole(opt.value)"
+                        >
+                            <text class="role-pick__pill-txt">{{ opt.label }}</text>
+                        </view>
+                    </view>
+                </view>
                 <text class="edit-hint">仅用于档期确认与到场联系，不会对外展示。</text>
             </template>
 
@@ -114,12 +129,23 @@ const emit = defineEmits<{
     (e: 'save', payload: BookingEditSheetSavePayload): void
 }>()
 
+const BOOKING_ROLE_OPTIONS = [
+    { value: 'groom' as const, label: '我是新郎' },
+    { value: 'bride' as const, label: '我是新娘' },
+    { value: 'proxy' as const, label: '亲友代办' }
+]
+
 const draft = reactive<BookingFormData>({
     contact_name: '',
     contact_mobile: '',
+    booking_role: '',
     service_address: '',
     remark: ''
 })
+
+function toggleBookingRole(val: 'groom' | 'bride' | 'proxy') {
+    draft.booking_role = draft.booking_role === val ? '' : val
+}
 const draftErrors = reactive<Record<BookingValidateField, string>>({
     contact_name: '',
     contact_mobile: '',
@@ -141,6 +167,7 @@ watch(
 function syncDraft() {
     draft.contact_name = props.form.contact_name || ''
     draft.contact_mobile = props.form.contact_mobile || ''
+    draft.booking_role = props.form.booking_role || ''
     draft.service_address = props.form.service_address || ''
     draft.remark = props.form.remark || ''
     draftErrors.contact_name = ''
@@ -172,7 +199,8 @@ function onSave() {
         emit('save', {
             mode: 'contact',
             contact_name: draft.contact_name.trim(),
-            contact_mobile: draft.contact_mobile.trim()
+            contact_mobile: draft.contact_mobile.trim(),
+            booking_role: draft.booking_role || ''
         })
         return
     }
@@ -194,6 +222,49 @@ function onSave() {
    选择器必须平铺为顶层完整类名，不能再嵌在 .pop { &__x } 里。 */
 .edit-body {
     padding: var(--sp-1) 0 var(--sp-2);
+}
+
+.role-pick {
+    margin-top: var(--sp-3);
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+
+    &__label {
+        font-size: var(--fs-xs);
+        color: var(--c-ink-2);
+    }
+
+    &__pills {
+        display: flex;
+        gap: var(--sp-2);
+    }
+
+    &__pill {
+        flex: 1;
+        min-height: 76rpx;
+        border-radius: var(--r-pill);
+        border: 1rpx solid var(--c-control-border);
+        background: var(--c-surface);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+
+        &.is-active {
+            background: var(--c-active-bg);
+            border-color: var(--c-active-border);
+
+            .role-pick__pill-txt {
+                color: var(--c-active-fg);
+            }
+        }
+    }
+
+    &__pill-txt {
+        font-size: var(--fs-xs);
+        color: var(--c-ink-2);
+        font-weight: var(--fw-medium);
+    }
 }
 
 .edit-hint {

@@ -47,6 +47,7 @@ const ALLOWED_STATIC_PATHS = new Set([
     '/packages/pkg-order/pages/detail/detail',
     '/packages/pkg-order/pages/payment-result/payment-result',
     '/packages/pkg-order/pages/review/publish',
+    '/packages/pkg-user/pages/funding/funding',
     '/pages/customer-service/customer-service',
     '/packages/pkg-service/pages/concierge/concierge',
     '/packages/pkg-service/pages/questionnaire/detail',

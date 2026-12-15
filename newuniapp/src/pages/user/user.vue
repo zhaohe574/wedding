@@ -49,6 +49,15 @@
             </view>
 
             <view v-else-if="countdown.enabled === 1 && weddingDate" class="cd" @tap="openWedding">
+                <view v-if="weddingSummary" class="cd__couple">
+                    <couple-status
+                        :summary="weddingSummary"
+                        :order-id="me.wedding?.order_id || 0"
+                        surface="dark"
+                        compact
+                        @refresh="load"
+                    />
+                </view>
                 <text class="cd__label">{{ countdown.label }}</text>
                 <view class="cd__num-row">
                     <view class="cd__num">
@@ -414,6 +423,8 @@ function openWedding() {
 
 const weddingDate = computed(() => me.value.wedding?.date || '')
 const weddingVenue = computed(() => me.value.wedding?.venue || '')
+const weddingSummary = computed(() => me.value.wedding?.summary || null)
+const fundingSummary = computed(() => me.value.funding || null)
 /** null = 后端没给有效天数 → 显示「—」，不补 0 */
 const daysRemaining = computed<number | null>(() => {
     const n = Number(me.value.wedding?.days_remaining)
@@ -833,6 +844,25 @@ const moreRows = computed<MenuRow[]>(() => {
         })
     }
 
+    if (Number(fundingSummary.value?.order_count || 0) > 0) {
+        rows.push({
+            key: 'my-funding',
+            label: '我的出资',
+            icon: 'safe',
+            sub: `累计本人支付 ¥${fundingSummary.value?.total_paid_amount || 0}`,
+            badge: Number(fundingSummary.value?.active_refund_count || 0),
+            path: '/packages/pkg-user/pages/funding/funding'
+        })
+    }
+
+    rows.push({
+        key: 'wedding-claim',
+        label: '认领 / 加入婚礼',
+        icon: 'link',
+        sub: weddingSummary.value?.binding_stage === 'bound' ? '已绑定共同婚礼' : '输入伴侣或代办邀请口令',
+        path: '/packages/pkg-wedding/pages/claim/claim'
+    })
+
     if (!hasWalletInQuickEntry.value) {
         rows.push({
             key: 'wallet',
@@ -1005,6 +1035,10 @@ onTabItemTap(() => {
 
 <style lang="scss" scoped>
 /* 顶部暖金晕染：品牌暖底 → 透明，360rpx 内完成过渡，不留硬边 */
+.cd__couple {
+    margin-bottom: var(--sp-2);
+}
+
 .u-wash {
     background-image: linear-gradient(
         180deg,

@@ -86,6 +86,13 @@
                             <template #dropdown>
                                 <el-dropdown-menu>
                                     <el-dropdown-item command="detail">订单详情</el-dropdown-item>
+                                    <el-dropdown-item
+                                        v-if="!Number(row.is_commercial)"
+                                        v-perms="['ops.wedding/detail']"
+                                        command="weddingRelation"
+                                    >
+                                        婚礼关系与纠偏
+                                    </el-dropdown-item>
                                     <el-dropdown-item v-if="!Number(row.is_commercial)" @click="handleConfirmLetter(row)" :disabled="confirmLetterOpeningId === row.id">档期海报</el-dropdown-item>
                                     <el-dropdown-item v-if="row.can_upload_offline_voucher" command="upload">上传凭证</el-dropdown-item>
                                     <el-dropdown-item v-if="canConfirmOfflinePay(row) && canAuditVoucher(row)" command="collect">确认收款</el-dropdown-item>
@@ -206,6 +213,11 @@
         <ConfirmLetterModal v-model="confirmLetterVisible" :order-data="currentOrder" />
 
         <!-- 独立解耦的业务弹窗池 -->
+        <wedding-relation-drawer
+            v-model="weddingRelationVisible"
+            :order-id="weddingRelationOrderId"
+            @updated="handleModalSuccess"
+        />
         <voucher-audit-modal
             v-model="auditVisible"
             :order-data="auditForm"
@@ -277,6 +289,7 @@ import VoucherAuditModal from './components/dialogs/VoucherAuditModal.vue'
 import OrderDetailDrawer from './components/OrderDetailDrawer.vue'
 import OrderSearchForm from './components/OrderSearchForm.vue'
 import OrderStatusMetrics from './components/OrderStatusMetrics.vue'
+import WeddingRelationDrawer from './components/WeddingRelationDrawer.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -301,6 +314,8 @@ const detailVisible = ref(false)
 const currentOrder = ref<any>(null)
 const offlineDrawerVisible = ref(false)
 const offlineDrawerEntryType = ref<'normal' | 'commercial'>('normal')
+const weddingRelationVisible = ref(false)
+const weddingRelationOrderId = ref(0)
 
 // 档期海报状态
 const confirmLetterVisible = ref(false)
@@ -706,6 +721,10 @@ const handleQuestionnaireTasks = (row: any) => {
 const handleOrderCommand = (command: string, row: any) => {
     switch (command) {
         case 'detail': return handleDetail(row)
+        case 'weddingRelation':
+            weddingRelationOrderId.value = Number(row.id || 0)
+            weddingRelationVisible.value = true
+            break
         case 'upload': return handleUploadVoucher(row)
         case 'collect': return handleConfirmOfflinePay(row)
         case 'questionnaire':

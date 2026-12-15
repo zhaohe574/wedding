@@ -180,6 +180,7 @@ export interface OrderTabCountVO {
  */
 export type V2OrderActions = OrderActions & {
     apply_refund: boolean
+    object_refund?: boolean
     upload_voucher: boolean
     confirm_complete: boolean
     delete: boolean

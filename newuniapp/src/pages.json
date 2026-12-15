@@ -359,6 +359,19 @@
                         "disableScroll": true
                     },
                     "meta": { "auth": true }
+                },
+                {
+                    "path": "pages/funding/funding",
+                    "style": {
+                        // #ifndef H5
+                        "navigationStyle": "custom",
+                        // #endif
+                        // #ifdef H5
+                        "navigationBarTitleText": "我的出资",
+                        // #endif
+                        "enablePullDownRefresh": false
+                    },
+                    "meta": { "auth": true }
                 }
             ]
         },
@@ -1171,6 +1184,19 @@
                         // #endif
                         // #ifdef H5
                         "navigationBarTitleText": "称呼与避讳",
+                        // #endif
+                        "enablePullDownRefresh": false
+                    },
+                    "meta": { "auth": false }
+                },
+                {
+                    "path": "pages/claim/claim",
+                    "style": {
+                        // #ifndef H5
+                        "navigationStyle": "custom",
+                        // #endif
+                        // #ifdef H5
+                        "navigationBarTitleText": "认领与加入婚礼",
                         // #endif
                         "enablePullDownRefresh": false
                     },

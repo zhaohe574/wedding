@@ -111,10 +111,10 @@ class StationNotificationService
             'staff_schedule' => ['staff_schedule', '', 'packages/pkg-staff/pages/schedule/schedule', 'staff'],
             'staff_order_list' => ['staff_order_list', '', 'packages/pkg-staff/pages/order-list/order-list', 'staff'],
             'refund' => ['refund', 'refund_update', 'pages/order/order', 'user'],
-            'wedding_invite' => ['wedding_invite', '', 'pages/user/user', 'user'],
-            'wedding_claim' => ['wedding_claim', '', 'pages/user/user', 'user'],
-            'my_funding' => ['my_funding', '', 'pages/order/order', 'user'],
-            'refund_objection' => ['refund_objection', 'refund_update', 'pages/order/order', 'user'],
+            'wedding_invite' => ['wedding_invite', '', 'packages/pkg-wedding/pages/claim/claim', 'user'],
+            'wedding_claim' => ['wedding_claim', '', 'packages/pkg-wedding/pages/claim/claim', 'user'],
+            'my_funding' => ['my_funding', '', 'packages/pkg-user/pages/funding/funding', 'user'],
+            'refund_objection' => ['refund_objection', 'refund_update', 'packages/pkg-user/pages/funding/funding', 'user'],
             'relation_verify' => ['relation_verify', '', 'pages/user/user', 'user'],
         ];
         [$business, $scene, $page, $audience] = $targets[$type] ?? ['', '', '', 'user'];

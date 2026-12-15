@@ -15,13 +15,14 @@ export type BookingValidateField = 'contact_name' | 'contact_mobile' | 'service_
 export type BookingFocusTarget = 'contact' | 'address' | 'agree'
 
 export type BookingEditSheetSavePayload =
-    | { mode: 'contact'; contact_name: string; contact_mobile: string }
+    | { mode: 'contact'; contact_name: string; contact_mobile: string; booking_role?: '' | 'groom' | 'bride' | 'proxy' }
     | { mode: 'address'; service_address: string }
     | { mode: 'remark'; remark: string }
 
 export interface BookingFormData {
     contact_name: string
     contact_mobile: string
+    booking_role?: '' | 'groom' | 'bride' | 'proxy'
     service_address: string
     remark: string
 }

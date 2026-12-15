@@ -9,6 +9,16 @@
                         >服务人员 {{ form.staffName }}</text
                     >
                 </view>
+                <view class="dual-rule">
+                    <tn-icon name="tips" :size="24" />
+                    <text class="dual-rule__txt">
+                        {{
+                            isResubmit
+                                ? '正在修改已驳回的评价，重新提交后将再次进入审核，不会覆盖已有主评分。'
+                                : '尾款结清且交易完成后双方均可独立评价；本项服务仅计 1 次主评分（以最先审核通过者为准），另一方作「补充印象」展示。'
+                        }}
+                    </text>
+                </view>
             </base-card>
 
             <!-- 评分：综合与分项是同一件事的两个粒度，合成一张卡，卡内用 section-header 分段（P1 §3-2） -->
@@ -144,6 +154,7 @@ const DIMENSIONS = [
 type DimKey = typeof DIMENSIONS[number]['key']
 
 const orderItemId = ref(0)
+const isResubmit = ref(false)
 const score = ref(5)
 const dims = reactive<Record<DimKey, number>>({
     score_service: 5,
@@ -227,6 +238,7 @@ async function handleSubmit() {
 
 onLoad(async (options: any) => {
     orderItemId.value = Number(options?.order_item_id || 0)
+    isResubmit.value = String(options?.resubmit || '') === '1'
     form.staffName = options?.staff_name ? decodeURIComponent(String(options.staff_name)) : ''
     form.packageName = options?.package_name ? decodeURIComponent(String(options.package_name)) : ''
 
@@ -268,6 +280,23 @@ onLoad(async (options: any) => {
         line-height: var(--lh-body);
         color: var(--c-ink-3);
         overflow-wrap: anywhere;
+    }
+}
+
+.dual-rule {
+    margin-top: var(--sp-2);
+    padding: var(--sp-2);
+    border-radius: var(--r-sm);
+    background: var(--c-surface-2);
+    color: var(--c-ink-2);
+    display: flex;
+    align-items: flex-start;
+    gap: var(--sp-1);
+
+    &__txt {
+        flex: 1;
+        font-size: var(--fs-xs);
+        line-height: var(--lh-body);
     }
 }
 

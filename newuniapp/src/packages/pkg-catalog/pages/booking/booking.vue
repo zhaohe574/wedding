@@ -451,6 +451,7 @@ const orderId = ref(0)
 const form = reactive<BookingFormData>({
     contact_name: '',
     contact_mobile: '',
+    booking_role: '',
     service_address: '',
     remark: ''
 })
@@ -1089,6 +1090,7 @@ function saveSheet(payload: BookingEditSheetSavePayload) {
     if (payload.mode === 'contact') {
         form.contact_name = payload.contact_name
         form.contact_mobile = payload.contact_mobile
+        form.booking_role = payload.booking_role || ''
         errors.contact_name = ''
         errors.contact_mobile = ''
     } else if (payload.mode === 'address') {

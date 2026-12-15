@@ -6,8 +6,8 @@
 // 字段命名以服务端返回为准；服务端未实现的字段一律标 optional，避免客户端假设。
 
 import type { OrderStatus, OrderPayStatus, AfterSaleTicketStatus, QuestionnaireTaskStatus } from './generated/status'
-import type { OrderTracks } from './core'
-import type { MoneyValue } from './core'
+import type { OrderTracks, MoneyValue } from './core'
+import type { WeddingOrderAccessDto, WeddingSummaryDto } from './wedding-relation'
 
 /** 统一分页响应（v2 接口） */
 export interface Paged<T> {
@@ -290,6 +290,9 @@ export interface OrderDetailResponse {
         available: boolean
         contact: string
     }
+    access?: WeddingOrderAccessDto
+    wedding_summary?: WeddingSummaryDto | null
+    refund_detail?: Record<string, any> | null
 }
 
 export interface OrderStats {
@@ -334,6 +337,8 @@ export interface WeddingInfo {
     order_sn?: string
     order_id?: number
     progress?: WeddingProgress | null
+    summary?: WeddingSummaryDto | null
+    list?: WeddingSummaryDto[]
 }
 
 /** 服务人员可操作待办摘要（仅 is_staff=1 且 staff_center 开关开启时有值） */
@@ -360,6 +365,11 @@ export interface MeResponse {
     todo: UserTodo
     staff_todo?: StaffTodoSummary
     wedding: WeddingInfo
+    funding?: {
+        order_count: number
+        total_paid_amount: MoneyValue
+        active_refund_count: number
+    }
     unread: UnreadSummary
     roles: {
         is_staff: number

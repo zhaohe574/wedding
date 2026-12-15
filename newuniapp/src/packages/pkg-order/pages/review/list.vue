@@ -79,7 +79,16 @@
                     <base-card v-for="r in rows" :key="r.id">
                         <view class="rv">
                             <view class="rv__head">
-                                <text class="rv__score t-num">★ {{ r.score }}</text>
+                                <view class="rv__left">
+                                    <text class="rv__score t-num">★ {{ r.score }}</text>
+                                    <status-tag
+                                        v-if="Number(r.status) === 1 || r.review_role_label"
+                                        :label="r.review_role_label || (Number(r.is_primary) === 1 ? '主评分' : '补充印象')"
+                                        :tone="Number(r.is_primary) === 1 ? 'primary' : 'info'"
+                                        size="sm"
+                                        :dot="false"
+                                    />
+                                </view>
                                 <status-tag
                                     :label="reviewStatusLabel(r)"
                                     :tone="reviewStatusTone(r)"
@@ -91,9 +100,19 @@
                             }}</text>
                             <view class="rv__foot">
                                 <text class="rv__time t-num">{{ r.create_time }}</text>
-                                <text v-if="r.staff_name" class="rv__staff">{{
-                                    r.staff_name
-                                }}</text>
+                                <view class="rv__right">
+                                    <text v-if="r.staff_name" class="rv__staff">{{
+                                        r.staff_name
+                                    }}</text>
+                                    <base-button
+                                        v-if="canResubmitReview(r)"
+                                        text="修改重提"
+                                        size="sm"
+                                        variant="ghost"
+                                        :block="false"
+                                        @click="goResubmit(r)"
+                                    />
+                                </view>
                             </view>
                         </view>
                     </base-card>
@@ -200,6 +219,22 @@ function goPublish(item: any) {
             order_item_id: item.id,
             staff_name: item.staff_name || '',
             package_name: item.package_name || ''
+        }
+    })
+}
+
+function canResubmitReview(r: any) {
+    return Boolean(r?.can_edit_resubmit) || (Number(r?.status) === 2 && Number(r?.order_item_id || 0) > 0)
+}
+
+function goResubmit(r: any) {
+    navigate({
+        path: '/packages/pkg-order/pages/review/publish',
+        query: {
+            order_item_id: Number(r.order_item_id || 0),
+            staff_name: r.staff_name || '',
+            package_name: r.package_name || '',
+            resubmit: '1'
         }
     })
 }
@@ -347,6 +382,13 @@ function onRefresh(done: () => void) {
         align-items: center;
         justify-content: space-between;
         gap: var(--sp-3);
+    }
+
+    &__left,
+    &__right {
+        display: flex;
+        align-items: center;
+        gap: var(--sp-2);
     }
 
     &__score {

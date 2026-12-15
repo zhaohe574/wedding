@@ -244,6 +244,12 @@
             </bottom-bar>
         </template>
     </page-shell>
+    <refund-risk-sheet
+        v-model="refundRiskVisible"
+        :order-id="orderId"
+        :submitting="submitting"
+        @confirm-refund="executeRefundSubmit"
+    />
     <app-toast />
 </template>
 
@@ -268,6 +274,7 @@ import { resolveErrorView } from '@/utils/resolveErrorView'
 import { preloadSubscribeTemplates, requestSubscribe } from '@/platform/subscribe'
 import { remindBeforeOaAction } from '@/utils/oa-reminder'
 import { useAppStore } from '@/stores/app'
+import RefundRiskSheet from '@/packages/pkg-service/components/refund-risk-sheet/refund-risk-sheet.vue'
 import { report } from '@/platform/report'
 import { haptic } from '@/utils/haptics'
 
@@ -292,6 +299,7 @@ const mode = ref<'change' | 'refund'>('change')
 const canChange = ref(false)
 const changeMessage = ref('')
 const submitting = ref(false)
+const refundRiskVisible = ref(false)
 
 const form = reactive({
     newDate: '',
@@ -463,31 +471,27 @@ async function onSubmit() {
         return
     }
 
+    if (mode.value === 'refund') {
+        refundRiskVisible.value = true
+        return
+    }
+
     submitting.value = true
     haptic('medium', 'tc-submit')
     try {
-        // 同步手势栈内请求订阅授权：改期走订单进度，退款走退款通知
-        await requestSubscribe([mode.value === 'change' ? 'order_update' : 'refund_update'])
+        // 同步手势栈内请求订阅授权：改期走订单进度
+        await requestSubscribe(['order_update'])
 
-        // 服务号提醒：表单校验已通过，退款与改期共用同一个写请求前的检查；
+        // 服务号提醒：表单校验已通过，写请求前的检查；
         // 暂停时直接退出，submitting 由 finally 释放
         if (!(await remindBeforeOaAction())) return
-        if (mode.value === 'change') {
-            await applyDateChange({
-                order_id: orderId.value,
-                new_date: form.newDate,
-                reason: `${form.changeReason || '改期'}：${form.remark.trim()}`.slice(0, 255),
-                attach_images: form.images.length ? form.images : undefined
-            })
-            toast.success('改期申请已提交')
-        } else {
-            const reason = buildRefundReason({
-                reason_label: form.refundReason,
-                supplement: form.remark.trim()
-            })
-            await applyRefund({ id: orderId.value, reason })
-            toast.success('退款申请已提交')
-        }
+        await applyDateChange({
+            order_id: orderId.value,
+            new_date: form.newDate,
+            reason: `${form.changeReason || '改期'}：${form.remark.trim()}`.slice(0, 255),
+            attach_images: form.images.length ? form.images : undefined
+        })
+        toast.success('改期申请已提交')
         setTimeout(() => {
             navigate({
                 path: '/packages/pkg-service/pages/aftersale/index',
@@ -497,8 +501,38 @@ async function onSubmit() {
     } catch (e: any) {
         toast.error(e?.message || '提交失败，请重试')
         report('api_error', {
-            endpoint:
-                mode.value === 'change' ? 'order_change.applyDateChange' : 'order.applyRefund',
+            endpoint: 'order_change.applyDateChange',
+            message: '售后申请提交失败'
+        })
+    } finally {
+        submitting.value = false
+    }
+}
+
+async function executeRefundSubmit() {
+    if (submitting.value) return
+    submitting.value = true
+    haptic('medium', 'tc-submit')
+    try {
+        await requestSubscribe(['refund_update'])
+        if (!(await remindBeforeOaAction())) return
+        const reason = buildRefundReason({
+            reason_label: form.refundReason,
+            supplement: form.remark.trim()
+        })
+        await applyRefund({ id: orderId.value, reason })
+        refundRiskVisible.value = false
+        toast.success('退款申请已提交，已同步通知伴侣')
+        setTimeout(() => {
+            navigate({
+                path: '/packages/pkg-service/pages/aftersale/index',
+                query: { orderId: orderId.value }
+            })
+        }, 700)
+    } catch (e: any) {
+        toast.error(e?.message || '提交失败，请重试')
+        report('api_error', {
+            endpoint: 'order.applyRefund',
             message: '售后申请提交失败'
         })
     } finally {
