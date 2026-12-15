@@ -97,6 +97,8 @@ class ReviewLogic extends BaseLogic
             ['order.order_status', '=', Order::STATUS_COMPLETED],
             ['order.pay_status', 'in', [Order::PAY_STATUS_PAID, Order::PAY_STATUS_PARTIAL_REFUND]],
             ['item.item_status', '=', OrderItem::STATUS_COMPLETED],
+            ['item.staff_id', '>', 0],
+            ['item.item_type', 'in', [OrderItem::TYPE_SERVICE, OrderItem::TYPE_RELATED_STAFF]],
         ];
 
         $orderId = (int)($params['order_id'] ?? 0);
@@ -220,7 +222,9 @@ class ReviewLogic extends BaseLogic
         $review = Review::with(['user', 'staff', 'order', 'orderItem', 'tags', 'replies'])
             ->find($params['id']);
 
-        if (!$review) {
+        $owner = $review && (int)($params['current_user_id'] ?? 0) > 0
+            && (int)$params['current_user_id'] === (int)$review->user_id;
+        if (!$review || (!$owner && ((int)$review->status !== Review::STATUS_APPROVED || !(int)$review->is_show))) {
             self::setError('评价不存在');
             return false;
         }
@@ -236,9 +240,14 @@ class ReviewLogic extends BaseLogic
         $currentUserId = $params['current_user_id'] ?? 0;
         $data['is_liked'] = $currentUserId ? ReviewLike::isLiked($data['id'], $currentUserId) : false;
         $data['is_owner'] = $currentUserId > 0 && (int)$currentUserId === (int)$review->user_id;
+        if (!$data['is_owner']) {
+            unset($data['order'], $data['order_item'], $data['order_id'], $data['order_item_id'], $data['reject_reason']);
+            $data['user'] = array_intersect_key((array)($data['user'] ?? []), array_flip(['nickname', 'avatar']));
+            if ($data['is_anonymous']) unset($data['user_id']);
+        }
         // 匿名处理
         if ($data['is_anonymous'] && $data['user'] && !$data['is_owner']) {
-            $data['user']['nickname'] = self::anonymousName($data['user']['nickname']);
+            $data['user']['nickname'] = self::anonymousName($data['user']['nickname'] ?? '');
             $data['user']['avatar'] = '';
         }
 
@@ -275,6 +284,8 @@ class ReviewLogic extends BaseLogic
 
             // 检查订单状态
             if ((int)$orderItem->order->order_status !== Order::STATUS_COMPLETED
+                || (int)$orderItem->staff_id <= 0
+                || !in_array((int)$orderItem->item_type, [OrderItem::TYPE_SERVICE, OrderItem::TYPE_RELATED_STAFF], true)
                 || !Order::isSettled($orderItem->order->getData()) || (int)$orderItem->item_status !== OrderItem::STATUS_COMPLETED) {
                 self::setError('订单未完成，不能评价');
                 return false;
@@ -349,16 +360,10 @@ class ReviewLogic extends BaseLogic
                 // 若该订单所有有效可评价服务项均已评价，则将订单状态推进至已评价
                 $orderId = (int)$orderItem->order_id;
                 $reviewableIds = OrderItem::where('order_id', $orderId)
-                    ->where('item_status', '<>', OrderItem::STATUS_CANCELLED)
+                    ->where('item_status', OrderItem::STATUS_COMPLETED)
                     ->where('staff_id', '>', 0)
                     ->whereIn('item_type', [OrderItem::TYPE_SERVICE, OrderItem::TYPE_RELATED_STAFF])
                     ->column('id');
-                if (empty($reviewableIds)) {
-                    $reviewableIds = OrderItem::where('order_id', $orderId)
-                        ->where('item_status', '<>', OrderItem::STATUS_CANCELLED)
-                        ->where('staff_id', '>', 0)
-                        ->column('id');
-                }
                 $reviewableIds = array_values(array_unique(array_map('intval', $reviewableIds ?: [])));
                 if (!empty($reviewableIds)) {
                     $reviewedIds = Review::where('user_id', $userId)

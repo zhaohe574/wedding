@@ -51,10 +51,10 @@
                 <template v-if="active === 'pending'">
                     <base-card v-for="o in rows" :key="o.id" compact>
                         <view class="order-head">
-                            <text class="order-head__sn">{{ o.order_sn }}</text>
-                            <text class="order-head__date">{{ o.create_time }}</text>
+                            <text class="order-head__sn">{{ o.order_sn || o.order?.order_sn }}</text>
+                            <text class="order-head__date">{{ o.service_date || o.create_time }}</text>
                         </view>
-                        <view v-for="it in o.items || []" :key="it.id" class="item">
+                        <view v-for="it in o.items || [o]" :key="it.id" class="item">
                             <view class="item__body">
                                 <text class="item__title ellipsis">{{
                                     it.package_name || it.staff_name || '婚庆服务'

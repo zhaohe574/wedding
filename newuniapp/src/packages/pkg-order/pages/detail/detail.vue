@@ -612,7 +612,8 @@ const payVoucherRemark = computed(() =>
     String(offlineInfo.value?.pay_voucher_audit_remark ?? order.value?.pay_voucher_audit_remark ?? '').trim()
 )
 const isVoucherPending = computed(
-    () => isOfflineChannel.value && !!payVoucher.value && payVoucherStatus.value === 0
+    () => order.value?.collection === 'checking' || !!offlineInfo.value?.receipt_pending ||
+        (isOfflineChannel.value && !!payVoucher.value && payVoucherStatus.value === 0)
 )
 const isVoucherRejected = computed(
     () => isOfflineChannel.value && !!payVoucher.value && payVoucherStatus.value === 2
@@ -1295,7 +1296,7 @@ function deriveActionsLegacy(o: any): OrderActions & { review?: boolean; upload_
     const offline = Number(o?.payment_channel ?? 1) === 2 || Number(o?.offline_collection_available ?? 0) === 1
     return {
         pay: o.can_pay_now !== false && s === 1 && Number(o?.need_pay_amount ?? 0) > 0 && !offline,
-        cancel: (s === 0 || s === 1) && Number(o?.complete_time ?? 0) === 0 && !o?.receipt_pending,
+        cancel: (s === 0 || s === 1) && !o.service_completed && Number(o?.complete_time ?? 0) === 0 && !o?.receipt_pending,
         change_date: s === 2,
         pause: s === 2,
         review: o.can_review ?? (s === 4 && !Number(o.unpaid_amount || 0)),

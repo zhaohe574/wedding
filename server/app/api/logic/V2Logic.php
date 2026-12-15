@@ -277,6 +277,10 @@ class V2Logic
             null
         );
 
+        $items = is_array($detail['items'] ?? null) ? $detail['items'] : [];
+        $pendingReview = $detail['can_review']
+            ? self::safe('pending_review', static fn () => self::buildPendingReview($orderId, $userId, $items), null)
+            : null;
         $actions = [
             'pay' => $detail['can_pay_now'] && $needPay > 0 && !$offlineActive,
             'cancel' => in_array($status, [Order::STATUS_PENDING_CONFIRM, Order::STATUS_PENDING_PAY], true)
@@ -293,7 +297,7 @@ class V2Logic
             ], true),
             'change_date' => (bool)$canChange,
             'pause' => (bool)$canChange && (int)($detail['is_paused'] ?? 0) === 0,
-            'review' => $detail['can_review'],
+            'review' => $pendingReview !== null,
             'fill_questionnaire' => !empty($pendingQuestionnaire) && (int)($pendingQuestionnaire['is_issued'] ?? 0) === 1,
             'upload_voucher' => $detail['can_pay_now']
                 && $needPay > 0
@@ -308,8 +312,10 @@ class V2Logic
         if (!$actions['pay']) {
             if ($status === Order::STATUS_PENDING_CONFIRM) {
                 $reasons['pay'] = '待商家确认';
+            } elseif ($receiptPending || $voucherPending) {
+                $reasons['pay'] = '线下凭证审核中';
             } elseif ($offlineActive && $status === Order::STATUS_PENDING_PAY) {
-                $reasons['pay'] = $voucherPending ? '线下凭证审核中' : '当前需线下付款并上传凭证';
+                $reasons['pay'] = '当前需线下付款并上传凭证';
             } elseif ($needPay <= 0) {
                 $reasons['pay'] = '无需支付';
             } elseif ($status !== Order::STATUS_PENDING_PAY) {
@@ -323,10 +329,8 @@ class V2Logic
             $reasons['fill_questionnaire'] = '待发放问卷';
         }
 
-        $items = is_array($detail['items'] ?? null) ? $detail['items'] : [];
-
         return [
-            'order' => Order::tracks($detail) + [
+            'order' => ['can_review' => $actions['review']] + Order::tracks($detail) + [
                 'id' => (int)$detail['id'],
                 'order_sn' => (string)($detail['order_sn'] ?? ''),
                 'order_status' => $status,
@@ -351,9 +355,7 @@ class V2Logic
             'actions' => $actions,
             'action_reasons' => $reasons,
             'pending_reselect_items' => $pendingReselectItems,
-            'pending_review' => $actions['review']
-                ? self::safe('pending_review', static fn () => self::buildPendingReview($orderId, $userId, $items), null)
-                : null,
+            'pending_review' => $pendingReview,
             'pending_questionnaire' => $pendingQuestionnaire,
             'pay' => [
                 'need_pay' => (string)($detail['need_pay'] ?? ''),
@@ -623,10 +625,9 @@ class V2Logic
     /** 本单里第一个尚未评价的服务项 */
     private static function buildPendingReview(int $orderId, int $userId, array $items): ?array
     {
-        $reviewableItems = [];
-        $fallbackItems = [];
+        $candidates = [];
         foreach ($items as $item) {
-            if (!is_array($item) || empty($item['id']) || (int)($item['item_status'] ?? 0) === OrderItem::STATUS_CANCELLED) {
+            if (!is_array($item) || empty($item['id']) || (int)($item['item_status'] ?? 0) !== OrderItem::STATUS_COMPLETED) {
                 continue;
             }
             $itemId = (int)$item['id'];
@@ -639,12 +640,9 @@ class V2Logic
             ];
             $itemStaffId = (int)($item['staff_id'] ?? ($item['staff']['id'] ?? 0));
             if ($itemStaffId > 0 && in_array($itemType, [OrderItem::TYPE_SERVICE, OrderItem::TYPE_RELATED_STAFF], true)) {
-                $reviewableItems[] = $meta;
-            } elseif ($itemStaffId > 0) {
-                $fallbackItems[] = $meta;
+                $candidates[] = $meta;
             }
         }
-        $candidates = !empty($reviewableItems) ? $reviewableItems : $fallbackItems;
         if (empty($candidates)) {
             return null;
         }

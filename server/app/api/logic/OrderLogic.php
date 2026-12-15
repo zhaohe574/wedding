@@ -1457,7 +1457,7 @@ class OrderLogic extends BaseLogic
                         'next_action_text' => $reviewing ? '查看审核进度' : ($paymentChannel === Order::PAYMENT_CHANNEL_OFFLINE ? '上传尾款凭证' : '支付尾款'),
                     ];
                 }
-                if ($voucherPending) {
+                if ($voucherPending || !empty($order['receipt_pending'])) {
                     $guide = [
                         'status_summary' => '线下付款凭证审核中，审核结果会直接同步到当前订单。',
                         'waiting_for' => '等待后台审核支付凭证',
@@ -1496,6 +1496,13 @@ class OrderLogic extends BaseLogic
                 ];
                 break;
             case Order::STATUS_COMPLETED:
+                if (empty($order['can_review'])) {
+                    return [
+                        'status_summary' => '服务已完成，款项待核实。',
+                        'waiting_for' => '等待平台核实款项',
+                        'next_action_text' => '查看收款记录或联系平台',
+                    ];
+                }
                 $guide = [
                     'status_summary' => '服务已完成，若无异常可继续前往评价。',
                     'waiting_for' => '当前无需等待',

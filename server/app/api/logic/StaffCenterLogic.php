@@ -4255,20 +4255,21 @@ class StaffCenterLogic extends BaseLogic
         foreach ($ordersCollection as $orderModel) {
             $oid = (int)$orderModel->id;
             $status = (int)$orderModel->order_status;
-            if ($status === Order::STATUS_PENDING_CONFIRM) {
+            $rawArr = $orderModel->toArray();
+            $paymentSummary = Order::getPaymentSummary($orderModel);
+            $tracks = Order::tracks($rawArr + $paymentSummary);
+            if ($tracks['service_completed']) {
+                $completedCount++;
+            } elseif ($status === Order::STATUS_PENDING_CONFIRM) {
                 $pendingConfirmCount++;
             } elseif ($status === Order::STATUS_PENDING_SERVICE) {
                 $pendingServiceCount++;
             } elseif ($status === Order::STATUS_IN_SERVICE) {
                 $inServiceCount++;
-            } elseif (in_array($status, [Order::STATUS_COMPLETED, Order::STATUS_REVIEWED], true)) {
-                $completedCount++;
             }
 
-            $rawArr = $orderModel->toArray();
             $staffItems = array_values((array)($rawArr['items'] ?? []));
             $execution = OrderExecutionService::summary($orderModel->getData(), $executionItems[$oid] ?? [], $staffId);
-            $paymentSummary = Order::getPaymentSummary($orderModel);
             $startTs = (int)($orderModel->getData('start_service_time') ?: 0);
             $remark = trim((string)($orderModel->user_remark ?? ''));
             if ($remark === '') {
@@ -4298,7 +4299,7 @@ class StaffCenterLogic extends BaseLogic
             $orderType = (int)($orderModel->order_type ?? Order::TYPE_NORMAL);
             $isCommercial = $orderModel->isCommercialOrder();
 
-            $orders[] = Order::tracks($rawArr + $paymentSummary) + [
+            $orders[] = $tracks + [
                 'order_id' => $oid,
                 'order_sn' => (string)($orderModel->order_sn ?? ''),
                 'order_status' => $status,

@@ -167,7 +167,9 @@ class OrderCompletionService
                 (new StaffSettlementService())->generateFromCompletedOrder($orderId);
             },
             self::STEP_SERVICE_CALLBACK => static function (int $orderId): void {
-                ServiceCallback::autoCreateAfterServiceCallback($orderId);
+                if (!ServiceCallback::autoCreateAfterServiceCallback($orderId)) {
+                    throw new \RuntimeException('服务回访创建失败，保留重试资格');
+                }
             },
             self::STEP_COMPLETED_NOTICE => static function (int $orderId): void {
                 OrderNotificationService::notifyOnOrderCompleted($orderId);
