@@ -6,6 +6,8 @@ use app\adminapi\logic\schedule\WaitlistLogic;
 use app\adminapi\logic\WorkbenchLogic;
 use app\api\logic\AfterSaleLogic;
 use app\api\logic\NotificationLogic;
+use app\common\model\dynamic\Dynamic;
+use app\common\model\review\Review;
 use app\common\model\notification\Notification;
 use app\common\model\order\Order;
 use app\common\model\order\Payment;
@@ -49,7 +51,12 @@ foreach (['ticket_detail', 'ticket', 'aftersale'] as $target) {
     $event = ['target_type' => $target, 'target_id' => $ticketId, 'audience' => 'user'];
     $check(BusinessNotificationService::canReceive($event + ['user_id' => $buyer]), '工单旧别名误过滤');
     $check(!BusinessNotificationService::canReceive($event + ['user_id' => $other]), '工单通知串号');
+    $check(BusinessNotificationService::canReceive($event + ['user_id' => $buyer, 'business_type' => 'ticket', 'business_id' => 0]), '旧工单未补齐业务编号');
 }
+$wrongTicket = Notification::send($other, Notification::TYPE_ORDER, '旧工单', '查看进度', 'aftersale', $ticketId);
+$check(!NotificationLogic::detail((int)$wrongTicket->id, $other) && !Notification::getUnreadCount($other), '历史工单非本人可读');
+$ownTicket = Notification::send($buyer, Notification::TYPE_ORDER, '旧工单', '查看进度', 'aftersale', $ticketId);
+$check((bool)NotificationLogic::detail((int)$ownTicket->id, $buyer), '本人旧工单丢失');
 $region = ['province_code' => '330000', 'province_name' => '浙江省', 'city_code' => '330100',
     'city_name' => '杭州市', 'district_code' => '330102', 'district_name' => '上城区'];
 Db::name('service_city_pool')->insert(array_intersect_key($region, array_flip(['province_code', 'province_name', 'city_code', 'city_name'])) + ['status' => 1]);
@@ -134,6 +141,14 @@ Db::name('refund')->insert(['id' => $refundId, 'refund_sn' => 'v11_refund', 'use
 $notice = Notification::send($buyer, Notification::TYPE_ORDER, '退款', '退款申请进度', 'refund_apply', $refundId);
 $check(NotificationLogic::detail((int)$notice->id, $buyer)['refund_order_id'] === $orderId, '退款编号未解析为原订单');
 $check(!BusinessNotificationService::canReceive(['user_id' => $other, 'target_type' => 'refund', 'target_id' => $refundId]), '退款消息越权');
+$requestBase = ['user_id' => $buyer, 'order_id' => $orderId, 'order_sn' => $order->order_sn];
+$changeId = Db::name('order_change')->insertGetId(['change_sn' => 'V11_CHANGE'] + $requestBase);
+$pauseId = Db::name('order_pause')->insertGetId(['pause_sn' => 'V11_PAUSE', 'pause_type' => 4, 'pause_reason' => '延期'] + $requestBase);
+foreach (['order_change' => $changeId, 'schedule_change' => $changeId, 'pause' => $pauseId] as $target => $targetId) {
+    $event = ['target_type' => $target, 'target_id' => $targetId];
+    $check(BusinessNotificationService::canReceive(['user_id' => $buyer] + $event)
+        && !BusinessNotificationService::canReceive(['user_id' => $other] + $event), '变更消息归属错误：' . $target);
+}
 $selfDate = date('Y-m-d', strtotime('+11 days'));
 $selfWaitlist = Db::name('waitlist')->insertGetId(['schedule_date' => $selfDate, 'notify_status' => 1] + $base);
 $selfParams = $region + ['main_staff_id' => $staff, 'main_package_id' => $package, 'service_date' => $selfDate,
@@ -153,6 +168,31 @@ $log = new OaNotificationLog(['user_id' => $worker, 'audience' => 'staff', 'busi
 $check(WechatNotificationService::canReceiveBusiness($log), '微信旧别名未对齐');
 $legacyLog = new OaNotificationLog(['user_id' => $worker, 'audience' => 'user', 'business_type' => 'staff_order', 'business_id' => $orderId]);
 $check(WechatNotificationService::canReceiveBusiness($legacyLog), '旧默认接收身份丢失');
+$eligible = static fn (string $target, int $targetId, int $user, string $audience = 'user') =>
+    BusinessNotificationService::canReceive(['user_id' => $user, 'target_type' => $target, 'target_id' => $targetId, 'audience' => $audience]);
+$dynamic = Db::name('dynamic')->insertGetId(['user_id' => $worker, 'user_type' => Dynamic::USER_TYPE_STAFF,
+    'staff_id' => $staff, 'status' => Dynamic::STATUS_PUBLISHED]);
+$registration = Db::name('activity_registration')->insertGetId(['id' => 88118, 'dynamic_id' => $dynamic, 'ticket_id' => 1, 'user_id' => $buyer]);
+$check($eligible('activity', $dynamic, $other) && $eligible('activity_registration', $registration, $buyer)
+    && !$eligible('activity_registration', $registration, $other), '活动和报名编号混用');
+$check($eligible('dynamic_detail', $dynamic, $buyer), '公开动态不可达');
+Db::name('dynamic')->where('id', $dynamic)->update(['status' => Dynamic::STATUS_OFFLINE]);
+$check(!$eligible('dynamic', $dynamic, $buyer) && $eligible('staff_dynamic', $dynamic, $worker), '下架动态未区分管理和公开入口');
+Db::name('dynamic')->where('id', $dynamic)->update(['user_type' => Dynamic::USER_TYPE_USER]);
+$check(!$eligible('staff_dynamic', $dynamic, $worker), '普通用户动态串入工作人员管理');
+$article = Db::name('article')->insertGetId(['cid' => 1, 'title' => '预约须知', 'is_show' => 1]);
+$check($eligible('article', $article, $buyer), '公开文章不可达');
+Db::name('article')->where('id', $article)->update(['is_show' => 0]);
+$check(!$eligible('article', $article, $buyer), '隐藏文章仍发送');
+Db::name('staff')->where('id', $staff)->update(['audit_status' => 1]);
+$check($eligible('staff_detail', $staff, $buyer), '服务名片不可达');
+Db::name('staff')->where('id', $staff)->update(['audit_status' => 0]);
+$check(!$eligible('staff', $staff, $buyer), '未审核名片仍发送');
+$reviewId = Db::name('review')->insertGetId(['user_id' => $buyer, 'staff_id' => $staff, 'order_id' => $orderId,
+    'status' => Review::STATUS_APPROVED, 'is_show' => 1]);
+$check($eligible('review_detail', $reviewId, $worker, 'staff') && !$eligible('review_detail', $reviewId, $other), '评价身份错误');
+Db::name('review')->where('id', $reviewId)->update(['is_show' => 0]);
+$check(!$eligible('review_detail', $reviewId, $worker, 'staff') && $eligible('review_detail', $reviewId, $buyer), '隐藏评价发送给非作者');
 Db::name('admin')->where('id', $admin)->update(['disable' => 1]);
 $check(!BusinessNotificationService::canReceive($staffEvent) && !WechatNotificationService::canReceiveBusiness($log), '撤权后仍可重试');
 $check(!WechatNotificationService::canReceiveBusiness($legacyLog), '旧默认身份绕过撤权');

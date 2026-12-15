@@ -41,9 +41,10 @@ class NotificationLogic extends BaseLogic
             }
         }
 
-        $total = Notification::visibleQuery((int)$params['user_id'])->where($where)->count();
+        $visible = Notification::visibleQuery((int)$params['user_id'])->where($where);
+        $total = (clone $visible)->count();
 
-        $lists = Notification::visibleQuery((int)$params['user_id'])->where($where)
+        $lists = $visible
             ->order('create_time desc')
             ->page($page, $limit)
             ->select()

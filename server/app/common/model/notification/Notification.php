@@ -8,6 +8,8 @@ declare(strict_types=1);
 namespace app\common\model\notification;
 
 use app\common\model\BaseModel;
+use app\common\service\StationNotificationService;
+use think\facade\Db;
 
 /**
  * 消息通知模型
@@ -21,10 +23,16 @@ class Notification extends BaseModel
     /** 列表、详情、未读和已读操作共用当前工作身份及业务归属过滤。 */
     public static function visibleQuery(int $userId)
     {
-        $allowed = [];
+        if ($userId <= 0 || !\app\common\model\user\User::where('id', $userId)->where('is_disable', 0)->count()) {
+            return self::where('id', 0);
+        }
         // 旧数据有默认用户身份的工作消息，仍按实际目标重新核权。
         $staffTargets = ['staff_order', 'staff_order_list', 'staff_schedule', 'staff_work', 'staff_dynamic',
             'staff_certificate', 'staff_settlement', 'settlement'];
+        $personal = self::where('user_id', $userId)->where('identity_revoked', 0)
+            ->where('audience', 'user')->whereNotIn('target_type', $staffTargets)
+            ->field('id,target_type,target_id')->select()->toArray();
+        $allowed = self::personalIds($personal, $userId);
         $work = self::where('user_id', $userId)->where('identity_revoked', 0)
             ->where(function ($query) use ($staffTargets) {
                 $query->where('audience', '<>', 'user')->whereOr('target_type', 'in', $staffTargets);
@@ -37,12 +45,42 @@ class Notification extends BaseModel
                 'options' => json_decode((string)$row->access_options, true) ?: [],
             ])) $allowed[] = (int)$row->id;
         }
-        return self::where('user_id', $userId)->where('identity_revoked', 0)->where(function ($query) use ($allowed, $staffTargets) {
-            $query->where(function ($personal) use ($staffTargets) {
-                $personal->where('audience', 'user')->whereNotIn('target_type', $staffTargets);
-            });
-            if ($allowed) $query->whereOr('id', 'in', $allowed);
-        });
+        return self::where('user_id', $userId)->where('identity_revoked', 0)->whereIn('id', $allowed ?: [0]);
+    }
+
+    /** 按目标批量核实本人记录，保留无编号的列表入口和无业务对象的系统消息。 */
+    private static function personalIds(array $rows, int $userId): array
+    {
+        $tables = [
+            'order' => 'order', 'change' => 'order_change', 'pause' => 'order_pause', 'refund' => 'refund',
+            'ticket' => 'after_sale_ticket', 'complaint' => 'complaint', 'callback' => 'service_callback',
+            'review_detail' => 'review', 'review_list' => 'review', 'questionnaire' => 'couple_questionnaire_task',
+            'waitlist' => 'waitlist', 'activity' => 'activity_registration',
+        ];
+        $allowed = $groups = [];
+        foreach ($rows as $row) {
+            $type = StationNotificationService::target((string)$row['target_type'])['business_type'];
+            $table = $tables[$type] ?? '';
+            $id = (int)$row['target_id'];
+            if (!$table || !$id) {
+                $allowed[] = (int)$row['id'];
+            } else {
+                $groups[$table][$id][] = (int)$row['id'];
+            }
+        }
+        foreach ($groups as $table => $targets) {
+            $query = Db::name($table)->whereIn('id', array_keys($targets));
+            if (in_array($table, ['order', 'order_change', 'order_pause', 'review'], true)) $query->whereNull('delete_time');
+            if (in_array($table, ['order_change', 'order_pause', 'refund'], true)) {
+                $query->whereIn('order_id', function ($orders) use ($userId) {
+                    $orders->name('order')->field('id')->where('user_id', $userId)->whereNull('delete_time');
+                });
+            } else {
+                $query->where('user_id', $userId);
+            }
+            foreach ($query->column('id') as $id) array_push($allowed, ...$targets[$id]);
+        }
+        return $allowed;
     }
 
     // 通知类型

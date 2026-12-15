@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace app\common\service;
 
+use app\common\model\article\Article;
+use app\common\model\dynamic\Dynamic;
+use app\common\model\staff\Staff;
 use app\common\model\wechat\OaFollower;
 use app\common\model\wechat\OaNotificationLog;
 use app\common\model\wechat\OaNotificationTemplate;
@@ -338,20 +341,26 @@ class WechatNotificationService
                 'staff_work' => \app\common\model\staff\StaffWork::class,
                 default => \app\common\model\staff\StaffCertificate::class,
             };
-            return (int)$model::where('id', $id)->value('staff_id') === $staffId;
+            $query = $model::where('id', $id);
+            if ($type === 'staff_dynamic') $query->where('user_type', Dynamic::USER_TYPE_STAFF);
+            return (int)$query->value('staff_id') === $staffId;
         }
         if (in_array($type, ['complaint', 'callback'], true)) {
             $model = $type === 'complaint' ? \app\common\model\aftersale\Complaint::class : \app\common\model\aftersale\ServiceCallback::class;
             return !$staffAudience && (int)$model::where('id', $id)->value('user_id') === $userId;
         }
-        if (in_array($type, ['dynamic', 'article', 'staff'], true)) return $id > 0;
+        if ($type === 'dynamic') return Dynamic::where('id', $id)->where('status', Dynamic::STATUS_PUBLISHED)->count() > 0;
+        if ($type === 'article') return Article::where('id', $id)->where('is_show', 1)->count() > 0;
+        if ($type === 'staff') {
+            return Staff::where('id', $id)->where('status', Staff::STATUS_ENABLE)->where('audit_status', Staff::AUDIT_PASS)->count() > 0;
+        }
         if (in_array($type, ['review_list', 'review_detail'], true)) {
-            if (!$id) return $type === 'review_list';
+            if (!$id) return $type === 'review_list' && (!$staffAudience || StaffService::getStaffIdByUserId($userId) > 0);
             $review = \app\common\model\review\Review::find($id);
             if (!$review) return false;
             if (!$staffAudience) return (int)$review->user_id === $userId;
             return (int)$review->staff_id > 0 && (int)$review->staff_id === StaffService::getStaffIdByUserId($userId)
-                && (int)$review->status === \app\common\model\review\Review::STATUS_APPROVED;
+                && (int)$review->status === \app\common\model\review\Review::STATUS_APPROVED && (int)$review->is_show === 1;
         }
         if (in_array($type, ['ticket', 'aftersale'], true)) {
             $ticket = \app\common\model\aftersale\AfterSaleTicket::find($id);
@@ -480,6 +489,10 @@ class WechatNotificationService
             $target = StationNotificationService::target($audience === self::AUDIENCE_STAFF ? 'staff_order' : 'order_detail');
         }
         if ($target['page'] !== '') $page = $target['page'];
+        if ($audience === self::AUDIENCE_STAFF && $target['business_type'] === 'ticket') {
+            $page = 'pages/message/message';
+            $businessId = 0;
+        }
         if (in_array($businessType, ['review_detail', 'review_list'], true) && $audience === self::AUDIENCE_STAFF) {
             $page .= '?audience=staff';
         }
@@ -517,6 +530,9 @@ class WechatNotificationService
             $statusText = (string) ($data['status_text'] ?? ($data['title'] ?? ''));
             $resolved = [];
             $type = strtolower(trim($businessType));
+            if ($type !== 'activity') {
+                $type = StationNotificationService::target($type)['business_type'] ?: $type;
+            }
 
             if (in_array($type, ['', 'order', 'schedule'], true)) {
                 if (!isset($data['staff_name']) || !isset($data['package_name'])) {

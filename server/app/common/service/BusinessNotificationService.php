@@ -94,7 +94,7 @@ class BusinessNotificationService
                     return;
                 }
 
-                $event = json_decode($row['payload'], true, 512, JSON_THROW_ON_ERROR);
+                $event = self::normalizeTarget(json_decode($row['payload'], true, 512, JSON_THROW_ON_ERROR));
                 $userId = (int)$row['user_id'];
                 if (!self::canReceive($event)) {
                     $msg = '接收账号缺失、已停用或业务权限已变更';
@@ -256,7 +256,7 @@ class BusinessNotificationService
             Db::transaction(function () use ($id) {
                 $row = Db::name('notification_event')->where('id', $id)->lock(true)->find();
                 if (!$row || !in_array((int)$row['status'], [0, 3], true)) return;
-                $event = json_decode($row['payload'], true, 512, JSON_THROW_ON_ERROR);
+                $event = self::normalizeTarget(json_decode($row['payload'], true, 512, JSON_THROW_ON_ERROR));
                 $userId = (int)$row['user_id'];
                 if (!self::canReceive($event)) {
                     Db::name('notification_event')->where('id', $id)->update(['status' => 2, 'error' => '接收账号缺失、已停用或业务权限已变更', 'update_time' => time()]);
@@ -330,26 +330,36 @@ class BusinessNotificationService
         return count($ids);
     }
 
-    public static function canReceive(array $event): bool
+    /** 旧消息可能只存目标编号。仅在业务对象相同时补齐，避免把退款编号当作订单编号。 */
+    private static function normalizeTarget(array $event): array
     {
-        $userId = (int)$event['user_id'];
         $target = StationNotificationService::target((string)($event['target_type'] ?? ''));
         if (empty($event['business_type']) && $target['business_type'] !== '') {
             $event['business_type'] = $target['business_type'];
+        }
+        $business = (string)($event['business_type'] ?? '');
+        $canonical = $business === 'activity' ? 'activity' : StationNotificationService::target($business)['business_type'];
+        if (empty($event['business_id']) && $canonical !== '' && $canonical === $target['business_type']) {
             $event['business_id'] = (int)($event['target_id'] ?? 0);
         }
         if ($target['audience'] === 'staff') $event['audience'] = 'staff';
-        if (!\app\common\model\user\User::where('id', $userId)->where('is_disable', 0)->find()) return false;
-        if (($event['audience'] ?? 'user') === 'user' && empty($event['business_type'])) return true;
-        if (empty($event['business_type'])) {
-            return StaffService::getStaffIdByUserId($userId) > 0;
+        return $event;
+    }
+
+    public static function canReceive(array $event): bool
+    {
+        $event = self::normalizeTarget($event);
+        $userId = (int)($event['user_id'] ?? 0);
+        if (!empty($event['business_type'])) {
+            $log = new \app\common\model\wechat\OaNotificationLog([
+                'user_id' => $userId, 'audience' => ($event['audience'] ?? 'user') === 'user' ? 'user' : 'staff',
+                'business_type' => $event['business_type'], 'business_id' => $event['business_id'] ?? 0,
+                'payload' => json_encode(['options' => $event['options'] ?? []]),
+            ]);
+            return WechatNotificationService::canReceiveBusiness($log);
         }
-        $log = new \app\common\model\wechat\OaNotificationLog([
-            'user_id' => $userId, 'audience' => ($event['audience'] ?? 'user') === 'user' ? 'user' : 'staff',
-            'business_type' => $event['business_type'], 'business_id' => $event['business_id'] ?? 0,
-            'payload' => json_encode(['options' => $event['options'] ?? []]),
-        ]);
-        return WechatNotificationService::canReceiveBusiness($log);
+        if (!\app\common\model\user\User::where('id', $userId)->where('is_disable', 0)->find()) return false;
+        return ($event['audience'] ?? 'user') === 'user' || StaffService::getStaffIdByUserId($userId) > 0;
     }
 
     public static function retry(int $id): bool
