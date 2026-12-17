@@ -24,7 +24,8 @@ use app\common\service\{
     wechat\WeChatMnpService
 };
 use app\common\model\user\{User, UserAuth};
-use think\facade\{Db, Config};
+use app\common\service\interact\WeddingInteractService;
+use think\facade\{Db, Config, Log};
 
 /**
  * 登录逻辑
@@ -158,7 +159,11 @@ class LoginLogic extends BaseLogic
             if (!empty($userInfo)) {
                 // 更新登录信息
                 self::updateLoginInfo($userInfo['id']);
-                WechatSecurityService::refreshUserRiskRank((int)$userInfo['id'], WechatSecurityService::RISK_SCENE_UGC);
+                try {
+                    WechatSecurityService::refreshUserRiskRank((int)$userInfo['id'], WechatSecurityService::RISK_SCENE_UGC);
+                } catch (\Throwable $e) {
+                    Log::warning('silentLogin 刷新用户微信风险等级失败：' . $e->getMessage());
+                }
             }
 
             return $userInfo;
@@ -187,15 +192,24 @@ class LoginLogic extends BaseLogic
 
             // 更新登录信息
             self::updateLoginInfo($userInfo['id']);
-            WechatSecurityService::refreshUserRiskRank((int)$userInfo['id'], WechatSecurityService::RISK_SCENE_UGC);
 
             Db::commit();
-            return $userInfo;
         } catch (\Exception  $e) {
             Db::rollback();
             self::$error = $e->getMessage();
             return false;
         }
+
+        // 事务提交后再执行外部风控查询，避免持有行锁跨远程 HTTP 调用，且异常不阻断登录
+        if (!empty($userInfo['id'])) {
+            try {
+                WechatSecurityService::refreshUserRiskRank((int)$userInfo['id'], WechatSecurityService::RISK_SCENE_UGC);
+            } catch (\Throwable $e) {
+                Log::warning('mnpLogin 刷新用户微信风险等级失败：' . $e->getMessage());
+            }
+        }
+
+        return $userInfo;
     }
 
 
@@ -279,6 +293,15 @@ class LoginLogic extends BaseLogic
             'unionid' => $response['unionid'] ?? '',
             'terminal' => $response['terminal'],
         ]);
+
+        try {
+            WeddingInteractService::bindFunnelUserByOpenid(
+                (string)($response['openid'] ?? ''),
+                (int)($response['user_id'] ?? 0)
+            );
+        } catch (\Throwable $e) {
+            // 获客漏斗归因失败不阻断绑定主流程
+        }
         return true;
     }
 

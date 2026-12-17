@@ -20,6 +20,8 @@ import { startConsult } from '@/api/service'
 import { toast } from '@/composables/useToast'
 import { report } from '@/platform/report'
 import { useTabQueryStore } from '@/stores/tabQuery'
+import { useUserStore } from '@/stores/user'
+import { toLogin } from './login'
 import { isShareLocked, isUrlAllowedInShareLock, safeReturnToLockedStaff } from './share-lock'
 
 export { isDecorateLinkConfigured, isWechatContactLink, normalizeDecorateLink }
@@ -187,6 +189,12 @@ export const TAB_PAGES = new Set([
     '/pages/query/query',
     '/pages/user/user'
 ])
+
+/**
+ * 小程序端路由守卫被条件编译移除（见 main.ts），在统一跳转层对前置需登录页面做拦截：
+ * 未登录跳转时直接进入登录页，登录完成后通过 BACK_URL 无缝进入目标页。
+ */
+const AUTH_GUARD_PATHS = new Set<string>(['/packages/pkg-catalog/pages/booking/booking'])
 
 /**
  * 已实现的页面白名单。
@@ -544,6 +552,11 @@ export function navigate(link?: LinkConfig | string, fallbackTab = '/pages/index
 
     if (isShareLocked.value && !isUrlAllowedInShareLock(url)) return
 
+    if (AUTH_GUARD_PATHS.has(path) && !useUserStore().isLogin) {
+        toLogin({ redirect: url })
+        return
+    }
+
     uni.navigateTo({
         url,
         fail: () => {
@@ -595,6 +608,11 @@ export function redirectNotFound(rawPath?: string, query?: Record<string, any>):
     if (TAB_PAGES.has(targetPath)) {
         forwardTabQueryIfAny(targetPath, queryStr, query)
         uni.switchTab({ url: targetPath })
+        return
+    }
+
+    if (AUTH_GUARD_PATHS.has(targetPath) && !useUserStore().isLogin) {
+        toLogin({ redirect: targetUrl, replace: true })
         return
     }
 

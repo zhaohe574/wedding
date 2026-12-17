@@ -78,22 +78,9 @@
                 </view>
             </view>
 
-            <!-- 所有可选项共享同一阶段，无可选项时直接确认。 -->
+            <!-- 步骤条：每个附加项与关联角色各自独立一步，确认页不显示 -->
             <view v-if="!isConfirm" class="steps-wrap">
-                <steps :steps="flowLabels" :current="stageIndex" />
-                <view v-if="stageIndex === 1 && optionTabs.length > 1" class="option-tabs">
-                    <view
-                        v-for="(option, index) in optionTabs"
-                        :key="option.key"
-                        class="option-tab"
-                        :class="{ 'is-active': currentStepKey === option.key }"
-                        aria-role="button"
-                        @tap="step = index + 2"
-                    >
-                        <tn-icon v-if="option.selected" name="check" :size="22" />
-                        <text>{{ option.label }}</text>
-                    </view>
-                </view>
+                <steps :steps="flowLabels" :current="step - 1" />
             </view>
 
             <!-- 日期/地区缺失：每一步都顶一条，点了直接开弹层，不允许带着空条件往下走 -->
@@ -191,7 +178,7 @@
                 </view>
             </view>
 
-            <!-- 可选服务面板，复用后台配置顺序 -->
+            <!-- ============ 07 选择附加项：每个附加项独立一步 ============ -->
             <booking-addon-step
                 v-else-if="activeAddon"
                 :key="currentStepKey"
@@ -369,6 +356,7 @@ import { useAppStore } from '@/stores/app'
 import { useUserStore } from '@/stores/user'
 import { resolveBookingContext, saveBookingContext } from '@/utils/booking-context'
 import { navigate } from '@/utils/link'
+import { toLogin } from '@/utils/login'
 import { sortStaffPackages } from '@/utils/package-sort'
 import { EMPTY_REGION, hasRegionContext, regionParams, type RegionContext } from '@/utils/region'
 import { resolveErrorView } from '@/utils/resolveErrorView'
@@ -537,12 +525,7 @@ const flowSteps = computed<FlowStepItem[]>(() => {
     return items
 })
 
-const flowLabels = computed(() =>
-    flowSteps.value.length > 2 ? ['套餐', '可选服务', '确认'] : ['套餐', '确认']
-)
-const stageIndex = computed(() =>
-    step.value === 1 ? 0 : isConfirm.value ? flowLabels.value.length - 1 : 1
-)
+const flowLabels = computed(() => flowSteps.value.map((s) => s.label))
 const confirmStep = computed(() => flowSteps.value.length)
 const isConfirm = computed(() => step.value === confirmStep.value)
 const currentStepItem = computed<FlowStepItem | null>(() => flowSteps.value[step.value - 1] || null)
@@ -616,17 +599,6 @@ const activeRoleSlot = computed(
     () => roleSlots.value.find((s) => s.key === currentStepItem.value?.roleKey) || null
 )
 
-const optionTabs = computed(() =>
-    flowSteps.value.slice(1, -1).map((item) => ({
-        ...item,
-        selected:
-            item.addonId !== undefined
-                ? selectedAddons.value.includes(item.addonId)
-                : !!item.roleKey &&
-                  (pkgIncludeRole(currentPackage.value, item.roleKey) || !!roleWanted[item.roleKey])
-    }))
-)
-
 function buildParams() {
     const params: Record<string, any> = {
         staff_id: staffId.value,
@@ -693,7 +665,9 @@ invalidateQuoteRef = invalidateQuote
 
 const nextButtonText = computed(() => {
     if (isConfirm.value) return '提交申请'
-    return step.value === 1 && confirmStep.value > 2 ? '选择服务' : '确认订单'
+    const next = flowSteps.value[step.value]
+    if (!next) return '下一步'
+    return next.key === 'confirm' ? '确认订单' : '下一步'
 })
 
 function imageUrl(url?: string) {
@@ -787,7 +761,8 @@ onPageScroll((e: any) => {
 })
 
 const heroEyebrow = computed(() => {
-    const prefix = `STEP ${stageIndex.value + 1} / ${flowLabels.value.length}`
+    const total = Math.max(1, flowSteps.value.length - 1)
+    const prefix = `STEP ${step.value} / ${total}`
     if (activeRole.value) {
         return activeRoleIncluded.value ? `${prefix} · 套餐已包含` : `${prefix} · 可选服务`
     }
@@ -1148,29 +1123,19 @@ function nextStep() {
         toast.info('请选择套餐')
         return
     }
-    if (step.value === 1 && confirmStep.value > 2) {
-        step.value = 2
-        resetScrollAfterStepChange()
-        return
-    }
-    // 所有选项可自由切换，确认前统一校验，定位尚未选完的角色。
-    for (const role of flowRoles.value) {
-        const key = role.role_key
-        if (
-            !roleWanted[key] ||
-            pkgIncludeRole(currentPackage.value, key) ||
-            !isRoleSelfPickEnabled(role)
-        )
-            continue
-        const picked = rolePicked[key]
-        if (!picked?.staff_id || !picked.package_id) {
-            const index = flowSteps.value.findIndex((item) => item.roleKey === key)
-            if (index >= 0) step.value = index + 1
-            toast.info(`请选择${role.role_label}人员`)
-            return
+    const role = activeRole.value
+    if (role && activeRoleSlot.value && !activeRoleIncluded.value) {
+        const wanted = !!roleWanted[role.role_key]
+        const picked = rolePicked[role.role_key]
+        // 关闭自主挑选时按统一价自动安排，不因档期拦截下一步
+        if (activeRoleSelfPick.value) {
+            if (wanted && (!picked || !picked.staff_id || !picked.package_id)) {
+                toast.info(`请选择${role.role_label}人员`)
+                return
+            }
         }
     }
-    step.value = confirmStep.value
+    step.value = Math.min(step.value + 1, confirmStep.value)
     resetScrollAfterStepChange()
     if (isConfirm.value) {
         if (quoteState.value !== 'ready') runPreview()
@@ -1180,7 +1145,7 @@ function nextStep() {
 
 function prevStep() {
     if (step.value > 1) {
-        step.value = isConfirm.value && confirmStep.value > 2 ? 2 : 1
+        step.value -= 1
         resetScrollAfterStepChange()
     }
 }
@@ -1369,11 +1334,18 @@ onUnload(() => {
     releaseActiveLock()
 })
 
+function buildBookingRedirectUrl(options?: Record<string, any>): string {
+    const base = '/packages/pkg-catalog/pages/booking/booking'
+    if (!options || typeof options !== 'object') return base
+    const parts = Object.keys(options)
+        .filter((k) => options[k] !== undefined && options[k] !== null && String(options[k]) !== '')
+        .map((k) => `${encodeURIComponent(k)}=${encodeURIComponent(String(options[k]))}`)
+    return parts.length ? `${base}?${parts.join('&')}` : base
+}
+
 onLoad((options: any) => {
     enableShareMenu()
     if (!appStore.configLoaded) appStore.getConfig().catch(() => undefined)
-    // 提前预热订单进度订阅模板缓存，确保用户点击提交预约时 requestSubscribe 留在手势同步栈内
-    preloadSubscribeTemplates(['order_update']).catch(() => undefined)
     staffId.value = Number(options?.staff_id || options?.staffId || 0)
     packageId.value = Number(options?.package_id || options?.packageId || 0)
     waitlistId.value = Number(options?.waitlist_id || options?.waitlistId || 0)
@@ -1394,6 +1366,13 @@ onLoad((options: any) => {
         uni.redirectTo({ url: getLockedStaffDetailUrl() })
         return
     }
+    // 兜底守卫（分享卡片 / 扫码直达等绕过 navigate() 的入口）：进入套餐选择页前先要求登录
+    if (!userStore.isLogin) {
+        toLogin({ redirect: buildBookingRedirectUrl(options), replace: true })
+        return
+    }
+    // 提前预热订单进度订阅模板缓存，确保用户点击提交预约时 requestSubscribe 留在手势同步栈内
+    preloadSubscribeTemplates(['order_update']).catch(() => undefined)
     const initial = contextLoadSeq
     resolveBookingContext(options || {}).then((ctx) => {
         if (initial !== contextLoadSeq) return
@@ -1542,30 +1521,6 @@ onShareAppMessage(() => {
         font-size: var(--fs-28);
         font-weight: var(--fw-semibold);
         color: var(--c-brand-soft);
-    }
-}
-
-.option-tabs {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--sp-1);
-    padding: var(--sp-2) var(--sp-4) 0;
-}
-
-.option-tab {
-    display: flex;
-    align-items: center;
-    gap: var(--sp-1);
-    padding: var(--sp-2);
-    color: var(--c-ink);
-    font-size: var(--fs-xs);
-    border: 1rpx solid var(--c-control-border);
-    border-radius: var(--r-pill);
-
-    &.is-active {
-        background: var(--c-active-bg);
-        color: var(--c-active-fg);
-        border-color: var(--c-active-border);
     }
 }
 

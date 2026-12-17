@@ -14,6 +14,8 @@ export interface RequestConfig {
     loading?: boolean
     /** 需要登录：无 token 时直接抛 TOKEN_EXPIRED，不发请求 */
     auth?: boolean
+    /** 跳过注入平台登录 token（用于高频免登/独立票据接口，避免后端触发 UserTokenCache 查库） */
+    skipToken?: boolean
     /** 写接口幂等：自动注入 Idempotency-Key */
     idempotent?: boolean
     /**
@@ -49,6 +51,8 @@ export interface UploadConfig {
     header?: Record<string, string>
     loading?: boolean
     auth?: boolean
+    /** 跳过注入平台登录 token（用于匿名宾客独立票据上传接口） */
+    skipToken?: boolean
     silent?: boolean
     /** 覆盖 baseUrl（如独立上传域名） */
     baseUrl?: string

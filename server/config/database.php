@@ -1,5 +1,31 @@
 <?php
 
+$parseEnvBool = static function ($value, bool $default = false): bool {
+    if ($value === null) {
+        return $default;
+    }
+    if (is_bool($value)) {
+        return $value;
+    }
+    if (is_int($value) || is_float($value)) {
+        return (int)$value === 1;
+    }
+    if (is_string($value)) {
+        $normalized = strtolower(trim($value));
+        if (in_array($normalized, ['1', 'true', 'on', 'yes'], true)) {
+            return true;
+        }
+        if (in_array($normalized, ['0', 'false', 'off', 'no', ''], true)) {
+            return false;
+        }
+    }
+    return $default;
+};
+
+$appDebug = $parseEnvBool(env('app_debug', false), false);
+$dbDebug = $parseEnvBool(env('database.debug', false), false);
+$fieldsCache = $parseEnvBool(env('database.fields_cache', null), !$appDebug);
+
 return [
     // 默认使用的数据库连接配置
     'default'         => env('database.driver', 'mysql'),
@@ -54,10 +80,10 @@ return [
             'break_reconnect' => false,
             // 监听SQL
             // 注意：开启后会把完整 SQL 写入日志，包含 token、手机号等敏感值，
-            // 因此不再跟随 APP_DEBUG，必须由 [DATABASE] DEBUG 显式开启，默认关闭。
-            'trigger_sql'     => (bool) env('database.debug', false),
-            // 开启字段缓存
-            'fields_cache'    => false,
+            // 仅当 APP_DEBUG 与 [DATABASE] DEBUG 均为真时才允许开启，生产环境强制关闭。
+            'trigger_sql'     => $appDebug && $dbDebug,
+            // 开启字段缓存（默认生产开启、开发关闭，可通过 [DATABASE] FIELDS_CACHE 显式覆盖）
+            'fields_cache'    => $fieldsCache,
         ],
 
         // 更多的数据库配置信息

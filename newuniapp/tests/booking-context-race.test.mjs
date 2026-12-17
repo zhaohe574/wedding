@@ -122,12 +122,19 @@ test('详情乱序和网络失败均不能裁剪新套餐或触发错误核价',
     assert.deepEqual(effects, ['裁剪', '报价', '锁档', '失效'])
 })
 
-test('多个可选项同屏切换，确认前定位未选完的角色，无可选项时直接核价', () => {
+test('每个可选服务独立一步，逐步前进后退，未选完角色时拦截当前步，无可选项时直接核价', () => {
     const code = source('booking.vue').split('function nextStep()')[1].split('/** 语义 key')[0]
     const step = ref(1)
-    const confirmStep = ref(6)
+    const confirmStep = ref(4)
     const rolePicked = {}
     const effects = []
+    const stepsMeta = [
+        { key: 'package' },
+        { key: 'addon:10' },
+        { key: 'role:director', roleKey: 'director' },
+        { key: 'confirm' }
+    ]
+    const directorRole = { role_key: 'director', role_label: '督导' }
     const actions = loadCode(
         'function nextStep()' + code,
         {
@@ -138,17 +145,30 @@ test('多个可选项同屏切换，确认前定位未选完的角色，无可�
                     return step.value === confirmStep.value
                 }
             },
-            flowSteps: ref([{}, {}, {}, { roleKey: 'director' }, {}, {}]),
-            flowRoles: ref([{ role_key: 'director', role_label: '督导' }]),
+            activeRole: {
+                get value() {
+                    return stepsMeta[step.value - 1]?.roleKey === 'director' ? directorRole : null
+                }
+            },
+            activeRoleSlot: {
+                get value() {
+                    return stepsMeta[step.value - 1]?.roleKey === 'director'
+                        ? { key: 'director', label: '督导' }
+                        : null
+                }
+            },
+            activeRoleIncluded: ref(false),
+            activeRoleSelfPick: ref(true),
             roleWanted: { director: true },
             rolePicked,
-            currentPackage: ref({}),
-            currentStepKey: ref('package'),
+            currentStepKey: {
+                get value() {
+                    return stepsMeta[step.value - 1]?.key || ''
+                }
+            },
             packageId: ref(1),
             quoteState: ref('idle'),
             ensureDateTime: () => true,
-            pkgIncludeRole: () => false,
-            isRoleSelfPickEnabled: () => true,
             resetScrollAfterStepChange: () => undefined,
             toast: { info: (msg) => effects.push(msg) },
             runPreview: () => effects.push('核价'),
@@ -159,11 +179,15 @@ test('多个可选项同屏切换，确认前定位未选完的角色，无可�
     actions.nextStep()
     assert.equal(step.value, 2)
     actions.nextStep()
-    assert.equal(step.value, 4)
+    assert.equal(step.value, 3)
+    actions.nextStep()
+    assert.equal(step.value, 3)
     assert.deepEqual(effects, ['请选择督导人员'])
     rolePicked.director = { staff_id: 1, package_id: 2 }
     actions.nextStep()
-    assert.equal(step.value, 6)
+    assert.equal(step.value, 4)
+    actions.prevStep()
+    assert.equal(step.value, 3)
     actions.prevStep()
     assert.equal(step.value, 2)
     actions.prevStep()

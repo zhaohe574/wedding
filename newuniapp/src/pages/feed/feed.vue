@@ -3,6 +3,7 @@
     <page-shell
         title="动态"
         nav-variant="solid"
+        nav-background="page"
         :show-back="false"
         title-align="left"
         title-variant="display"
@@ -1059,7 +1060,7 @@ onShareTimeline(() => buildTimelineShare(feedListShareOptions()))
     align-items: center;
     justify-content: space-between;
     gap: 16rpx;
-    padding: 8rpx 42rpx 12rpx;
+    padding: 8rpx 30rpx 12rpx;
 
     &__sort {
         position: relative;
@@ -1135,7 +1136,7 @@ onShareTimeline(() => buildTimelineShare(feedListShareOptions()))
     align-items: center;
     justify-content: space-between;
     gap: 16rpx;
-    padding: 12rpx 42rpx 4rpx;
+    padding: 12rpx 30rpx 4rpx;
 
     &__tags {
         display: flex;
@@ -1221,7 +1222,7 @@ onShareTimeline(() => buildTimelineShare(feedListShareOptions()))
 
 /* ---------- 骨架 ---------- */
 .pads {
-    padding: 0 42rpx;
+    padding: 0 30rpx;
 }
 
 .sk {
@@ -1287,7 +1288,7 @@ onShareTimeline(() => buildTimelineShare(feedListShareOptions()))
 
 /* ---------- 卡片列表 ---------- */
 .posts {
-    padding: 8rpx 42rpx 0;
+    padding: 8rpx 30rpx 0;
 }
 
 .post {

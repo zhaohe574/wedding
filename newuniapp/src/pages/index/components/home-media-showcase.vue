@@ -218,8 +218,8 @@ defineExpose({ stopVideo })
 
 <style lang="scss" scoped>
 .media-showcase {
-    /* 左右 42rpx 与下方 .tile-grid 完全对齐 */
-    padding: 36rpx 42rpx 0;
+    /* 左右 30rpx 与下方 .tile-grid 完全对齐 */
+    padding: 36rpx 30rpx 0;
 
     &__stage {
         position: relative;

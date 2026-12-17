@@ -296,7 +296,6 @@ const navStyle = computed(() => {
                 ? 'var(--c-bg)'
                 : 'var(--c-surface)'
             : 'transparent',
-        borderBottom: solid ? '1rpx solid var(--c-line)' : 'none',
         color: resolvedTitleColor.value
     }
 })

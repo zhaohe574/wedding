@@ -148,5 +148,5 @@ export function isPrivacyError(err: unknown): boolean {
     const msg = String(
         (err as any)?.errMsg || (err as any)?.message || (err as any)?.errno || err || ''
     )
-    return /privacy|隐私|112/i.test(msg)
+    return /privacy|隐私|\b104\b|\b112\b/i.test(msg)
 }

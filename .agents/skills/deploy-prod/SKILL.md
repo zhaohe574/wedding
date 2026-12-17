@@ -105,7 +105,9 @@ description: >-
    - 先只读预览：`/www/server/php/80/bin/php think admin_menu:sync`，确认新增/更新项完全符合预期、无异常退役或误标。
    - 再落库：`/www/server/php/80/bin/php think admin_menu:sync --apply --batch=<YYYYMMDD>prod`。
 3. **最后导入依赖新菜单 `perms` 的按钮权限补登记 `.sql`**，再复跑一次 `php think admin_menu:sync` 确认 **0 新增、0 更新、0 孤儿授权**。
-4. 清理 `ConfigCache` 与 `AdminAuthCache`，并**务必执行**：
+4. 清理 `ConfigCache` 与 `AdminAuthCache`，并**在所有 DDL 迁移后强制刷新 ThinkPHP ORM 的 Redis 表结构缓存**（正式机 `cache.default=redis` 且 `fields_cache=true`，仅清 `runtime/schema/*` 不会清 Redis 中的字段缓存，否则新增字段会被 ORM 静默过滤）：
+   - 以 `www` 用户执行 PHP 遍历 `SHOW TABLES`，对与 `SHOW COLUMNS` 不一致的表调用 `$conn->getSchemaInfo($tbl, true)`；涉及长驻服务（如 `gelinshe-interact-ws`）时同步重启以清进程内字段缓存。
+5. **务必执行**：
    ```bash
    chown -R www:www /www/wwwroot/gelinshe/runtime /www/wwwroot/gelinshe/database
    ```

@@ -1169,7 +1169,7 @@ function onHostsScroll(e: any) {
         hostScrollTimer = null
         const cardW = uni.upx2px(300)
         const gap = uni.upx2px(24)
-        const pad = uni.upx2px(42)
+        const pad = uni.upx2px(30)
         const viewW = Number(getDeviceInfo().windowWidth) || 375
         const index = Math.round((left + viewW / 2 - pad - cardW / 2) / (cardW + gap))
         const max = Math.max(0, staff.value.length - 1)
@@ -1487,7 +1487,7 @@ onShareTimeline(() => buildTimelineShare(getHomeShareOptions()))
 .hero {
     position: relative;
     height: 1054rpx; /* 设计稿 548px */
-    padding: 0 42rpx; /* 设计稿 22px */
+    padding: 0 30rpx;
     display: flex;
     flex-direction: column;
     justify-content: flex-end;
@@ -1659,7 +1659,7 @@ onShareTimeline(() => buildTimelineShare(getHomeShareOptions()))
     /* 无主图模式：隐藏背景图与遮罩，保留文案与按钮，按内容自适应高度纯底排版 */
     &--plain {
         height: auto;
-        padding: 40rpx 42rpx 36rpx;
+        padding: 40rpx 30rpx 36rpx;
         justify-content: flex-start;
         overflow: visible;
         background: var(--c-bg);
@@ -1713,7 +1713,7 @@ onShareTimeline(() => buildTimelineShare(getHomeShareOptions()))
 .stats {
     position: relative;
     z-index: 6;
-    margin: -65rpx 38rpx 0; /* 设计稿 -34px 叠压 / 左右 20px */
+    margin: -65rpx 30rpx 0;
     border-radius: var(--r-md);
     display: flex;
     align-items: center;
@@ -1792,7 +1792,7 @@ onShareTimeline(() => buildTimelineShare(getHomeShareOptions()))
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
     gap: 18rpx;
-    padding: 36rpx 42rpx 0;
+    padding: 36rpx 30rpx 0;
 
     /* 上方有橱窗时收紧节奏：橱窗自带 36rpx 上边距，四宫格只需 20rpx */
     &--after-showcase {
@@ -1943,7 +1943,7 @@ onShareTimeline(() => buildTimelineShare(getHomeShareOptions()))
 
 /* ---------------- 区块间距 ---------------- */
 .sec {
-    padding: 0 42rpx;
+    padding: 0 30rpx;
     margin-top: 50rpx; /* 设计稿 26px */
 
     &--gap {
@@ -1963,7 +1963,7 @@ onShareTimeline(() => buildTimelineShare(getHomeShareOptions()))
     align-items: stretch;
     gap: 24rpx;
     /* 上下留出缓冲：横滑时手指容易带出纵向位移，卡片不再贴着上下边界 */
-    padding: 12rpx 42rpx 28rpx;
+    padding: 12rpx 30rpx 28rpx;
     vertical-align: top;
 }
 
@@ -2217,7 +2217,7 @@ onShareTimeline(() => buildTimelineShare(getHomeShareOptions()))
 
 /* ---------------- 吉日深色卡 ---------------- */
 .darkcard {
-    margin: 0 42rpx;
+    margin: 0 30rpx;
     border-radius: var(--r-24); /* 同心圆角：卡 24 → 内格 --r-sm */
     background: linear-gradient(145deg, var(--c-dark-1), var(--c-dark-2));
     border: 1rpx solid var(--c-on-dark-fill-2);
@@ -2362,12 +2362,12 @@ onShareTimeline(() => buildTimelineShare(getHomeShareOptions()))
 
 /* ---------------- 服务承诺 ---------------- */
 .promise {
-    padding: 0 42rpx;
+    padding: 0 30rpx;
 }
 
 /* ---------------- 页脚 ---------------- */
 .foot {
-    padding: 50rpx 42rpx 16rpx; /* 设计稿 26px 22px 8px */
+    padding: 50rpx 30rpx 16rpx;
     text-align: center;
 
     &__rule {

@@ -1,6 +1,7 @@
 <template>
     <page-shell
         bg="page"
+        nav-background="page"
         tabbar
         current="/pages/user/user"
         title="我的"
@@ -9,10 +10,8 @@
         :show-back="false"
         :nav-capsule-avoid="isLogin"
     >
-        <!-- 顶部暖金晕染：从品牌暖底渐隐到页面底色，Profile 压在上面，无硬切边 -->
-        <view class="u-wash">
-            <!-- ============ 未登录：整页替换为登录引导（P 态） ============ -->
-            <view v-if="!isLogin" class="guest">
+        <!-- ============ 未登录：整页替换为登录引导（P 态） ============ -->
+        <view v-if="!isLogin" class="guest">
             <view class="guest__seal-wrap">
                 <!-- 后台配了图标就显示图标，没配自动回退到名称首字印章 -->
                 <brand-mark :size="120" variant="light" round />
@@ -323,8 +322,7 @@
             </view>
 
             <text class="ver">{{ versionText }}</text>
-            </template>
-        </view>
+        </template>
 
         <app-toast />
     </page-shell>
@@ -622,7 +620,8 @@ const SERVICE_ICONS: Record<string, string> = {
     workbench: 'server',
     dashboard: 'charts-column',
     admin_dashboard: 'charts-column',
-    activity_checkin: 'scan'
+    activity_checkin: 'scan',
+    wedding_interact: 'medal'
 }
 
 /** 经营驾驶舱分包路径（装修快捷入口与「更多」菜单共用同一判定） */
@@ -631,10 +630,14 @@ const DASHBOARD_PATH = '/packages/pkg-staff/pages/dashboard/dashboard'
 /** 活动核销页面路径：只对已授权管理员开放，与服务人员身份解耦 */
 const ACTIVITY_CHECKIN_PATH = '/packages/pkg-staff/pages/activity-checkin/activity-checkin'
 
+/** 婚礼现场互动入口路径（装修快捷入口与「更多」菜单共用同一判定） */
+const INTERACT_ENTRY_PATH = '/packages/pkg-wedding/pages/interact-shake/index'
+
 /** 按路由前缀推导快捷入口图标：后台不填 key 也能命中语义图标，不再全部退成铃铛 */
 const SERVICE_PATH_ICON_RULES: Array<[string, string]> = [
     [DASHBOARD_PATH, 'charts-column'],
     [ACTIVITY_CHECKIN_PATH, 'scan'],
+    [INTERACT_ENTRY_PATH, 'medal'],
     ['/packages/pkg-staff/', 'server'],
     ['/packages/pkg-order/pages/review/', 'star'],
     ['/packages/pkg-order/pages/waitlist/', 'clock'],
@@ -807,6 +810,11 @@ const hasWalletInQuickEntry = computed(() =>
     serviceRows.value.some((r) => r.path === '/packages/pkg-user/pages/wallet/wallet')
 )
 
+/** 装修里已配了「婚礼现场互动」快捷入口时，「更多」不再重复塞一条 */
+const hasInteractInQuickEntry = computed(() =>
+    serviceRows.value.some((r) => resolvedPathOf(r.link, r.path) === INTERACT_ENTRY_PATH)
+)
+
 /**
  * 菜单右侧角标：与 tabbar 的 badgeStore 同源（都来自 v2/me），
  * 保证「我的」Tab 上的数字和这里的入口数字永远一致。
@@ -872,6 +880,16 @@ const moreRows = computed<MenuRow[]>(() => {
         sub: weddingSummary.value?.binding_stage === 'bound' ? '已绑定共同婚礼' : '输入伴侣或代办邀请口令',
         path: '/packages/pkg-wedding/pages/claim/claim'
     })
+
+    if (!hasInteractInQuickEntry.value) {
+        rows.push({
+            key: 'wedding-interact',
+            label: '婚礼现场互动',
+            icon: 'medal',
+            sub: '扫码入场 · 查看中奖领奖码',
+            path: `${INTERACT_ENTRY_PATH}?from=user`
+        })
+    }
 
     if (!hasWalletInQuickEntry.value) {
         rows.push({
@@ -1050,24 +1068,13 @@ onTabItemTap(() => {
 </script>
 
 <style lang="scss" scoped>
-/* 顶部暖金晕染：品牌暖底 → 透明，360rpx 内完成过渡，不留硬边 */
 .cd__couple {
     margin-bottom: var(--sp-2);
 }
 
-.u-wash {
-    background-image: linear-gradient(
-        180deg,
-        var(--c-brand-bg) 0%,
-        rgba(var(--c-bg-rgb), 0) 100%
-    );
-    background-repeat: no-repeat;
-    background-size: 100% 360rpx;
-}
-
 /* ---------------- 未登录 ---------------- */
 .guest {
-    padding: 120rpx 42rpx var(--sp-7);
+    padding: 120rpx 30rpx var(--sp-7);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -1111,7 +1118,7 @@ onTabItemTap(() => {
     display: flex;
     align-items: center;
     gap: 27rpx; /* 设计稿 14px */
-    padding: 15rpx 42rpx 0; /* 设计稿 8px 22px 0 */
+    padding: 15rpx 30rpx 0;
 
     &__avatar {
         width: 112rpx; /* 设计稿 58px */
@@ -1169,7 +1176,7 @@ onTabItemTap(() => {
 
 /* ---------------- 倒计时卡 ---------------- */
 .cd {
-    margin: 35rpx 42rpx 0; /* 设计稿 18px 22px */
+    margin: 35rpx 30rpx 0;
     border-radius: var(--r-md);
     background: linear-gradient(145deg, var(--c-dark-1), var(--c-dark-2));
     border: 1rpx solid var(--c-on-dark-fill-2);
@@ -1369,7 +1376,7 @@ onTabItemTap(() => {
 }
 
 .inline-note {
-    margin: 20rpx 42rpx 0;
+    margin: 20rpx 30rpx 0;
     min-height: 80rpx;
     display: flex;
     align-items: center;
@@ -1385,7 +1392,7 @@ onTabItemTap(() => {
 
 /* ---------------- 四维资产 ---------------- */
 .metrics {
-    margin: 23rpx 42rpx 0; /* 设计稿 12px 22px */
+    margin: 23rpx 30rpx 0;
     background: var(--c-surface);
     border: 1rpx solid var(--c-line);
     border-radius: var(--r-lg);
@@ -1450,7 +1457,7 @@ onTabItemTap(() => {
 
 /* ---------------- 面板 ---------------- */
 .panel {
-    margin: 23rpx 42rpx 0;
+    margin: 23rpx 30rpx 0;
     background: var(--c-surface);
     border: 1rpx solid var(--c-card-border);
     border-radius: var(--r-20); /* 同心圆角：面板 20 → 图标底块 --r-16 */

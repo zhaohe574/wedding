@@ -31,17 +31,20 @@ export function clearLoginTarget() {
  *
  * @param options.redirect   明确指定登录后要去哪一页（不传 = 回当前页）
  * @param options.bindMobile 带上 bind_mobile=1，登录页进入「强制绑定手机号」流程
+ * @param options.replace    用 redirectTo 替换当前页进入登录页（避免未登录目标页残留栈内导致返回死循环）
  *
  * 不传 redirect 时就地清一次 BACK_URL：调用点可能是「上次被守卫拦下、用户放弃登录、
  * 这次又点了收藏」，不清的话登录页会认得那条旧目标，把人带走。
  */
-export function toLogin(options: { redirect?: string; bindMobile?: boolean } = {}) {
+export function toLogin(
+    options: { redirect?: string; bindMobile?: boolean; replace?: boolean } = {}
+) {
     const now = Date.now()
     const pages = getCurrentPages()
     const current: any = pages[pages.length - 1]
     // 已经在登录页：重复调用只会叠页面
     if (current && `/${current.route}` === LOGIN_PAGE) return
-    if (now - lastNavAt < NAV_DEDUPE_MS) return
+    if (!options.replace && now - lastNavAt < NAV_DEDUPE_MS) return
     lastNavAt = now
 
     if (options.redirect) {
@@ -52,6 +55,14 @@ export function toLogin(options: { redirect?: string; bindMobile?: boolean } = {
     }
 
     const url = options.bindMobile ? `${LOGIN_PAGE}?bind_mobile=1` : LOGIN_PAGE
+
+    if (options.replace) {
+        uni.redirectTo({
+            url,
+            fail: () => uni.reLaunch({ url })
+        })
+        return
+    }
 
     uni.navigateTo({
         url,

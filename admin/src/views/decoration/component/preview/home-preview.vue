@@ -702,7 +702,7 @@ const popupEnabled = computed(() => Number(contentOf('home-popup-ad')?.enabled) 
 
 /* ---------------- 首屏 ---------------- */
 .hero-hidden {
-    margin: rpx(20) rpx(38) 0;
+    margin: rpx(20) rpx(30) 0;
     height: 36px;
     display: flex;
     align-items: center;
@@ -717,7 +717,7 @@ const popupEnabled = computed(() => Number(contentOf('home-popup-ad')?.enabled) 
 .hero {
     position: relative;
     height: rpx(1054);
-    padding: 0 rpx(42);
+    padding: 0 rpx(30);
     display: flex;
     flex-direction: column;
     justify-content: flex-end;
@@ -842,7 +842,7 @@ const popupEnabled = computed(() => Number(contentOf('home-popup-ad')?.enabled) 
     /* 无主图模式：与小程序 1:1 对齐，纯底自适应排版 */
     &--plain {
         height: auto;
-        padding: rpx(40) rpx(42) rpx(36);
+        padding: rpx(40) rpx(30) rpx(36);
         justify-content: flex-start;
         overflow: visible;
         background: $bg;
@@ -891,7 +891,7 @@ const popupEnabled = computed(() => Number(contentOf('home-popup-ad')?.enabled) 
 .stats {
     position: relative;
     z-index: 6;
-    margin: rpx(-65) rpx(38) 0;
+    margin: rpx(-65) rpx(30) 0;
     display: flex;
     align-items: center;
     padding: rpx(35) rpx(12);
@@ -947,7 +947,7 @@ const popupEnabled = computed(() => Number(contentOf('home-popup-ad')?.enabled) 
 
 /* ---------------- 图文视频橱窗 ---------------- */
 .media-showcase {
-    padding: rpx(36) rpx(42) 0;
+    padding: rpx(36) rpx(30) 0;
 
     &__stage {
         position: relative;
@@ -1044,7 +1044,7 @@ const popupEnabled = computed(() => Number(contentOf('home-popup-ad')?.enabled) 
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
     gap: rpx(18);
-    padding: rpx(36) rpx(42) 0;
+    padding: rpx(36) rpx(30) 0;
 
     /* 上方有橱窗时收紧节奏，与真机 padding-top: 20rpx 一致 */
     &--after-showcase {
@@ -1175,7 +1175,7 @@ const popupEnabled = computed(() => Number(contentOf('home-popup-ad')?.enabled) 
 
 /* ---------------- 接口内容占位 ---------------- */
 .pv-section {
-    padding: rpx(40) rpx(42) rpx(20);
+    padding: rpx(40) rpx(30) rpx(20);
     font-size: $fs-lg;
     font-weight: 500;
     color: $ink;
@@ -1183,7 +1183,7 @@ const popupEnabled = computed(() => Number(contentOf('home-popup-ad')?.enabled) 
 
 .pv-placeholder {
     position: relative;
-    margin: 0 rpx(38) rpx(20);
+    margin: 0 rpx(30) rpx(20);
     padding: rpx(24);
     border: 1px dashed $line-strong;
     border-radius: $r-md;
@@ -1245,8 +1245,8 @@ const popupEnabled = computed(() => Number(contentOf('home-popup-ad')?.enabled) 
 
 /* ---------------- 服务承诺（home-flow） ---------------- */
 .promise {
-    margin: 0 rpx(38);
-    padding: 0 rpx(4);
+    margin: 0 rpx(30);
+    padding: 0;
 
     &__row {
         display: flex;
@@ -1292,7 +1292,7 @@ const popupEnabled = computed(() => Number(contentOf('home-popup-ad')?.enabled) 
 
 /* ---------------- 页脚 ---------------- */
 .foot {
-    padding: rpx(50) rpx(42) rpx(16);
+    padding: rpx(50) rpx(30) rpx(16);
     text-align: center;
 
     &__rule {
@@ -1312,7 +1312,7 @@ const popupEnabled = computed(() => Number(contentOf('home-popup-ad')?.enabled) 
 
 /* ---------------- 弹窗卡片 ---------------- */
 .pv-block--popup {
-    margin: 0 rpx(38) rpx(40);
+    margin: 0 rpx(30) rpx(40);
 }
 
 .popup-card {
@@ -1342,7 +1342,7 @@ const popupEnabled = computed(() => Number(contentOf('home-popup-ad')?.enabled) 
 }
 
 .pv-empty {
-    margin: 0 rpx(38);
+    margin: 0 rpx(30);
     padding: rpx(24);
     border: 1px dashed $line-strong;
     border-radius: $r-md;

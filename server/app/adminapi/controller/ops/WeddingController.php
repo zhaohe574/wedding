@@ -9,6 +9,7 @@ use app\common\cache\AdminAuthCache;
 use app\common\model\order\Order;
 use app\common\model\order\Payment;
 use app\common\model\order\Refund;
+use app\common\model\wedding\OrderCeremonyProgram;
 use app\common\service\RefundObjectionService;
 use app\common\service\WeddingAccessService;
 use app\common\service\WeddingDeliveryService;
@@ -165,22 +166,38 @@ class WeddingController extends BaseAdminController
         if ($primaryWorkspace) {
             $wsId = (int)$primaryWorkspace['id'];
             $wsOrderId = (int)($primaryWorkspace['order_id'] ?? 0);
-            $programVersion = max(1, (int)($primaryWorkspace['program_version'] ?? 1));
+            $latestProgramRow = Db::name('order_ceremony_program')
+                ->where('workspace_id', $wsId)
+                ->whereNull('delete_time')
+                ->order('version_no', 'desc')
+                ->order('id', 'desc')
+                ->find();
+            $program = $latestProgramRow ? OrderCeremonyProgram::formatRow($latestProgramRow) : null;
+            $programVersion = $program
+                ? max(1, (int)($program['version_no'] ?? 1))
+                : max(1, (int)($primaryWorkspace['confirmed_version'] ?? ($primaryWorkspace['published_version'] ?? 1)));
+            $snapshotHash = $program ? (string)($program['content_hash'] ?? '') : '';
+            $isLocked = $program ? ((int)($program['is_locked_snapshot'] ?? 0) === 1) : false;
             $workspaceInfo = [
                 'id' => $wsId,
                 'order_id' => $wsOrderId,
                 'program_version' => $programVersion,
-                'program_status' => (string)($primaryWorkspace['program_status'] ?? 'draft'),
+                'program_status' => (string)($primaryWorkspace['ceremony_status'] ?? 'draft'),
                 'sign_mode' => (string)($primaryWorkspace['sign_mode'] ?? 'online'),
                 'emergency_execute' => (int)($primaryWorkspace['emergency_execute'] ?? 0),
                 'emergency_remark' => (string)($primaryWorkspace['emergency_remark'] ?? ''),
-                'couple_confirmed_at' => (int)($primaryWorkspace['couple_confirmed_at'] ?? 0),
+                'couple_confirmed_at' => (int)($primaryWorkspace['confirmed_at'] ?? 0),
                 'dual_receipt' => WeddingDeliveryService::buildDualReceiptSummary(
                     WeddingDeliveryService::DOC_CEREMONY_PROGRAM,
                     $wsId,
-                    $weddingId,
+                    $programVersion,
+                    $snapshotHash,
                     $wsOrderId,
-                    $programVersion
+                    0,
+                    $isLocked,
+                    (string)($primaryWorkspace['sign_mode'] ?? 'online'),
+                    (int)($primaryWorkspace['emergency_execute'] ?? 0) === 1,
+                    (string)($primaryWorkspace['emergency_remark'] ?? '')
                 ),
             ];
         }
@@ -208,6 +225,7 @@ class WeddingController extends BaseAdminController
             $clId = (int)$cl['id'];
             $clOrderId = (int)($cl['order_id'] ?? 0);
             $clVersion = max(1, (int)($cl['version'] ?? 1));
+            $clSnapshotHash = (string)($cl['snapshot_hash'] ?? '');
             $confirmLetters[] = [
                 'id' => $clId,
                 'order_id' => $clOrderId,
@@ -220,9 +238,9 @@ class WeddingController extends BaseAdminController
                 'dual_receipt' => WeddingDeliveryService::buildDualReceiptSummary(
                     WeddingDeliveryService::DOC_CONFIRM_LETTER,
                     $clId,
-                    $weddingId,
-                    $clOrderId,
-                    $clVersion
+                    $clVersion,
+                    $clSnapshotHash,
+                    $clOrderId
                 ),
             ];
         }

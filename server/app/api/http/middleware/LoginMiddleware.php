@@ -47,14 +47,19 @@ class LoginMiddleware
      */
     public function handle($request, \Closure $next)
     {
-        $token = $request->header('token');
+        $token = trim((string)$request->header('token', ''));
         //判断接口是否免登录
         $isNotNeedLogin = $request->controllerObject->isNotNeedLogin();
 
-        //不直接判断$isNotNeedLogin结果，使不需要登录的接口通过，为了兼容某些接口可以登录或不登录访问
-        if (empty($token) && !$isNotNeedLogin) {
-            //没有token并且该地址需要登录才能访问, 指定show为0，前端不弹出此报错
-            return JsonService::fail('请求参数缺token', [], 0, 0, ErrorCodeEnum::TOKEN_EXPIRED);
+        // 空 token 快速短路：免登录接口直接放行，绝不查 UserTokenCache / la_user_session
+        if ($token === '') {
+            if (!$isNotNeedLogin) {
+                //没有token并且该地址需要登录才能访问, 指定show为0，前端不弹出此报错
+                return JsonService::fail('请求参数缺token', [], 0, 0, ErrorCodeEnum::TOKEN_EXPIRED);
+            }
+            $request->userInfo = [];
+            $request->userId = 0;
+            return $next($request);
         }
 
         $userInfo = (new UserTokenCache())->getUserInfo($token);

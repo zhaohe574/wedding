@@ -184,8 +184,13 @@ async function doRequest<T>(config: RequestConfig, idempotencyKey = ''): Promise
     }
 
     // 调用方可显式传 header.token：登录态尚未持久化时的临时凭证请求（如强制绑定手机号）
-    const token = header.token || runtime.getToken()
-    if (token) header.token = token
+    // skipToken=true 时显式清空 token，供高频免登/独立票据接口走后端 0-SQL 热路径
+    const token = config.skipToken ? '' : header.token || runtime.getToken()
+    if (config.skipToken) {
+        delete header.token
+    } else if (token) {
+        header.token = token
+    }
     // ⚠️ 幂等 key 的不变式：**必须在 request() 里定一次，所有重试复用同一个**
     //    （生成点在下方 request() 的 `const idempotencyKey = ...`，doRequest 只负责塞进 header）。
     //    这里的 `|| newIdempotencyKey()` 只是兜底 —— 若哪天有人把生成挪进 doRequest，
@@ -323,8 +328,13 @@ async function upload<T = any>(config: UploadConfig): Promise<T> {
     const url = joinUrl(config.baseUrl ?? appConfig.baseUrl, appConfig.urlPrefix, config.url)
     const header: Record<string, string> = { ...(config.header || {}) }
     // 调用方可显式传 header.token：登录态尚未持久化时的临时凭证请求（如强制绑定手机号）
-    const token = header.token || runtime.getToken()
-    if (token) header.token = token
+    // skipToken=true 时显式清空 token，供高频免登/独立票据接口走后端 0-SQL 热路径
+    const token = config.skipToken ? '' : header.token || runtime.getToken()
+    if (config.skipToken) {
+        delete header.token
+    } else if (token) {
+        header.token = token
+    }
     if (config.auth && !token) {
         const err = new ApiError({
             code: -1,
