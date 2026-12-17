@@ -4,6 +4,7 @@
         :tabbar="true"
         current="/pages/query/query"
         bg="page"
+        nav-background="page"
         title="查档期"
         :show-back="false"
     >
@@ -168,6 +169,7 @@ import {
 } from '@/composables/useCatalogCache'
 import { navigate, safeDecodeParam } from '@/utils/link'
 import { saveBookingContext } from '@/utils/booking-context'
+import { reportInteractScheduleQueryOnce } from '@/api/wedding-interact'
 import { toast } from '@/composables/useToast'
 import cache from '@/utils/cache'
 import { buildShare, buildTimelineShare, enableShareMenu } from '@/utils/share'
@@ -1161,6 +1163,7 @@ function submit() {
             district_name: r.districtName
         }
     })
+    void reportInteractScheduleQueryOnce()
     navigate({ path: '/packages/pkg-catalog/pages/staff-list/staff-list', query: q })
 }
 

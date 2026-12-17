@@ -199,6 +199,52 @@ page {
     --shadow-stage-card: 0 0 0 1rpx var(--c-stage-line), 0 8rpx 24rpx rgba(0, 0, 0, 0.36);
     --shadow-stage-gold: 0 0 0 1rpx var(--c-stage-gold-border), 0 10rpx 28rpx rgba(0, 0, 0, 0.42);
     --shadow-stage-dock: 0 -8rpx 32rpx rgba(0, 0, 0, 0.50), 0 0 0 1rpx var(--c-stage-line-strong);
+
+    /* ---- 现场互动「摇一摇」6 套舞台皮肤令牌（低眩光暗场基调 + 主按钮辉光） ---- */
+    --c-interact-red-gold-glow: rgba(219, 130, 108, 0.22);
+    --c-interact-red-gold-top: #261213;
+    --c-interact-red-gold-mid: #170e0f;
+    --c-interact-red-gold-bot: var(--c-stage-bg);
+
+    --c-interact-champagne-glow: var(--c-stage-gold-bg-strong);
+    --c-interact-champagne-top: #1d1812;
+    --c-interact-champagne-mid: var(--c-stage-bg);
+    --c-interact-champagne-bot: var(--c-stage-bg);
+
+    --c-interact-ivory-glow: rgba(234, 209, 157, 0.24);
+    --c-interact-ivory-top: #211c17;
+    --c-interact-ivory-mid: #15120f;
+    --c-interact-ivory-bot: var(--c-stage-bg);
+
+    --c-interact-starry-glow: var(--c-stage-info-bg);
+    --c-interact-starry-top: #101829;
+    --c-interact-starry-mid: #0d121d;
+    --c-interact-starry-bot: var(--c-stage-bg);
+
+    --c-interact-emerald-glow: var(--c-stage-success-bg);
+    --c-interact-emerald-top: #0f1d18;
+    --c-interact-emerald-mid: #0d1512;
+    --c-interact-emerald-bot: var(--c-stage-bg);
+
+    --c-interact-rose-glow: var(--c-stage-danger-bg);
+    --c-interact-rose-top: #231318;
+    --c-interact-rose-mid: #160f12;
+    --c-interact-rose-bot: var(--c-stage-bg);
+
+    --interact-serif: "Songti SC", "STSong", "SimSun", serif;
+    --interact-mono: "DIN Alternate", "Menlo", monospace;
+    --interact-action: 100rpx;
+    --interact-veil: linear-gradient(180deg, transparent 0%, var(--c-stage-mask) 94%);
+    --interact-halo: radial-gradient(ellipse, var(--c-stage-gold-bg-strong), transparent 68%);
+    --interact-orb: radial-gradient(circle at 40% 32%, var(--c-stage-ink), var(--c-stage-gold-soft) 26%, var(--c-stage-gold) 50%, var(--c-stage-gold-bg) 74%, transparent 75%);
+    --interact-enter: 560ms cubic-bezier(.2,.72,.28,1);
+    --interact-press: 160ms ease-out;
+    --interact-red: #f2ac85;
+    --interact-ivory: #f0dbb8;
+    --interact-navy: #b7d4fa;
+    --interact-emerald: #a7e0c2;
+    --interact-rose: #f8b7c8;
+    --shadow-interact-cta: 0 10rpx 28rpx rgba(200, 160, 86, 0.28);
 }
 
 /* ============================================================

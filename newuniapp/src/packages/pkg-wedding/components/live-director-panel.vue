@@ -13,6 +13,17 @@
                 <tn-icon name="right" :size="24" />
             </view>
 
+            <view class="launch__main launch__main--interact press-spring" @tap="emit('open-interact')">
+                <view class="launch__icon launch__icon--interact">
+                    <tn-icon name="share" :size="32" />
+                </view>
+                <view class="launch__body">
+                    <text class="launch__title launch__title--interact">现场互动 · 控场与投屏链接</text>
+                    <text class="launch__sub launch__sub--interact">实时榜单 · 大屏投屏 · 中奖核销</text>
+                </view>
+                <tn-icon name="right" :size="24" />
+            </view>
+
             <view class="pad-box">
                 <view class="pad-box__top">
                     <text class="pad-box__label">PC / Pad 场控码</text>
@@ -174,6 +185,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
     (e: 'open-soundpad'): void
+    (e: 'open-interact'): void
     (e: 'generate-code'): void
     (e: 'copy-code'): void
     (e: 'open-drawer'): void
@@ -269,6 +281,26 @@ function propTime(prop: WeddingMaterialPropDto) {
     font-size: var(--fs-22);
     color: var(--c-stage-on-gold);
     opacity: 0.78;
+}
+
+.launch__main--interact {
+    background: var(--c-stage-surface);
+    border: 1rpx solid var(--c-stage-gold-border);
+    box-shadow: var(--shadow-stage-card);
+}
+
+.launch__icon--interact {
+    background: var(--c-stage-gold-bg);
+    color: var(--c-stage-gold-soft);
+}
+
+.launch__title--interact {
+    color: var(--c-stage-ink);
+}
+
+.launch__sub--interact {
+    color: var(--c-stage-ink-3);
+    opacity: 1;
 }
 
 .pad-box {

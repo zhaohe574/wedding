@@ -380,6 +380,7 @@ import {
     onShow
 } from '@dcloudio/uni-app'
 import { toast } from '@/composables/useToast'
+import { reportInteractScheduleQueryOnce } from '@/api/wedding-interact'
 import { getNavBarHeight } from '@/platform/device'
 import { useAppStore } from '@/stores/app'
 import { resolveBookingContext, saveBookingContext } from '@/utils/booking-context'
@@ -664,6 +665,7 @@ function onScheduleConfirm(payload: { date: string; region: RegionContext }) {
     date.value = payload.date
     region.value = { ...payload.region }
     saveBookingContext({ date: date.value, region: region.value })
+    void reportInteractScheduleQueryOnce()
     // 换档期/地区后必须按新条件重新拉价格与可约状态，不能沿用旧结果
     load()
 }

@@ -1201,6 +1201,32 @@
                         "enablePullDownRefresh": false
                     },
                     "meta": { "auth": false }
+                },
+                {
+                    "path": "pages/interact-shake/index",
+                    "style": {
+                        // #ifndef H5
+                        "navigationStyle": "custom",
+                        // #endif
+                        // #ifdef H5
+                        "navigationBarTitleText": "婚礼现场互动",
+                        // #endif
+                        "enablePullDownRefresh": false
+                    },
+                    "meta": { "auth": false }
+                },
+                {
+                    "path": "pages/interact-console/interact-console",
+                    "style": {
+                        // #ifndef H5
+                        "navigationStyle": "custom",
+                        // #endif
+                        // #ifdef H5
+                        "navigationBarTitleText": "现场互动控制台",
+                        // #endif
+                        "enablePullDownRefresh": false
+                    },
+                    "meta": { "auth": true }
                 }
             ]
         }

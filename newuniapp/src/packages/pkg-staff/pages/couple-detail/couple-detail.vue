@@ -128,6 +128,17 @@
                             "
                             hover-class="is-pressed"
                             class="hero-btn"
+                            @tap="goInteractConsole"
+                        >
+                            <text class="hero-btn__text">现场互动</text>
+                        </view>
+                        <view
+                            v-if="
+                                detail.profile.source_type === 'order' &&
+                                detail.profile.order_id > 0
+                            "
+                            hover-class="is-pressed"
+                            class="hero-btn"
                             @tap="goAudioRehearsal"
                         >
                             <text class="hero-btn__text">听觉彩排</text>
@@ -844,6 +855,14 @@ function goLiveCockpit(): void {
     if (!oid) return
     uni.navigateTo({
         url: '/packages/pkg-wedding/pages/live-cockpit/live-cockpit?order_id=' + oid
+    })
+}
+
+function goInteractConsole(): void {
+    const oid = Number(detail.value?.profile?.order_id || 0)
+    if (!oid) return
+    uni.navigateTo({
+        url: '/packages/pkg-wedding/pages/interact-console/interact-console?order_id=' + oid
     })
 }
 

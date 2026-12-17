@@ -419,6 +419,14 @@
                                     @click="goLiveCockpit(item.order_id)"
                                 />
                                 <base-button
+                                    v-if="!isCommercialOrder(item)"
+                                    text="现场互动"
+                                    variant="ghost"
+                                    size="sm"
+                                    :block="false"
+                                    @click="goInteractConsole(item.order_id)"
+                                />
+                                <base-button
                                     text="订单详情"
                                     variant="text"
                                     size="sm"
@@ -1064,6 +1072,13 @@ function goLiveCockpit(orderId: number): void {
     if (!orderId) return
     uni.navigateTo({
         url: '/packages/pkg-wedding/pages/live-cockpit/live-cockpit?order_id=' + orderId
+    })
+}
+
+function goInteractConsole(orderId: number): void {
+    if (!orderId) return
+    uni.navigateTo({
+        url: '/packages/pkg-wedding/pages/interact-console/interact-console?order_id=' + orderId
     })
 }
 

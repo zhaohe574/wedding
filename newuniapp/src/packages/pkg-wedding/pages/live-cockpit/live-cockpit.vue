@@ -138,6 +138,7 @@
                         :pad-expire-text="padExpireText"
                         :generating-code="generatingCode"
                         @open-soundpad="openSoundpad"
+                        @open-interact="openInteractConsole"
                         @generate-code="generatePadCode"
                         @copy-code="copyPadCode"
                         @open-drawer="drawerVisible = true"
@@ -729,6 +730,12 @@ function openMemorialPreview() {
 function openSoundpad() {
     uni.navigateTo({
         url: `/packages/pkg-wedding/pages/director-soundpad/director-soundpad?order_id=${orderId.value}`
+    })
+}
+
+function openInteractConsole() {
+    uni.navigateTo({
+        url: `/packages/pkg-wedding/pages/interact-console/interact-console?order_id=${orderId.value}`
     })
 }
 

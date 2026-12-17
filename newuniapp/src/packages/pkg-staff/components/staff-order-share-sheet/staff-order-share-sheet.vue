@@ -201,6 +201,14 @@
                 </view>
                 <tn-icon name="right" :size="24" />
             </view>
+            <view class="share-row is-plain" hover-class="is-pressed" @tap="openInteractConsole">
+                <view class="share-row__icon"><tn-icon name="share" :size="34" /></view>
+                <view class="share-row__main">
+                    <text class="share-row__title">现场互动 · 投屏链接与控场</text>
+                    <text class="share-row__desc">导播主控台链接、多屏投屏与中奖核销</text>
+                </view>
+                <tn-icon name="right" :size="24" />
+            </view>
         </view>
 
         <view v-if="activeTier === 'public'" class="block">
@@ -300,6 +308,14 @@ function openLiveCockpit() {
     if (!orderId.value) return
     emit('update:modelValue', false)
     uni.navigateTo({ url: `/packages/pkg-wedding/pages/live-cockpit/live-cockpit?order_id=${orderId.value}` })
+}
+
+function openInteractConsole() {
+    if (!orderId.value) return
+    emit('update:modelValue', false)
+    uni.navigateTo({
+        url: `/packages/pkg-wedding/pages/interact-console/interact-console?order_id=${orderId.value}&tab=links`
+    })
 }
 
 const hub = ref<WeddingCoupleHub | null>(null)
