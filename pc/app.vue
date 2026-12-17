@@ -15,45 +15,43 @@ const appStore = useAppStore()
 const websiteConfig = computed(() => appStore.getWebsiteConfig || {})
 const statisticsConfig = computed(() => appStore.getSiteStatistics || {})
 
-// 全局默认 head：仅在配置项存在时输出，避免 SSR/预渲染产出空的 title、description、
-// keywords 与 icon 标签（页面级 useHead 会覆盖 title 与 description）。
-const headOptions: any = {
-    meta: [],
-    link: [],
-    script: []
-}
+// 全局默认 head：使用响应式 getter，确保站点配置异步就绪后及时更新，并始终提供 favicon 兜底。
+useHead(() => {
+    const meta: Array<{ name: string; content: string }> = []
+    const link: Array<{ rel: string; href: string }> = [
+        { rel: 'icon', href: websiteConfig.value.pc_ico || '/pc/favicon.ico' }
+    ]
+    const script: Array<{ type: string; innerHTML: string }> = []
 
-if (websiteConfig.value.pc_desc) {
-    headOptions.meta.push({
-        name: 'description',
-        content: websiteConfig.value.pc_desc
-    })
-}
-if (websiteConfig.value.pc_keywords) {
-    headOptions.meta.push({
-        name: 'keywords',
-        content: websiteConfig.value.pc_keywords
-    })
-}
-if (websiteConfig.value.pc_ico) {
-    headOptions.link.push({ rel: 'icon', href: websiteConfig.value.pc_ico })
-}
+    if (websiteConfig.value.pc_desc) {
+        meta.push({
+            name: 'description',
+            content: websiteConfig.value.pc_desc
+        })
+    }
+    if (websiteConfig.value.pc_keywords) {
+        meta.push({
+            name: 'keywords',
+            content: websiteConfig.value.pc_keywords
+        })
+    }
 
-const clarityCode = statisticsConfig.value.clarity_code
-
-if (clarityCode) {
-    headOptions.script.push({
-        type: 'text/javascript',
-        innerHTML: `
+    const clarityCode = statisticsConfig.value.clarity_code
+    if (clarityCode) {
+        script.push({
+            type: 'text/javascript',
+            innerHTML: `
         (function(c,l,a,r,i,t,y){
           c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};
           t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;
           y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);
         })(window, document, "clarity", "script", "${clarityCode}");
       `
-    })
-}
-useHead(headOptions)
+        })
+    }
+
+    return { meta, link, script }
+})
 </script>
 <template>
     <ElConfigProvider v-bind="config">

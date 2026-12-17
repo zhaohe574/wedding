@@ -86,7 +86,10 @@
             <div
                 v-loading="loading"
                 class="workspace__grid"
-                :class="{ 'is-meta-collapsed': metaCollapsed }"
+                :class="{
+                    'is-meta-collapsed': metaCollapsed,
+                    'is-wide': activeTab === 'interact'
+                }"
             >
             <!-- 左栏：新人信息与避讳红线（支持折叠释放编排宽屏） -->
             <el-card v-if="!metaCollapsed" shadow="never" class="panel panel--meta">
@@ -416,11 +419,19 @@
                             @change-speeches="(list) => (previewSpeeches = list)"
                         />
                     </el-tab-pane>
+                    <el-tab-pane label="现场互动" name="interact" lazy>
+                        <InteractTabPanel
+                            ref="interactTabRef"
+                            :order-id="loadedOrderId || 0"
+                            :write-disabled="!canWriteCurrentOrder"
+                            :active="activeTab === 'interact'"
+                        />
+                    </el-tab-pane>
                 </el-tabs>
             </el-card>
 
-            <!-- 右栏：随 Tab 智能切换的实时手机预览（听觉彩排 / 4 类亲友卡 / 物资致辞） -->
-            <div class="workspace__preview">
+            <!-- 右栏：随 Tab 智能切换的实时手机预览（听觉彩排 / 4 类亲友卡 / 物资致辞；现场互动 Tab 隐藏以释放全宽） -->
+            <div v-if="activeTab !== 'interact'" class="workspace__preview">
                 <SmartDevicePreview
                     :active-tab="activeTab"
                     :workspace="detail?.workspace || null"
@@ -643,6 +654,7 @@ import {
 } from '@/api/wedding-workspace'
 
 import CeremonyPrintSheet from './components/CeremonyPrintSheet.vue'
+import InteractTabPanel from './components/InteractTabPanel.vue'
 import MaterialsSpeechTabPanel from './components/MaterialsSpeechTabPanel.vue'
 import SceneAccordionCard from './components/SceneAccordionCard.vue'
 import SmartDevicePreview from './components/SmartDevicePreview.vue'
@@ -714,6 +726,7 @@ const onlyCommentedScenes = ref(false)
 const expandedScenes = reactive<Record<number, boolean>>({})
 const timelinePanelRef = ref<{ isDirty?: () => boolean } | null>(null)
 const materialsPanelRef = ref<{ isDirty?: () => boolean } | null>(null)
+const interactTabRef = ref<{ isDirty?: () => boolean } | null>(null)
 const previewTimelineNodes = ref<WeddingDayTimelineNodeDto[]>([])
 const previewMaterials = ref<WeddingMaterialPropDto[]>([])
 const previewSpeeches = ref<Array<{ speech_role: string; role_label: string; speaker_name?: string; submitted?: boolean }>>([])
@@ -734,7 +747,8 @@ const hasUnsavedChanges = computed(
         programDirty.value ||
         metaDirty.value ||
         Boolean(timelinePanelRef.value?.isDirty?.()) ||
-        Boolean(materialsPanelRef.value?.isDirty?.())
+        Boolean(materialsPanelRef.value?.isDirty?.()) ||
+        Boolean(interactTabRef.value?.isDirty?.())
 )
 const commentedSceneCount = computed(() =>
     acts.value.reduce(
@@ -2255,9 +2269,26 @@ onUnmounted(() => {
     align-items: center;
 }
 
+.workspace__grid.is-meta-collapsed {
+    grid-template-columns: minmax(0, 1fr) 340px;
+}
+
+.workspace__grid.is-wide {
+    grid-template-columns: 340px minmax(0, 1fr);
+}
+
+.workspace__grid.is-meta-collapsed.is-wide {
+    grid-template-columns: minmax(0, 1fr);
+}
+
 @media (max-width: 1440px) {
-    .workspace__grid {
+    .workspace__grid,
+    .workspace__grid.is-wide {
         grid-template-columns: 320px minmax(0, 1fr);
+    }
+
+    .workspace__grid.is-meta-collapsed.is-wide {
+        grid-template-columns: minmax(0, 1fr);
     }
 
     .workspace__preview {
@@ -2269,16 +2300,16 @@ onUnmounted(() => {
 }
 
 @media (max-width: 1100px) {
-    .workspace__grid {
+    .workspace__grid,
+    .workspace__grid.is-wide,
+    .workspace__grid.is-meta-collapsed,
+    .workspace__grid.is-meta-collapsed.is-wide {
         grid-template-columns: 1fr;
     }
 
     .workspace__preview {
         grid-column: auto;
     }
-}
-.workspace__grid.is-meta-collapsed {
-    grid-template-columns: minmax(0, 1fr) 340px;
 }
 
 .program-toolbar {

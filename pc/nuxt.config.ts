@@ -13,6 +13,7 @@ const prerenderRoutes = [
     '/information/new',
     '/information/hot',
     '/wedding-soundpad',
+    '/wedding-screen',
     '/wedding-prep'
 ]
 

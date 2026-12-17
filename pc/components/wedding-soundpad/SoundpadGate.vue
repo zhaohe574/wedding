@@ -3,7 +3,7 @@
         <div class="gate__panel">
             <NuxtLink to="/" class="gate__back">← 返回品牌官网</NuxtLink>
 
-            <div class="gate__eyebrow">DIRECTOR SOUNDPAD · STUDIO</div>
+            <div class="gate__eyebrow">{{ eyebrow }}</div>
             <h1 class="gate__title">输入 8 位场控口令</h1>
 
             <!-- 8 格视觉反馈 + 隐藏交互输入框，支持直接键盘输入与一键粘贴 -->
@@ -41,7 +41,7 @@
                 :disabled="unlocking || chars.length < 8"
                 @click="emit('unlock')"
             >
-                {{ unlocking ? '正在接入演播台…' : '解锁现场音控台' }}
+                {{ unlocking ? unlockingText : buttonText }}
             </button>
 
             <div v-if="error" class="gate__error" :class="{ 'is-locked': lockedError }" role="alert">
@@ -51,7 +51,7 @@
                 </div>
             </div>
 
-            <div class="gate__meta">区分大小写 · 酒店笔记本免微信登录直连调音台</div>
+            <div class="gate__meta">{{ footerHint }}</div>
         </div>
     </div>
 </template>
@@ -59,12 +59,24 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 
-const props = defineProps<{
-    modelValue: string
-    unlocking: boolean
-    error: string
-    lockedError: boolean
-}>()
+const props = withDefaults(
+    defineProps<{
+        modelValue: string
+        unlocking: boolean
+        error: string
+        lockedError: boolean
+        eyebrow?: string
+        buttonText?: string
+        unlockingText?: string
+        footerHint?: string
+    }>(),
+    {
+        eyebrow: 'DIRECTOR SOUNDPAD · STUDIO',
+        buttonText: '解锁现场音控台',
+        unlockingText: '正在接入演播台…',
+        footerHint: '区分大小写 · 酒店笔记本免微信登录直连调音台'
+    }
+)
 
 const emit = defineEmits<{
     (e: 'update:modelValue', value: string): void

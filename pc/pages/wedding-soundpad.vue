@@ -84,6 +84,10 @@
                         {{ wakeLockActive ? '防息屏开' : '防息屏' }}
                     </button>
 
+                    <button type="button" class="tool-btn tool-btn--accent" @click="openWeddingScreen">
+                        现场大屏 ↗
+                    </button>
+
                     <button type="button" class="tool-btn" @click="toggleFullscreen">
                         {{ isFullscreen ? '退出全屏' : '全屏演播' }}
                     </button>
@@ -495,6 +499,18 @@ async function unlock(fromAutoRestore = false) {
     } finally {
         if (unlockSeq === sessionSeq) unlocking.value = false
     }
+}
+
+function openWeddingScreen() {
+    // 仅新开独立标签页，绝不触碰音频会话或当前路由（卸载会触发 resetAudioSession）
+    const config = useRuntimeConfig()
+    const baseRaw = String(config?.app?.baseURL || '/')
+    const base = baseRaw.endsWith('/') ? baseRaw : `${baseRaw}/`
+    const url = `${base}wedding-screen/?mode=console`
+    if (padCode.value && /^[A-Za-z0-9]{8}$/.test(padCode.value)) {
+        savePadSession(padCode.value, readPadSession()?.expireAt || 0)
+    }
+    window.open(url, '_blank', 'noopener')
 }
 
 function backToGate() {
@@ -1331,6 +1347,18 @@ onUnmounted(() => {
 
 .tool-btn--ghost {
     color: rgba(243, 237, 227, 0.56);
+}
+
+.tool-btn--accent {
+    background: linear-gradient(135deg, rgba(234, 209, 157, 0.2) 0%, rgba(200, 160, 86, 0.16) 100%);
+    border-color: rgba(219, 185, 119, 0.58);
+    color: #ead19d;
+    box-shadow: 0 0 0 1px rgba(219, 185, 119, 0.12) inset, 0 4px 14px rgba(219, 185, 119, 0.12);
+}
+
+.tool-btn--accent:hover:not(:disabled) {
+    border-color: #ead19d;
+    background: linear-gradient(135deg, rgba(234, 209, 157, 0.28) 0%, rgba(200, 160, 86, 0.22) 100%);
 }
 
 .sync-pill {
