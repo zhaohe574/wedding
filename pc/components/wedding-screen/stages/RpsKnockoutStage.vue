@@ -31,11 +31,15 @@
             <div class="rps-arena">
                 <!-- 1. 手机盲选倒计时 -->
                 <div v-if="effectiveSubPhase === 'choosing'" class="rps-choosing">
-                    <div class="rps-countdown-orb">
+                    <div class="rps-countdown-orb" :class="{ 'is-urgent': choiceRemainingSec <= 3 }">
                         <span class="rps-countdown-orb__num">{{ choiceRemainingSec }}</span>
                         <span class="rps-countdown-orb__unit">秒</span>
                     </div>
                     <div class="rps-choosing__title">手机盲选石头 · 剪刀 · 布</div>
+                    <div v-if="hostMoveLocked" class="rps-locked-pill" role="status">
+                        <span class="rps-locked-pill__dot" aria-hidden="true" />
+                        <span>新人已暗中锁定出招 · 倒计时结束同步开牌</span>
+                    </div>
                     <div class="rps-move-trio" aria-hidden="true">
                         <span class="rps-move-chip">⬡ 石头</span>
                         <span class="rps-move-chip">✂︎ 剪刀</span>
@@ -54,7 +58,9 @@
                         <span>✂︎</span>
                         <span>▤</span>
                     </div>
-                    <div class="rps-awaiting__title">等待新人上台出招！</div>
+                    <div class="rps-awaiting__title">
+                        {{ hostMoveLocked ? '新人出招即将揭晓！' : '等待新人上台出招！' }}
+                    </div>
                     <div class="rps-awaiting__sub">
                         全员手势已锁定 · {{ survivorCount }} 位幸存者屏息以待
                     </div>
@@ -256,6 +262,7 @@ const subRoundNo = computed(() => Math.max(0, Number(stateObj.value.sub_round_no
 const survivorCount = computed(() => Math.max(0, Number(stateObj.value.survivor_count || 0)))
 const choiceCount = computed(() => Math.max(0, Number(stateObj.value.choice_count || 0)))
 const choiceEndMs = computed(() => Math.max(0, Number(stateObj.value.choice_end_ms || 0)))
+const hostMoveLocked = computed(() => Boolean(stateObj.value.host_move_locked))
 
 const lastResult = computed<Record<string, any> | null>(() =>
     stateObj.value.last_result && typeof stateObj.value.last_result === 'object'
@@ -492,6 +499,35 @@ const championRows = computed<RpsChampionRow[]>(() => {
     font-size: clamp(14px, 1.4vw, 22px);
     font-weight: 700;
     color: var(--stage-gold);
+}
+
+.rps-countdown-orb.is-urgent {
+    border-color: #fb7185;
+    box-shadow: 0 0 42px rgba(251, 113, 133, 0.52);
+}
+
+.rps-locked-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: clamp(6px, 0.9vh, 10px) clamp(16px, 2vw, 26px);
+    border-radius: 999px;
+    background: linear-gradient(135deg, rgba(243, 212, 138, 0.24) 0%, rgba(210, 152, 62, 0.16) 100%);
+    border: 1.5px solid var(--stage-gold-strong);
+    box-shadow: 0 0 26px var(--stage-glow);
+    color: var(--stage-gold-strong);
+    font-size: clamp(13px, 1.35vw, 22px);
+    font-weight: 800;
+    letter-spacing: 0.04em;
+}
+
+.rps-locked-pill__dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--stage-gold-strong);
+    box-shadow: 0 0 12px var(--stage-gold-strong);
+    flex-shrink: 0;
 }
 
 .rps-choosing__title,

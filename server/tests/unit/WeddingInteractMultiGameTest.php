@@ -94,6 +94,7 @@ try {
     $pdo->exec("CREATE TABLE `qa_order` (
         `id` int unsigned NOT NULL AUTO_INCREMENT PRIMARY KEY,
         `wedding_id` int unsigned NOT NULL DEFAULT '0',
+        `service_date` date DEFAULT NULL,
         `delete_time` int unsigned DEFAULT NULL
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     $pdo->exec("CREATE TABLE `qa_order_wedding_workspace` (
@@ -835,14 +836,38 @@ try {
     }
     $assertSame('survivor', (string)($gsRps1['game_state']['my_status'] ?? ''), '7. 宾客1 guestState 显示 my_status=survivor');
 
-    // 第 1 小局盲选：g1=rock, g2=rock, g3=paper；新人出 scissors -> g1/g2 晋级，g3 淘汰
+    // 第 1 小局盲选：先仅 g1/g2 出招，主持人提前点出拳 -> 只能暗锁 pending_host_move，绝不能提前结算！
     $c1 = WeddingInteractService::guestGameAction($guestTickets['wx_mg_g1'], ['game_type' => 'rps_knockout', 'action' => 'rps_choice', 'move' => 'rock']);
     $c2 = WeddingInteractService::guestGameAction($guestTickets['wx_mg_g2'], ['game_type' => 'rps_knockout', 'action' => 'rps_choice', 'move' => 'rock']);
-    $c3 = WeddingInteractService::guestGameAction($guestTickets['wx_mg_g3'], ['game_type' => 'rps_knockout', 'action' => 'rps_choice', 'move' => 'paper']);
-    $assertSame(true, (bool)($c1['accepted'] ?? false) && (bool)($c2['accepted'] ?? false) && (bool)($c3['accepted'] ?? false), '7. 第1小局3位宾客出招成功');
+    $assertSame(true, (bool)($c1['accepted'] ?? false) && (bool)($c2['accepted'] ?? false), '7. 第1小局2位宾客先行出招成功');
 
-    $hm1 = WeddingInteractService::controlAction($cid, 'rps_host_move', ['round_id' => $rpsRoundId, 'move' => 'scissors']);
-    $assertSame(true, (bool)($hm1['ok'] ?? false), '7. 第1小局新人出招 scissors 成功');
+    $hm1Locked = WeddingInteractService::controlAction($cid, 'rps_host_move', ['round_id' => $rpsRoundId, 'move' => 'scissors']);
+    $assertSame(true, (bool)($hm1Locked['ok'] ?? false), '7. 倒计时内主持点出拳成功暗锁');
+    $assertSame('HOST_MOVE_LOCKED', (string)($hm1Locked['code'] ?? ''), '7. 倒计时内主持点出拳返回 HOST_MOVE_LOCKED');
+    $assertSame(true, (bool)($hm1Locked['deferred'] ?? false), '7. 倒计时内主持点出拳不提前结算 (deferred=true)');
+    $assertSame('choosing', (string)($hm1Locked['game_state']['sub_phase'] ?? ''), '7. 暗锁后仍保持 choosing');
+    $assertSame('', (string)($hm1Locked['game_state']['host_move'] ?? ''), '7. 暗锁期间对外绝不泄露 host_move');
+    $assertSame(true, (bool)($hm1Locked['game_state']['host_move_locked'] ?? false), '7. 暗锁状态标志 host_move_locked=true');
+
+    // 暗锁后 g3 仍可在倒计时结束前出招，绝不被提前判超时淘汰
+    $c3 = WeddingInteractService::guestGameAction($guestTickets['wx_mg_g3'], ['game_type' => 'rps_knockout', 'action' => 'rps_choice', 'move' => 'paper']);
+    $assertSame(true, (bool)($c3['accepted'] ?? false), '7. 主持暗锁后第3位宾客仍可在倒计时内正常出招');
+
+    // 倒计时截止后自动开牌（按暗锁 scissors 结算 -> g1/g2 晋级，g3 淘汰）
+    $rpsRunId = (string)($rpsStart['run_instance_id'] ?? '');
+    $expireRpsSub = static function (string $runId) use ($memStore, $cid): void {
+        $st = $memStore->getGameState($cid, false, $runId);
+        if (is_array($st)) {
+            $st['choice_end_ms'] = WeddingInteractService::nowMs() - 1;
+            $memStore->setGameState($cid, false, $runId, $st);
+        }
+    };
+    $expireRpsSub($rpsRunId);
+    $hm1 = WeddingInteractService::controlAction($cid, 'rps_host_move', ['round_id' => $rpsRoundId, 'sub_round_no' => 1, 'auto_reveal' => 1]);
+    $assertSame(true, (bool)($hm1['ok'] ?? false), '7. 第1小局倒计时结束后自动按暗锁 scissors 开牌成功');
+    $assertSame('scissors', (string)($hm1['host_move'] ?? ''), '7. 自动开牌使用暗锁的 scissors');
+    $hm1Dup = WeddingInteractService::controlAction($cid, 'rps_host_move', ['round_id' => $rpsRoundId, 'sub_round_no' => 1, 'auto_reveal' => 1]);
+    $assertSame('ALREADY_REVEALED', (string)($hm1Dup['code'] ?? ''), '7. 双端并发 auto_reveal 幂等返回 ALREADY_REVEALED');
     $assertSame(false, (bool)($hm1['revived'] ?? true), '7. 第1小局未触发复活');
     $assertSame(2, (int)($hm1['game_state']['survivor_count'] ?? 0), '7. 第1小局后幸存 2 人');
     $assertSame(1, (int)($hm1['game_state']['last_result']['eliminated_count'] ?? 0), '7. 第1小局淘汰 1 人');
@@ -873,6 +898,7 @@ try {
     // 逆向：全员淘汰触发防全灭复活保护（g1/g2 都出 scissors，新人出 rock -> 全输）
     WeddingInteractService::guestGameAction($guestTickets['wx_mg_g1'], ['game_type' => 'rps_knockout', 'action' => 'rps_choice', 'move' => 'scissors']);
     WeddingInteractService::guestGameAction($guestTickets['wx_mg_g2'], ['game_type' => 'rps_knockout', 'action' => 'rps_choice', 'move' => 'scissors']);
+    $expireRpsSub($rpsRunId);
     $hm2Revive = WeddingInteractService::controlAction($cid, 'rps_host_move', ['round_id' => $rpsRoundId, 'move' => 'rock']);
     $assertSame(true, (bool)($hm2Revive['ok'] ?? false), '7. 防全灭复活局执行成功');
     $assertSame(true, (bool)($hm2Revive['revived'] ?? false), '7. 全员淘汰触发 revived=true');
@@ -886,6 +912,7 @@ try {
     $assertSame(3, (int)($sub3['game_state']['sub_round_no'] ?? 0), '7. 开启第3小局');
     WeddingInteractService::guestGameAction($guestTickets['wx_mg_g1'], ['game_type' => 'rps_knockout', 'action' => 'rps_choice', 'move' => 'paper']);
     WeddingInteractService::guestGameAction($guestTickets['wx_mg_g2'], ['game_type' => 'rps_knockout', 'action' => 'rps_choice', 'move' => 'scissors']);
+    $expireRpsSub($rpsRunId);
     $hm3Fin = WeddingInteractService::controlAction($cid, 'rps_host_move', ['round_id' => $rpsRoundId, 'move' => 'rock']);
     $assertSame(true, (bool)($hm3Fin['ok'] ?? false), '7. 第3小局收敛终局成功');
     $assertSame('finished', (string)($hm3Fin['status'] ?? ''), '7. 幸存<=winner_limit 自动结算进入 finished');
@@ -1252,11 +1279,18 @@ try {
         $assertTrue(WeddingInteractService::guestGameAction($ticket, $choice)['accepted'], '正式出拳');
         $assertSame('rock', WeddingInteractService::guestGameAction($ticket, ['move' => 'paper'] + $choice)['move'], '重复出拳仍锁定首次选择');
     }
-    $revive = WeddingInteractService::controlAction($cid, 'rps_host_move', ['round_id' => $rid, 'move' => 'paper']);
+    $v12RpsRun = (string)($duel['run_instance_id'] ?? '');
+    $lockEarly = WeddingInteractService::controlAction($cid, 'rps_host_move', ['round_id' => $rid, 'move' => 'scissors']);
+    $assertSame('HOST_MOVE_LOCKED', $lockEarly['code'], 'V12 手动模式倒计时内先暗锁不提前结算');
+    $lockChange = WeddingInteractService::controlAction($cid, 'rps_host_move', ['round_id' => $rid, 'move' => 'paper']);
+    $assertSame('paper', $lockChange['pending_host_move'], '倒计时内支持改选暗锁出招');
+    $expireRpsSub($v12RpsRun);
+    $revive = WeddingInteractService::controlAction($cid, 'rps_host_move', ['round_id' => $rid, 'sub_round_no' => 1, 'auto_reveal' => 1]);
     $assertTrue($revive['revived'], '全员落败后复活');
     WeddingInteractService::controlAction($cid, 'rps_next_sub', ['round_id' => $rid]);
     $assertSame(false, WeddingInteractService::guestGameAction($guestTickets['wx_mg_g1'], $choice)['accepted'], '过期出拳无效');
     $assertSame(false, WeddingInteractService::guestGameAction($guestTickets['wx_mg_g3'], $prediction)['accepted'], '过期预测无效');
+    $expireRpsSub($v12RpsRun);
     $last = WeddingInteractService::controlAction($cid, 'rps_host_move', ['round_id' => $rid, 'move' => 'paper']);
     $assertSame('finished', $last['status'], '最大局数全员落败也可收尾');
     $assertSame(2, count($prodRepo->findRoundRecords($rid)), '观众预测不入成绩');
@@ -1298,6 +1332,211 @@ try {
     $assertSame(2, (int)$wallRound['joined_count'], '报名人数包含未留言宾客');
     $assertSame(1, (int)$wallRound['active_shaker_count'], '同人多条祝福不重复计数');
     $assertTrue(count(WeddingInteractService::getConfigDetail($cid)['live_rounds']) > 0, '后台核销统计');
+
+    // =========================================================================
+    // 12. 互动开关自动关闭（婚期次日 04:00 / 事后重开 +12h / 滞留无定时轮次自动作废 / 保护边界）
+    // =========================================================================
+    // 12.1 截止时间计算纯函数边界校验
+    $assertSame(0, WeddingInteractService::computeAutoCloseDeadline('', strtotime('2026-12-17 20:00:00')), '12. 空婚期返回 0 不盲关');
+    $assertSame(0, WeddingInteractService::computeAutoCloseDeadline('0000-00-00', strtotime('2026-12-17 20:00:00')), '12. 非法婚期返回 0');
+    $assertSame(
+        strtotime('2026-12-18 04:00:00'),
+        WeddingInteractService::computeAutoCloseDeadline('2026-12-17', strtotime('2026-12-17 20:00:00')),
+        '12. 婚期当日活跃 -> 次日 04:00:00 自动关闭'
+    );
+    $assertSame(
+        strtotime('2026-12-18 04:00:00'),
+        WeddingInteractService::computeAutoCloseDeadline('2026-12-17', strtotime('2026-12-18 03:59:59')),
+        '12. 次日 03:59:59 活跃 -> 仍按次日 04:00:00 截止'
+    );
+    $assertSame(
+        strtotime('2026-12-18 22:00:00'),
+        WeddingInteractService::computeAutoCloseDeadline('2026-12-17', strtotime('2026-12-18 10:00:00')),
+        '12. 婚期次日 04:00 后重开/活跃 -> 顺延 12 小时后自动关闭'
+    );
+
+    // 准备 4 个带婚期的测试订单与工作台：
+    // 2010: 正常过期（2026-12-17），含历史已中奖待核销记录 + 正式/彩排滞留无定时轮次
+    // 2011: 未来婚期（2026-12-25），提前演练绝不误关
+    // 2012: 正常过期（2026-12-17），含限时摇一摇进行中轮次（应暂缓跳过直至结算）
+    // 2013: 正常过期（2026-12-17），含孤立陈旧 live_status='running' 指针（无真实活动轮次）
+    $pdo->exec("INSERT INTO `qa_order` (`id`, `wedding_id`, `service_date`) VALUES
+        (2010, 610, '2026-12-17'),
+        (2011, 611, '2026-12-25'),
+        (2012, 612, '2026-12-17'),
+        (2013, 613, '2026-12-17')");
+    $pdo->exec("INSERT INTO `qa_order_wedding_workspace` (`id`, `order_id`) VALUES
+        (30, 2010), (31, 2011), (32, 2012), (33, 2013)");
+
+    // 12.2 订单 2010：先产出一条真实中奖记录（待核销），再同时开启正式祝福墙 + 彩排祝福墙且不手动结束
+    $cfgExp = WeddingInteractService::resolveOrCreateConfigByOrderId(2010);
+    $cidExp = (int)$cfgExp->id;
+    WeddingInteractService::saveConfig($cidExp, ['join_mode' => OrderWeddingInteractConfig::JOIN_QUICK]);
+    $authExp = WeddingInteractService::guestAuth($cidExp, '', 'wx_ac_g1');
+    $ticketExp = (string)$authExp['ws_ticket'];
+
+    // 完成一轮带中奖码的祝福墙抽奖，留下待核销领奖码
+    $expWonRound = WeddingInteractService::saveRound($cidExp, [
+        'is_rehearsal' => 0, 'game_type' => 'blessing_wall', 'winner_limit' => 1, 'prize_name' => '自动关闭后可核销大奖',
+    ]);
+    $expWonRoundId = (int)$expWonRound['id'];
+    WeddingInteractService::controlAction($cidExp, 'switch_round', ['round_id' => $expWonRoundId, 'is_rehearsal' => 0]);
+    WeddingInteractService::guestJoin($ticketExp, ['round_id' => $expWonRoundId]);
+    WeddingInteractService::controlAction($cidExp, 'start', ['round_id' => $expWonRoundId, 'is_rehearsal' => 0]);
+    BlessingWallGameHandler::resetCooldowns();
+    BlessingWallGameHandler::setTextModerationOverride(static fn () => ['check_status' => 'passed', 'suggest' => 'pass', 'label' => 100]);
+    WeddingInteractService::guestGameAction($ticketExp, [
+        'game_type' => 'blessing_wall', 'action' => 'blessing_send', 'round_id' => $expWonRoundId, 'content' => '百年好合',
+    ]);
+    BlessingWallGameHandler::setTextModerationOverride(null);
+    $expWinRes = WeddingInteractService::controlAction($cidExp, 'blessing_draw_winners', ['round_id' => $expWonRoundId, 'is_rehearsal' => 0]);
+    $assertTrue(!empty($expWinRes['ok']), '12. 订单 2010 产出历史中奖记录');
+    $expClaimCode = (string)(OrderWeddingInteractRecord::where('round_id', $expWonRoundId)->where('is_winner', 1)->value('claim_code') ?: '');
+    $assertTrue($expClaimCode !== '', '12. 订单 2010 中奖领奖码非空');
+
+    // 启动正式祝福墙（未结束）与彩排祝福墙（未结束）
+    $expLiveWall = WeddingInteractService::saveRound($cidExp, ['is_rehearsal' => 0, 'game_type' => 'blessing_wall', 'title' => '滞留正式祝福墙']);
+    $expLiveWallId = (int)$expLiveWall['id'];
+    WeddingInteractService::controlAction($cidExp, 'switch_round', ['round_id' => $expLiveWallId, 'is_rehearsal' => 0]);
+    $assertTrue(!empty(WeddingInteractService::controlAction($cidExp, 'start', ['round_id' => $expLiveWallId, 'is_rehearsal' => 0])['ok']), '12. 启动滞留正式祝福墙');
+
+    $expRehWall = WeddingInteractService::saveRound($cidExp, ['is_rehearsal' => 1, 'game_type' => 'blessing_wall', 'title' => '滞留彩排祝福墙']);
+    $expRehWallId = (int)$expRehWall['id'];
+    WeddingInteractService::controlAction($cidExp, 'switch_round', ['round_id' => $expRehWallId, 'is_rehearsal' => 1]);
+    $assertTrue(!empty(WeddingInteractService::controlAction($cidExp, 'start', ['round_id' => $expRehWallId, 'is_rehearsal' => 1])['ok']), '12. 启动滞留彩排祝福墙');
+
+    // 12.3 订单 2011（未来婚期 2026-12-25）：提前 8 天彩排运行中
+    $cfgFuture = WeddingInteractService::resolveOrCreateConfigByOrderId(2011);
+    $cidFuture = (int)$cfgFuture->id;
+    $futRehWall = WeddingInteractService::saveRound($cidFuture, ['is_rehearsal' => 1, 'game_type' => 'blessing_wall', 'title' => '未来婚期提前彩排']);
+    $futRehWallId = (int)$futRehWall['id'];
+    WeddingInteractService::controlAction($cidFuture, 'switch_round', ['round_id' => $futRehWallId, 'is_rehearsal' => 1]);
+    $assertTrue(!empty(WeddingInteractService::controlAction($cidFuture, 'start', ['round_id' => $futRehWallId, 'is_rehearsal' => 1])['ok']), '12. 启动未来婚期彩排');
+
+    // 12.4 订单 2012（婚期 2026-12-17）：运行带倒计时的限时摇一摇（settle_at_ms > 0）
+    $cfgTimed = WeddingInteractService::resolveOrCreateConfigByOrderId(2012);
+    $cidTimed = (int)$cfgTimed->id;
+    WeddingInteractService::saveConfig($cidTimed, ['join_mode' => OrderWeddingInteractConfig::JOIN_QUICK]);
+    $authTimed = WeddingInteractService::guestAuth($cidTimed, '', 'wx_ac_timed_g1');
+    $timedShake = WeddingInteractService::saveRound($cidTimed, ['is_rehearsal' => 0, 'game_type' => 'shake', 'duration_sec' => 30]);
+    $timedShakeId = (int)$timedShake['id'];
+    WeddingInteractService::controlAction($cidTimed, 'switch_round', ['round_id' => $timedShakeId, 'is_rehearsal' => 0]);
+    WeddingInteractService::guestJoin((string)$authTimed['ws_ticket'], ['round_id' => $timedShakeId]);
+    $timedStart = $engine->startRound($cidTimed, false, $timedShakeId, 0, WeddingInteractService::nowMs(), 'ac_timed_shake');
+    $assertTrue(!empty($timedStart['ok']) && (int)($timedStart['meta']['settle_at_ms'] ?? 0) > 0, '12. 启动限时摇一摇（settle_at_ms > 0）');
+
+    // 12.5 订单 2013（婚期 2026-12-17）：模拟配置表孤立陈旧 live_status='running'（无真实活动轮次）
+    $cfgStale = WeddingInteractService::resolveOrCreateConfigByOrderId(2013);
+    $cidStale = (int)$cfgStale->id;
+    Db::name('order_wedding_interact_config')->where('id', $cidStale)->update([
+        'live_status' => 'running',
+        'live_screen_scene' => 'race',
+        'live_active_run_instance_id' => 'ghost_run_1',
+    ]);
+
+    // 将上述测试房间及原无婚期房间（$cid / 订单 2001）时间戳统一回拨至 2026-12-17 20:00:00
+    $weddingEveningTs = strtotime('2026-12-17 20:00:00');
+    Db::name('order_wedding_interact_config')
+        ->whereIn('id', [$cid, $cidExp, $cidFuture, $cidTimed, $cidStale])
+        ->update(['create_time' => $weddingEveningTs, 'update_time' => $weddingEveningTs]);
+    Db::name('order_wedding_interact_round')
+        ->whereIn('config_id', [$cid, $cidExp, $cidFuture, $cidTimed, $cidStale])
+        ->update(['create_time' => $weddingEveningTs, 'update_time' => $weddingEveningTs]);
+
+    // 边界 1：2026-12-18 03:59:59（差 1 秒到凌晨 4 点）-> 全部不关闭
+    $before4am = WeddingInteractService::autoCloseExpiredRooms(strtotime('2026-12-18 03:59:59'));
+    $assertSame(0, $before4am['closed'], '12. 次日 03:59:59 尚未到达关闭窗口');
+    $assertSame(1, (int)OrderWeddingInteractConfig::find($cidExp)->enabled, '12. 次日 03:59:59 订单 2010 保持开启');
+    $assertTrue(in_array((string)OrderWeddingInteractRound::find($expLiveWallId)->status, ['preparing', 'running'], true), '12. 次日 03:59:59 正式祝福墙保持运行');
+
+    // 边界 2：2026-12-18 04:00:00 -> 2010 与 2013 关闭；2011(未来婚期)、2012(限时进行中)、2001(无婚期) 均保持开启
+    $at4am = WeddingInteractService::autoCloseExpiredRooms(strtotime('2026-12-18 04:00:00'));
+    $assertSame(2, $at4am['closed'], '12. 次日 04:00:00 精准关闭 2 个过期房间（2010 与 2013）');
+    $assertSame(2, $at4am['cancelled_rounds'], '12. 订单 2010 自动作废 2 个滞留无定时轮次（正式 + 彩排）');
+    $assertSame(1, $at4am['skipped_timed'], '12. 订单 2012 因存在限时摇一摇轮次被安全跳过');
+    $assertTrue($at4am['skipped_no_date'] >= 1, '12. 无婚期房间（2001）被安全跳过');
+    $assertSame(0, $at4am['errors'], '12. 自动关闭零报错');
+
+    $cfgExpAfter = OrderWeddingInteractConfig::find($cidExp);
+    $assertSame(0, (int)$cfgExpAfter->enabled, '12. 订单 2010 互动开关已自动关闭');
+    $assertSame('cancelled', (string)$cfgExpAfter->live_status, '12. 订单 2010 live_status 已同步为 cancelled');
+    $assertSame('cancelled', (string)$cfgExpAfter->rehearsal_status, '12. 订单 2010 rehearsal_status 已同步为 cancelled');
+    $assertSame('waiting', (string)$cfgExpAfter->live_screen_scene, '12. 订单 2010 live_screen_scene 已复位为 waiting');
+    $assertSame('waiting', (string)$cfgExpAfter->rehearsal_screen_scene, '12. 订单 2010 rehearsal_screen_scene 已复位为 waiting');
+    $assertSame('cancelled', (string)OrderWeddingInteractRound::find($expLiveWallId)->status, '12. 正式滞留祝福墙已自动作废');
+    $assertSame('cancelled', (string)OrderWeddingInteractRound::find($expRehWallId)->status, '12. 彩排滞留祝福墙已自动作废');
+
+    // 自动关闭后：新宾客入场被拦截，但历史中奖核销仍正常放行
+    $guestBlockedAfterClose = false;
+    try {
+        WeddingInteractService::guestAuth($cidExp, '', 'wx_ac_late_guest');
+    } catch (Throwable $e) {
+        $guestBlockedAfterClose = str_contains($e->getMessage(), '未开启');
+    }
+    $assertSame(true, $guestBlockedAfterClose, '12. 自动关闭后新宾客入场被正确拦截');
+    $verifyAfterClose = WeddingInteractService::verifyPrizeClaim($cidExp, false, $expClaimCode, 'staff', 99);
+    $assertSame(true, !empty($verifyAfterClose['ok']), '12. 自动关闭后历史中奖领奖码仍可正常核销');
+
+    // 孤立指针房间 2013 自愈并关闭
+    $cfgStaleAfter = OrderWeddingInteractConfig::find($cidStale);
+    $assertSame(0, (int)$cfgStaleAfter->enabled, '12. 孤立状态指针房间 2013 已自动关闭');
+    $assertSame('waiting', (string)$cfgStaleAfter->live_status, '12. 孤立状态指针房间 live_status 已自愈为 waiting');
+    $assertSame('waiting', (string)$cfgStaleAfter->live_screen_scene, '12. 孤立状态指针房间 live_screen_scene 已自愈为 waiting');
+
+    // 保护校验：2011(未来婚期)、2012(限时进行中)、2001(无婚期) 均未被误关
+    $assertSame(1, (int)OrderWeddingInteractConfig::find($cidFuture)->enabled, '12. 未来婚期房间 2011 保持开启');
+    $assertTrue(in_array((string)OrderWeddingInteractRound::find($futRehWallId)->status, ['preparing', 'running'], true), '12. 未来婚期提前彩排不受影响');
+    $assertSame(1, (int)OrderWeddingInteractConfig::find($cidTimed)->enabled, '12. 限时进行中房间 2012 保持开启');
+    $assertTrue(in_array((string)OrderWeddingInteractRound::find($timedShakeId)->status, ['preparing', 'running'], true), '12. 限时摇一摇不被强行作废');
+    $assertSame(1, (int)OrderWeddingInteractConfig::find($cid)->enabled, '12. 无婚期房间 2001 保持开启');
+
+    // 订单 2012 限时摇一摇正常结算后，再触发扫描应顺利关闭且保留 finished 状态
+    $settleTimed = $engine->settleRound($timedShakeId, (int)$timedStart['meta']['settle_at_ms']);
+    $assertTrue(!empty($settleTimed['ok']), '12. 订单 2012 限时摇一摇正常结算');
+    Db::name('order_wedding_interact_config')->where('id', $cidTimed)->update(['update_time' => $weddingEveningTs + 300]);
+    Db::name('order_wedding_interact_round')->where('config_id', $cidTimed)->update(['update_time' => $weddingEveningTs + 300]);
+    $afterTimedSettle = WeddingInteractService::autoCloseExpiredRooms(strtotime('2026-12-18 04:00:00'));
+    $assertSame(1, $afterTimedSettle['closed'], '12. 限时轮次结算后房间 2012 顺利自动关闭');
+    $assertSame(0, (int)OrderWeddingInteractConfig::find($cidTimed)->enabled, '12. 房间 2012 开关已关闭');
+    $assertSame('finished', (string)OrderWeddingInteractRound::find($timedShakeId)->status, '12. 房间 2012 已结算轮次保持 finished');
+
+    // 12.6 事后手动重开（12 小时保护期 + 轮次操作续期）
+    $reopenTs = strtotime('2026-12-18 10:00:00');
+    Db::name('order_wedding_interact_config')->where('id', $cidExp)->update([
+        'enabled' => 1,
+        'update_time' => $reopenTs,
+    ]);
+    Db::name('order_wedding_interact_round')->where('config_id', $cidExp)->update([
+        'update_time' => $weddingEveningTs,
+    ]);
+    $reopenBefore12h = WeddingInteractService::autoCloseExpiredRooms(strtotime('2026-12-18 21:59:59'));
+    $assertSame(0, $reopenBefore12h['closed'], '12. 事后重开后 11h59m59s 内不关闭');
+    $assertSame(1, (int)OrderWeddingInteractConfig::find($cidExp)->enabled, '12. 事后重开保护期内开关保持开启');
+
+    // 期间 14:00 启动一轮彩排祝福墙，顺延最后活跃时间至 14:00 -> 截止次日 02:00:00
+    $reopenRehWall = WeddingInteractService::saveRound($cidExp, ['is_rehearsal' => 1, 'game_type' => 'blessing_wall', 'title' => '事后测试彩排']);
+    $reopenRehWallId = (int)$reopenRehWall['id'];
+    WeddingInteractService::controlAction($cidExp, 'switch_round', ['round_id' => $reopenRehWallId, 'is_rehearsal' => 1]);
+    $assertTrue(!empty(WeddingInteractService::controlAction($cidExp, 'start', ['round_id' => $reopenRehWallId, 'is_rehearsal' => 1])['ok']), '12. 事后重开启动测试彩排');
+    Db::name('order_wedding_interact_config')->where('id', $cidExp)->update(['update_time' => $reopenTs]);
+    Db::name('order_wedding_interact_round')->where('id', $reopenRehWallId)->update(['update_time' => strtotime('2026-12-18 14:00:00')]);
+
+    $assertSame(0, WeddingInteractService::autoCloseExpiredRooms(strtotime('2026-12-19 01:59:59'))['closed'], '12. 轮次活跃续期 12 小时内不关闭');
+    $reopenExpired = WeddingInteractService::autoCloseExpiredRooms(strtotime('2026-12-19 02:00:00'));
+    $assertSame(1, $reopenExpired['closed'], '12. 事后重开静默满 12 小时自动关闭');
+    $assertSame(1, $reopenExpired['cancelled_rounds'], '12. 事后重开滞留测试彩排同步作废');
+    $assertSame(0, (int)OrderWeddingInteractConfig::find($cidExp)->enabled, '12. 事后重开房间已关闭');
+    $assertSame('cancelled', (string)OrderWeddingInteractRound::find($reopenRehWallId)->status, '12. 事后测试彩排已作废');
+
+    // 12.7 未来婚期房间 2011（2026-12-25）：婚期当天 23:59:59 与次日 03:59:59 均不关，次日 04:00:00 精准关闭
+    $assertSame(0, WeddingInteractService::autoCloseExpiredRooms(strtotime('2026-12-25 23:59:59'))['closed'], '12. 婚期当天深夜不关闭');
+    $assertSame(0, WeddingInteractService::autoCloseExpiredRooms(strtotime('2026-12-26 03:59:59'))['closed'], '12. 未来婚期次日 03:59:59 不关闭');
+    $futureExpired = WeddingInteractService::autoCloseExpiredRooms(strtotime('2026-12-26 04:00:00'));
+    $assertSame(1, $futureExpired['closed'], '12. 未来婚期次日 04:00:00 精准自动关闭');
+    $assertSame(0, (int)OrderWeddingInteractConfig::find($cidFuture)->enabled, '12. 未来婚期房间 2011 已自动关闭');
+    $assertSame('cancelled', (string)OrderWeddingInteractRound::find($futRehWallId)->status, '12. 未来婚期滞留彩排已自动作废');
+    $assertSame(1, (int)OrderWeddingInteractConfig::find($cid)->enabled, '12. 无婚期房间 2001 始终不被盲关');
+
     echo "[PASS] WeddingInteractMultiGameTest: {$assertions} assertions passed (isolated MySQL DB: {$testDb})." . PHP_EOL;
 } finally {
     try {

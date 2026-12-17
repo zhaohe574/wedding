@@ -46,6 +46,8 @@ class WeddingInteractService
     private const GLOBAL_DEFAULT_MAX_ACTIVE = 1500;
     private const AVATAR_TTL_DAYS = 30;
     private const FUNNEL_WINDOW_SECONDS = 30 * 86400;
+    public const AUTO_CLOSE_NEXT_DAY_HOUR = 4;
+    public const AUTO_CLOSE_REOPEN_GRACE_SECONDS = 12 * 3600;
     public const PUBLIC_FUNNEL_EVENTS = ['card_click', 'staff_view', 'schedule_query'];
     private const ALL_FUNNEL_EVENTS = ['scan', 'joined', 'played', 'card_click', 'staff_view', 'schedule_query', 'registered'];
 
@@ -3793,6 +3795,299 @@ class WeddingInteractService
             'relative_path' => $relativePath,
             'url' => $url,
         ];
+    }
+
+    /**
+     * 计算互动房间的自动关闭时间戳：
+     * - 常规婚期：婚期次日凌晨 04:00:00（service_date + 1 天 + 4 小时）；
+     * - 事后重开/操作（最后活跃时间 >= 婚期次日 04:00）：顺延至最后活跃时间后 12 小时自动关闭，避免误杀历史订单演练/测试。
+     */
+    public static function computeAutoCloseDeadline(string $serviceDate, int $lastActivityAt): int
+    {
+        $normalized = self::normalizeServiceDate($serviceDate);
+        if ($normalized === '') {
+            return 0;
+        }
+        $dayStart = strtotime($normalized . ' 00:00:00');
+        if ($dayStart === false || $dayStart <= 0) {
+            return 0;
+        }
+        $weddingCloseAt = (int)$dayStart + 86400 + self::AUTO_CLOSE_NEXT_DAY_HOUR * 3600;
+        if ($lastActivityAt >= $weddingCloseAt) {
+            return $lastActivityAt + self::AUTO_CLOSE_REOPEN_GRACE_SECONDS;
+        }
+        return $weddingCloseAt;
+    }
+
+    /**
+     * 扫描所有开启中的互动房间，对已到达自动关闭窗口的房间自动作废滞留无定时轮次并关闭互动开关（enabled = 0）。
+     *
+     * 保护机制：
+     * 1. 未关联有效婚期（service_date / event_date）的房间跳过，不做盲关；
+     * 2. 仍存在带倒计时的限时进行中轮次（settle_at_ms > 0）的房间暂缓关闭，交给定时结算任务先正常完结；
+     * 3. 仍存在未结束的无定时轮次（祝福墙/猜拳/抽奖/一起点亮，settle_at_ms = 0）时，自动走 cancel 流程清理并广播后关开关；
+     * 4. 关开关仅阻断新宾客进入与新局互动，不影响历史中奖核销（verifyPrizeClaim）与后台复盘查看。
+     *
+     * @return array{
+     *     scanned:int,
+     *     closed:int,
+     *     cancelled_rounds:int,
+     *     skipped_not_due:int,
+     *     skipped_no_date:int,
+     *     skipped_timed:int,
+     *     errors:int,
+     *     closed_config_ids:int[],
+     *     error_messages:string[]
+     * }
+     */
+    public static function autoCloseExpiredRooms(?int $nowSec = null, int $maxClosures = 50): array
+    {
+        $now = ($nowSec !== null && $nowSec > 0) ? $nowSec : time();
+        $maxClosures = max(1, min(200, $maxClosures));
+
+        $configs = OrderWeddingInteractConfig::where('enabled', 1)
+            ->order('id', 'asc')
+            ->select();
+
+        $summary = [
+            'scanned' => count($configs),
+            'closed' => 0,
+            'cancelled_rounds' => 0,
+            'skipped_not_due' => 0,
+            'skipped_no_date' => 0,
+            'skipped_timed' => 0,
+            'errors' => 0,
+            'closed_config_ids' => [],
+            'error_messages' => [],
+        ];
+
+        foreach ($configs as $config) {
+            if ($summary['closed'] >= $maxClosures) {
+                break;
+            }
+            $configId = (int)$config->id;
+            try {
+                $serviceDate = self::resolveRoomLatestServiceDate($config);
+                if ($serviceDate === '') {
+                    $summary['skipped_no_date']++;
+                    continue;
+                }
+
+                $configUpdateTs = self::toUnixTimestamp($config->getData('update_time'));
+                $configCreateTs = self::toUnixTimestamp($config->getData('create_time'));
+                $roundMaxUpdateRaw = Db::name('order_wedding_interact_round')
+                    ->where('config_id', $configId)
+                    ->max('update_time');
+                $roundMaxUpdateTs = self::toUnixTimestamp($roundMaxUpdateRaw);
+                $lastActivityAt = max($configUpdateTs, $configCreateTs, $roundMaxUpdateTs);
+
+                $closeAt = self::computeAutoCloseDeadline($serviceDate, $lastActivityAt);
+                if ($closeAt <= 0 || $now < $closeAt) {
+                    $summary['skipped_not_due']++;
+                    continue;
+                }
+
+                // 扫描本房间所有进行中轮次（正式 + 彩排）
+                $activeRounds = OrderWeddingInteractRound::where('config_id', $configId)
+                    ->whereIn('status', self::ACTIVE_PHASES)
+                    ->order('id', 'asc')
+                    ->select();
+
+                $hasTimedActive = false;
+                $untimedActiveRounds = [];
+                foreach ($activeRounds as $round) {
+                    if ((int)$round->settle_at_ms > 0) {
+                        $hasTimedActive = true;
+                        break;
+                    }
+                    $untimedActiveRounds[] = $round;
+                }
+
+                if ($hasTimedActive) {
+                    $summary['skipped_timed']++;
+                    continue;
+                }
+
+                $cancelFailed = false;
+                foreach ($untimedActiveRounds as $round) {
+                    $res = self::controlAction($configId, 'cancel', [
+                        'round_id' => (int)$round->id,
+                        'is_rehearsal' => (int)$round->is_rehearsal,
+                        'reason' => '互动超时自动关闭',
+                    ]);
+                    if (empty($res['ok'])) {
+                        $cancelFailed = true;
+                        $summary['errors']++;
+                        $summary['error_messages'][] = sprintf(
+                            '房间 #%d 作废滞留轮次 #%d 失败（%s）',
+                            $configId,
+                            (int)$round->id,
+                            (string)($res['code'] ?? 'UNKNOWN')
+                        );
+                        break;
+                    }
+                    $summary['cancelled_rounds']++;
+                }
+
+                if ($cancelFailed) {
+                    continue;
+                }
+
+                // 二次核验无残留进行中轮次；若配置表存在孤立进行中状态指针，先行复位再走标准 saveConfig
+                $remainingActive = (int)OrderWeddingInteractRound::where('config_id', $configId)
+                    ->whereIn('status', self::ACTIVE_PHASES)
+                    ->count();
+                if ($remainingActive > 0) {
+                    $summary['skipped_timed']++;
+                    continue;
+                }
+
+                $freshConfig = OrderWeddingInteractConfig::find($configId);
+                if (!$freshConfig || (int)$freshConfig->enabled !== 1) {
+                    continue;
+                }
+
+                $stalePatch = [];
+                if (in_array((string)$freshConfig->live_status, self::ACTIVE_PHASES, true)) {
+                    $stalePatch['live_status'] = 'waiting';
+                    $stalePatch['live_active_run_instance_id'] = '';
+                    if ((string)$freshConfig->live_screen_scene === 'race') {
+                        $stalePatch['live_screen_scene'] = 'waiting';
+                    }
+                }
+                if (in_array((string)$freshConfig->rehearsal_status, self::ACTIVE_PHASES, true)) {
+                    $stalePatch['rehearsal_status'] = 'waiting';
+                    $stalePatch['rehearsal_active_run_instance_id'] = '';
+                    if ((string)$freshConfig->rehearsal_screen_scene === 'race') {
+                        $stalePatch['rehearsal_screen_scene'] = 'waiting';
+                    }
+                }
+                if (!empty($stalePatch)) {
+                    $stalePatch['update_time'] = time();
+                    Db::name('order_wedding_interact_config')
+                        ->where('id', $configId)
+                        ->update($stalePatch);
+                }
+
+                self::saveConfig($configId, ['enabled' => 0]);
+                $summary['closed']++;
+                $summary['closed_config_ids'][] = $configId;
+            } catch (\Throwable $e) {
+                $summary['errors']++;
+                $summary['error_messages'][] = sprintf('房间 #%d 自动关闭异常：%s', $configId, $e->getMessage());
+            }
+        }
+
+        return $summary;
+    }
+
+    private static function normalizeServiceDate(mixed $raw): string
+    {
+        $str = trim((string)$raw);
+        if ($str === '' || !preg_match('/^(\d{4})-(\d{2})-(\d{2})/', $str, $m)) {
+            return '';
+        }
+        $y = (int)$m[1];
+        $mo = (int)$m[2];
+        $d = (int)$m[3];
+        if ($y < 2000 || !checkdate($mo, $d, $y)) {
+            return '';
+        }
+        return sprintf('%04d-%02d-%02d', $y, $mo, $d);
+    }
+
+    /**
+     * 解析互动房间关联婚礼的最晚有效婚期（YYYY-MM-DD）：
+     * 综合主订单 service_date、V11 婚礼主体 event_date 及多单合场关联订单的 service_date，取最晚日期避免误关。
+     */
+    private static function resolveRoomLatestServiceDate(OrderWeddingInteractConfig $config): string
+    {
+        $dates = [];
+        $orderIds = [];
+        $primaryOrderId = (int)$config->order_id;
+        if ($primaryOrderId > 0) {
+            $orderIds[] = $primaryOrderId;
+        }
+        $weddingId = (int)$config->wedding_id;
+
+        if ($weddingId > 0) {
+            if (self::hasSchemaTable('wedding') && self::hasSchemaColumn('wedding', 'event_date')) {
+                try {
+                    $eventDate = self::normalizeServiceDate(
+                        Db::name('wedding')->where('id', $weddingId)->value('event_date')
+                    );
+                    if ($eventDate !== '') {
+                        $dates[] = $eventDate;
+                    }
+                } catch (\Throwable $e) {
+                }
+            }
+            if (self::hasSchemaTable('wedding_order')) {
+                try {
+                    $linkedIds = Db::name('wedding_order')
+                        ->where('wedding_id', $weddingId)
+                        ->where('link_status', 1)
+                        ->column('order_id');
+                    foreach (is_array($linkedIds) ? $linkedIds : [] as $oid) {
+                        if ((int)$oid > 0) {
+                            $orderIds[] = (int)$oid;
+                        }
+                    }
+                } catch (\Throwable $e) {
+                }
+            }
+        }
+
+        if (self::hasSchemaColumn('order', 'service_date')) {
+            $orderIds = array_values(array_unique($orderIds));
+            $hasDeleteTime = self::hasSchemaColumn('order', 'delete_time');
+            if (!empty($orderIds)) {
+                try {
+                    $fields = $hasDeleteTime ? 'id,service_date,delete_time' : 'id,service_date';
+                    $rows = Db::name('order')
+                        ->whereIn('id', $orderIds)
+                        ->field($fields)
+                        ->select()
+                        ->toArray();
+                    $activeDates = [];
+                    $allDates = [];
+                    foreach ($rows as $row) {
+                        $d = self::normalizeServiceDate($row['service_date'] ?? '');
+                        if ($d === '') {
+                            continue;
+                        }
+                        $allDates[] = $d;
+                        if (!$hasDeleteTime || ($row['delete_time'] ?? null) === null || (int)$row['delete_time'] === 0) {
+                            $activeDates[] = $d;
+                        }
+                    }
+                    $dates = array_merge($dates, !empty($activeDates) ? $activeDates : $allDates);
+                } catch (\Throwable $e) {
+                }
+            }
+            if ($weddingId > 0 && self::hasSchemaColumn('order', 'wedding_id')) {
+                try {
+                    $query = Db::name('order')->where('wedding_id', $weddingId);
+                    if ($hasDeleteTime) {
+                        $query->whereNull('delete_time');
+                    }
+                    $weddingOrderDates = $query->column('service_date');
+                    foreach (is_array($weddingOrderDates) ? $weddingOrderDates : [] as $rawDate) {
+                        $d = self::normalizeServiceDate($rawDate);
+                        if ($d !== '') {
+                            $dates[] = $d;
+                        }
+                    }
+                } catch (\Throwable $e) {
+                }
+            }
+        }
+
+        if (empty($dates)) {
+            return '';
+        }
+        rsort($dates, SORT_STRING);
+        return $dates[0];
     }
 
     private static function publishSafe(int $configId, bool $isRehearsal, string $event, array $extra = [], ?\Redis $redis = null): void

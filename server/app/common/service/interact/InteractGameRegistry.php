@@ -291,7 +291,7 @@ final class InteractGameRegistry
                     $presets = self::DEFAULT_BLESSING_PRESETS;
                 }
                 return $base + [
-                    'allow_photo' => array_key_exists('allow_photo', $cfg) ? (bool)$cfg['allow_photo'] : true,
+                    'allow_photo' => array_key_exists('allow_photo', $cfg) ? (bool)$cfg['allow_photo'] : false,
                     'display_mode' => $displayMode,
                     'cooldown_sec' => max(2, min(30, (int)($cfg['cooldown_sec'] ?? 5))),
                     'preset_blessings' => $presets,

@@ -116,13 +116,8 @@ class BlessingWallGameHandler implements InteractGameHandlerInterface
             throw new \RuntimeException('祝福内容长度需在 1~100 字之间');
         }
 
-        $styleType = strtolower(trim((string)($payload['style_type'] ?? ($imageUrl !== '' ? 'photo' : 'normal'))));
-        if (!in_array($styleType, ['normal', 'highlight', 'photo'], true)) {
-            $styleType = $imageUrl !== '' ? 'photo' : 'normal';
-        }
-        if ($imageUrl !== '') {
-            $styleType = 'photo';
-        }
+        // 统一纯文本祝福样式为 normal（取消金光弹幕）；仅显式启用兼容图片时记为 photo
+        $styleType = $imageUrl !== '' ? 'photo' : 'normal';
 
         $guest = OrderWeddingInteractGuest::where('config_id', $configId)
             ->where('is_rehearsal', $isRehearsal ? 1 : 0)

@@ -262,6 +262,8 @@ class AuthMiddleware
             'ops.weddingInteract/switchMode',
             'ops.weddingInteract/clearRehearsal',
             'ops.weddingInteract/records',
+            'ops.weddingInteract/blessings',
+            'ops.weddingInteract/hideBlessing',
             'ops.weddingInteract/verifyPrize',
             'ops.weddingInteract/funnelStats',
             'ops.weddingInteract/precheck',

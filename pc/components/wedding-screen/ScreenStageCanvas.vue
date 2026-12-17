@@ -201,9 +201,11 @@
                     :compact="compact"
                 />
                 <article v-else-if="normalizedGameType === 'blessing_wall' && focused" class="focus-letter">
-                    <img v-if="focused.image_url" :src="focused.image_url" alt="" />
+                    <span class="focus-letter__frame" aria-hidden="true" />
+                    <span class="focus-letter__eyebrow">精选寄语 · 浪漫定格</span>
+                    <span class="focus-letter__mark" aria-hidden="true">“</span>
                     <p>{{ focused.content }}</p>
-                    <small>{{ focused.display_nickname }}</small>
+                    <small>—— {{ focused.display_nickname }}</small>
                 </article>
                 <BlessingWallStage
                     v-else-if="normalizedGameType === 'blessing_wall'"
@@ -2815,10 +2817,12 @@ onUnmounted(() => {
 .stage .track:nth-child(-n+3) .track-runner { width:4.3vh; height:4.3vh; }
 .sprint .track-runner { box-shadow:-16px 0 25px #fbc068ab; }
 .place-move { transition:transform .38s!important; }
-.focus-letter { flex:1; display:grid; place-content:center; justify-items:center; text-align:center; padding:0 8%; overflow:hidden; }
-.focus-letter img { max-height:36vh; max-width:60vw; border-radius:1vh; }
-.focus-letter p { font:500 clamp(22px,3vw,5vh)/1.45 "Songti SC",SimSun,serif; margin:2vh 0; overflow-wrap:anywhere; }
-.focus-letter small { font-size:3vh; color:var(--stage-gold); }
+.focus-letter { position:relative; flex:1; display:grid; place-content:center; justify-items:center; text-align:center; padding:6% 10%; margin:2vh 6vw; border-radius:28px; background:var(--stage-surface-card); backdrop-filter:blur(16px); border:1.5px solid var(--stage-gold); box-shadow:0 24px 64px rgba(0,0,0,0.34), 0 0 42px var(--stage-glow); overflow:hidden; }
+.focus-letter__frame { position:absolute; inset:14px; border-radius:18px; border:1px solid var(--stage-border-subtle); pointer-events:none; }
+.focus-letter__eyebrow { font-size:clamp(12px,1.1vw,18px); letter-spacing:.22em; color:var(--stage-gold); margin-bottom:1.2vh; }
+.focus-letter__mark { font-family:Georgia,"Songti SC",SimSun,serif; font-size:clamp(44px,5vw,78px); line-height:.65; color:var(--stage-gold); opacity:.32; }
+.focus-letter p { font:600 clamp(24px,3.2vw,5.4vh)/1.5 "Songti SC","Noto Serif CJK SC",SimSun,serif; margin:1.6vh 0 2.4vh; overflow-wrap:anywhere; text-wrap:balance; max-width:26em; color:var(--stage-text); }
+.focus-letter small { font-size:clamp(16px,1.8vw,3.2vh); font-weight:700; color:var(--stage-gold-strong); letter-spacing:.08em; }
 @keyframes fade-up { from { transform:translateY(12px); opacity:0; } }
 @media (prefers-reduced-motion:reduce) { .stage * { animation:none!important; transition:none!important; } }
 </style>

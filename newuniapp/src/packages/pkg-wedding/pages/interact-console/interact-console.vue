@@ -189,11 +189,19 @@
                                         <text class="rps-stat__label">{{ rpsSubPhaseLabel }}</text>
                                     </view>
                                     <view class="rps-stat">
-                                        <text class="rps-stat__num t-num">{{ rpsSurvivorCount }}</text>
-                                        <text class="rps-stat__label">当前幸存</text>
+                                        <text class="rps-stat__num t-num">{{
+                                            rpsSubPhase === 'choosing' && rpsChoiceRemainingSec > 0
+                                                ? `${rpsChoiceRemainingSec}s`
+                                                : rpsSurvivorCount
+                                        }}</text>
+                                        <text class="rps-stat__label">{{
+                                            rpsSubPhase === 'choosing' && rpsChoiceRemainingSec > 0
+                                                ? '盲选剩余'
+                                                : '当前幸存'
+                                        }}</text>
                                     </view>
                                     <view class="rps-stat">
-                                        <text class="rps-stat__num t-num">{{ rpsChoiceCount }}</text>
+                                        <text class="rps-stat__num t-num">{{ rpsChoiceCount }}/{{ rpsSurvivorCount }}</text>
                                         <text class="rps-stat__label">本局已出招</text>
                                     </view>
                                 </view>
@@ -215,7 +223,7 @@
                                     </view>
                                 </view>
 
-                                <text class="rps-move-title">{{ autoRps ? '倒计时结束后自动随机出拳' : '代新人出拳' }}</text>
+                                <text class="rps-move-title" :class="{ 'is-locked-tip': rpsHostMoveLocked && rpsChoiceRemainingSec > 0 }">{{ rpsMoveHintText }}</text>
                                 <view v-if="!autoRps" class="rps-move-grid">
                                     <view
                                         v-for="mv in RPS_HOST_MOVE_BUTTONS"
@@ -223,10 +231,12 @@
                                         class="rps-move-btn press-spring"
                                         :class="{
                                             'is-random': mv.key === 'random',
+                                            'is-locked': rpsPendingHostMove === mv.key && rpsChoiceRemainingSec > 0,
                                             'is-disabled': !canRpsHostMove || Boolean(busyAction)
                                         }"
                                         @tap="handleRpsHostMove(mv.key)"
                                     >
+                                        <text v-if="rpsPendingHostMove === mv.key && rpsChoiceRemainingSec > 0" class="rps-move-btn__badge">已暗锁</text>
                                         <text class="rps-move-btn__icon">{{ mv.icon }}</text>
                                         <text class="rps-move-btn__label">{{ mv.label }}</text>
                                     </view>
@@ -351,12 +361,6 @@
                                                 >
                                             </view>
                                             <text class="blessing-admin-row__content">{{ item.content }}</text>
-                                            <image
-                                                v-if="item.image_url"
-                                                class="blessing-admin-row__img"
-                                                :src="assetUrl(item.image_url)"
-                                                mode="aspectFill"
-                                            />
                                         </view>
                                         <view
                                             v-if="item.audit_status !== 'hidden'"
@@ -1320,14 +1324,6 @@
                                 />
                             </view>
                         </view>
-                        <view class="sheet-switch">
-                            <text class="field__label">允许宾客上传合影上墙</text>
-                            <view class="toggle-hit" @tap="roundForm.allow_photo = !roundForm.allow_photo">
-                                <view class="toggle press-spring" :class="{ 'is-on': roundForm.allow_photo }">
-                                    <view class="toggle__knob" />
-                                </view>
-                            </view>
-                        </view>
                     </template>
 
                     <text v-else-if="roundForm.game_type === 'light_together'" class="quiet">每人一束光，八成报名宾客送光后提示揭晓。无需奖品。</text>
@@ -1573,6 +1569,9 @@ const CONTROL_ERROR_TEXT: Record<string, string> = {
     CONTROL_BUSY: '操作太频繁，请稍后再试',
     DRAW_PICK_BUSY: '正在开奖中，请稍候',
     RPS_MOVE_BUSY: '正在开牌结算，请稍候',
+    STILL_CHOOSING: '盲选倒计时尚未结束，请等待倒计时完成',
+    AWAITING_HOST_MOVE: '盲选已截止，请点击出拳开牌',
+    STALE_INSTANCE: '小局状态已更新，请稍后重试',
     BLESSING_DRAW_BUSY: '正在抽取锦鲤，请稍候',
     ROUND_NOT_ACTIVE: '当前没有进行中的轮次',
     NOT_RUNNING: '当前不在摇动阶段',
@@ -1811,14 +1810,59 @@ const rpsSubRoundNo = computed(() => Number(gameState.value?.sub_round_no || 0))
 const rpsSubPhase = computed(() => String(gameState.value?.sub_phase || 'waiting'))
 const rpsSurvivorCount = computed(() => Number(gameState.value?.survivor_count || 0))
 const rpsChoiceCount = computed(() => Number(gameState.value?.choice_count || 0))
+const rpsChoiceEndMs = computed(() => Number(gameState.value?.choice_end_ms || 0))
+const rpsPendingHostMove = ref<string>('')
+const rpsChoiceRemainingSec = computed(() => {
+    if (rpsSubPhase.value !== 'choosing' || rpsChoiceEndMs.value <= 0) return 0
+    const rem = rpsChoiceEndMs.value - nowMs.value
+    return rem > 0 ? Math.ceil(rem / 1000) : 0
+})
+const rpsHostMoveLocked = computed(
+    () => Boolean(gameState.value?.host_move_locked) || Boolean(rpsPendingHostMove.value)
+)
+function rpsMoveLabel(move: string): string {
+    const m = String(move || '').toLowerCase()
+    if (m === 'rock') return '石头'
+    if (m === 'scissors') return '剪刀'
+    if (m === 'paper') return '布'
+    if (m === 'random') return '随机出拳'
+    return ''
+}
 const rpsSubPhaseLabel = computed(() => {
     const sp = rpsSubPhase.value
     if (phase.value === 'finished' || sp === 'finished') return '已决出王者'
-    if (sp === 'choosing') return '宾客盲选中'
+    if (sp === 'choosing') {
+        if (rpsChoiceEndMs.value > 0 && rpsChoiceRemainingSec.value <= 0) {
+            return rpsHostMoveLocked.value ? '自动开牌中' : '待新人出招'
+        }
+        return rpsHostMoveLocked.value ? '已暗锁·盲选中' : '宾客盲选中'
+    }
     if (sp === 'awaiting_host') return '待新人出招'
     if (sp === 'revealing') return '本局已揭晓'
     return '待开启猜拳'
 })
+const rpsMoveHintText = computed(() => {
+    if (autoRps.value) return '倒计时结束后自动随机出拳'
+    if (rpsSubPhase.value === 'choosing' && rpsChoiceRemainingSec.value > 0) {
+        if (rpsPendingHostMove.value) {
+            return `已暗锁「${rpsMoveLabel(rpsPendingHostMove.value)}」· ${rpsChoiceRemainingSec.value}s 后自动开牌（可改选）`
+        }
+        if (rpsHostMoveLocked.value) {
+            return `新人已暗锁出招 · ${rpsChoiceRemainingSec.value}s 后自动开牌`
+        }
+        return `盲选倒计时 ${rpsChoiceRemainingSec.value}s · 可提前暗锁，时间到自动开牌`
+    }
+    if (canRpsHostMove.value) return '盲选已截止 · 点击立即代新人出拳开牌'
+    return '代新人出拳'
+})
+watch(
+    () => [activeRoundId.value, rpsSubRoundNo.value, rpsSubPhase.value],
+    ([, , sp]) => {
+        if (sp !== 'choosing') {
+            rpsPendingHostMove.value = ''
+        }
+    }
+)
 const rpsStageSubSummary = computed(() =>
     rpsSubRoundNo.value > 0
         ? `第${rpsSubRoundNo.value}局 · 幸存${rpsSurvivorCount.value}人`
@@ -2548,12 +2592,22 @@ function startTick(): void {
     tickTimer = setInterval(() => {
         nowMs.value = Date.now() + serverOffsetMs.value
         const end = Number(gameState.value?.choice_end_ms)
-        if (autoRps.value && canRpsHostMove.value && !busyAction.value && end > 0 &&
-            nowMs.value >= end && nowMs.value - randomMoveSentAt > 2000) {
-            randomMoveSentAt = nowMs.value
-            handleRpsHostMove('random')
+        if (
+            canRpsHostMove.value &&
+            !busyAction.value &&
+            end > 0 &&
+            nowMs.value >= end &&
+            nowMs.value - randomMoveSentAt > 1500
+        ) {
+            if (autoRps.value) {
+                randomMoveSentAt = nowMs.value
+                handleRpsHostMove('random', true)
+            } else if (rpsHostMoveLocked.value) {
+                randomMoveSentAt = nowMs.value
+                handleRpsHostMove((rpsPendingHostMove.value as RpsMove | 'random') || 'random', true)
+            }
         }
-    }, 500)
+    }, 250)
 }
 
 function stopTick(): void {
@@ -3025,7 +3079,7 @@ function selectFormGameType(type: InteractGameType): void {
         roundForm.value.max_sub_rounds = String(defaults.max_sub_rounds ?? 8)
     } else if (type === 'blessing_wall') {
         roundForm.value.display_mode = (defaults.display_mode as BlessingDisplayMode) || 'mixed'
-        roundForm.value.allow_photo = Boolean(defaults.allow_photo ?? true)
+        roundForm.value.allow_photo = false
         roundForm.value.cooldown_sec = String(defaults.cooldown_sec ?? 5)
     }
 }
@@ -3053,7 +3107,7 @@ function openRoundSheet(): void {
         advance_rule: 'win_or_draw',
         max_sub_rounds: '8',
         display_mode: 'mixed',
-        allow_photo: true,
+        allow_photo: false,
         cooldown_sec: '5'
     }
     roundSheetVisible.value = true
@@ -3098,7 +3152,7 @@ function openEditRoundSheet(round: InteractRoundDto): void {
             cfg.display_mode === 'danmaku' || cfg.display_mode === 'card_wall'
                 ? cfg.display_mode
                 : 'mixed',
-        allow_photo: Boolean(cfg.allow_photo ?? true),
+        allow_photo: false,
         cooldown_sec: String(Number(cfg.cooldown_sec || 5))
     }
     roundSheetVisible.value = true
@@ -3304,6 +3358,25 @@ async function doControl(
             return false
         }
         haptic('medium')
+        if (action === 'rps_host_move' && ((res as any)?.deferred || (res as any)?.code === 'HOST_MOVE_LOCKED')) {
+            const locked = String((res as any)?.pending_host_move || extra.move || '')
+            rpsPendingHostMove.value = locked
+            if (res && typeof (res as any).game_state === 'object' && (res as any).game_state) {
+                gameState.value = { ...((res as any).game_state as Record<string, any>) }
+            }
+            toast.success(`已暗锁「${rpsMoveLabel(locked) || '出招'}」，倒计时结束自动开牌`)
+            return true
+        }
+        if (action === 'rps_host_move' && (res as any)?.code === 'ALREADY_REVEALED') {
+            rpsPendingHostMove.value = ''
+            if (res && typeof (res as any).game_state === 'object' && (res as any).game_state) {
+                gameState.value = { ...((res as any).game_state as Record<string, any>) }
+            }
+            return true
+        }
+        if (action === 'rps_host_move') {
+            rpsPendingHostMove.value = ''
+        }
         if (action === 'rps_host_move' && (res as any)?.revived) {
             toast.success('全员复活！请开启下一小局')
         } else {
@@ -3362,11 +3435,15 @@ function handleRpsNextSub(): void {
     void doControl('rps_next_sub', { round_id: Number(round.id) })
 }
 
-function handleRpsHostMove(move: RpsMove | 'random'): void {
+function handleRpsHostMove(move: RpsMove | 'random', autoReveal = false): void {
     if (!canRpsHostMove.value || busyAction.value) return
     const round = controlTargetRound.value || currentStageRound.value
     if (!round) return
-    void doControl('rps_host_move', { round_id: Number(round.id), sub_round_no: rpsSubRoundNo.value, move })
+    void doControl('rps_host_move', {
+        round_id: Number(round.id),
+        sub_round_no: rpsSubRoundNo.value,
+        ...(autoReveal ? { auto_reveal: 1 } : { move })
+    })
 }
 
 function handleBlessingStart(): void {
@@ -5739,6 +5816,11 @@ onUnload(() => {
     margin-top: 4rpx;
 }
 
+.rps-move-title.is-locked-tip {
+    color: var(--c-stage-gold-soft);
+    font-weight: var(--fw-semibold);
+}
+
 .rps-move-grid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -5746,6 +5828,7 @@ onUnload(() => {
 }
 
 .rps-move-btn {
+    position: relative;
     min-height: 112rpx;
     border-radius: var(--r-md);
     background: var(--c-stage-surface-2);
@@ -5759,6 +5842,25 @@ onUnload(() => {
 
 .rps-move-btn.is-random {
     background: var(--c-stage-gold-bg-strong);
+}
+
+.rps-move-btn.is-locked {
+    background: linear-gradient(155deg, rgba(234, 209, 157, 0.32) 0%, rgba(200, 160, 86, 0.2) 100%);
+    border: 2rpx solid var(--c-stage-gold-soft);
+    box-shadow: 0 0 22rpx rgba(219, 185, 119, 0.36);
+}
+
+.rps-move-btn__badge {
+    position: absolute;
+    top: -12rpx;
+    right: -6rpx;
+    padding: 2rpx 10rpx;
+    border-radius: var(--r-pill);
+    background: var(--c-stage-gold-grad);
+    color: var(--c-stage-on-gold);
+    font-size: 18rpx;
+    font-weight: var(--fw-semibold);
+    line-height: 1.3;
 }
 
 .rps-move-btn.is-disabled {

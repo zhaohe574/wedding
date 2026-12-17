@@ -71,6 +71,7 @@ class RpsKnockoutGameHandler implements InteractGameHandlerInterface
             'choice_count' => count($choices),
             'survivor_keys' => $survivorKeys,
             'host_move' => (string)($rawState['host_move'] ?? ''),
+            'host_move_locked' => trim((string)($rawState['pending_host_move'] ?? '')) !== '',
             'last_result' => is_array($rawState['last_result'] ?? null) ? $rawState['last_result'] : null,
             'revived_count' => (int)($rawState['revived_count'] ?? 0),
             'history' => is_array($rawState['history'] ?? null) ? array_values($rawState['history']) : [],
@@ -361,6 +362,7 @@ class RpsKnockoutGameHandler implements InteractGameHandlerInterface
                 'eliminated_at' => [],
                 'last_moves' => [],
                 'host_move' => '',
+                'pending_host_move' => '',
                 'last_result' => null,
                 'revived_count' => 0,
                 'history' => [],
@@ -387,6 +389,7 @@ class RpsKnockoutGameHandler implements InteractGameHandlerInterface
             $state['choice_end_ms'] = $nowMs + $choiceSec * 1000;
             $state['choices'] = [];
             $state['host_move'] = '';
+            $state['pending_host_move'] = '';
         }
 
         $store->setGameState($configId, $isRehearsal, $runInstanceId, $state);
@@ -479,16 +482,97 @@ class RpsKnockoutGameHandler implements InteractGameHandlerInterface
             }
 
             $state = $store->getGameState($configId, $isRehearsal, $runInstanceId);
-            if ($state === null || !in_array((string)($state['sub_phase'] ?? ''), ['choosing', 'awaiting_host'], true)) {
+            if ($state === null) {
+                throw new \RuntimeException('请先开启猜拳大逃杀小局');
+            }
+            if (isset($payload['sub_round_no']) && (int)$payload['sub_round_no'] > 0 && (int)$payload['sub_round_no'] !== (int)($state['sub_round_no'] ?? 0)) {
+                return ['ok' => false, 'code' => 'STALE_INSTANCE'];
+            }
+            $subPhase = (string)($state['sub_phase'] ?? '');
+            $isAutoReveal = !empty($payload['auto_reveal']);
+            if ($subPhase === 'revealing') {
+                if ($isAutoReveal) {
+                    return [
+                        'ok' => true,
+                        'code' => 'ALREADY_REVEALED',
+                        'idempotent' => true,
+                        'round_id' => $roundId,
+                        'run_instance_id' => $runInstanceId,
+                        'status' => 'running',
+                        'host_move' => (string)($state['host_move'] ?? ''),
+                        'game_type' => $this->getGameType(),
+                        'game_state' => self::projectPublicGameState($configId, $isRehearsal, $state),
+                    ];
+                }
+                throw new \RuntimeException('当前小局已开牌，请开启下一小局');
+            }
+            if (!in_array($subPhase, ['choosing', 'awaiting_host'], true)) {
                 throw new \RuntimeException('当前小局已开牌，请开启下一小局');
             }
 
-            if (isset($payload['sub_round_no']) && (int)$payload['sub_round_no'] !== (int)$state['sub_round_no']) {
-                return ['ok' => false, 'code' => 'STALE_INSTANCE'];
-            }
+            $choiceEndMs = (int)($state['choice_end_ms'] ?? 0);
             $auto = ($gameConfig['rules_version'] ?? 0) === 12 && ($gameConfig['host_mode'] ?? '') === 'auto_random';
-            if ($auto && $nowMs < (int)$state['choice_end_ms']) return ['ok' => false, 'code' => 'STILL_CHOOSING'];
-            $rawMove = $auto ? 'random' : strtolower(trim((string)($payload['move'] ?? 'random')));
+            $isChoosingWindow = $subPhase === 'choosing' && $choiceEndMs > 0 && $nowMs < $choiceEndMs;
+            if ($isChoosingWindow) {
+                if ($auto) {
+                    return [
+                        'ok' => false,
+                        'code' => 'STILL_CHOOSING',
+                        'choice_end_ms' => $choiceEndMs,
+                        'remaining_ms' => max(0, $choiceEndMs - $nowMs),
+                    ];
+                }
+                $pendingRaw = strtolower(trim((string)($payload['move'] ?? 'random')));
+                if ($pendingRaw === '') {
+                    $pendingRaw = 'random';
+                }
+                if ($pendingRaw !== 'random' && !in_array($pendingRaw, self::VALID_MOVES, true)) {
+                    throw new \RuntimeException('无效的主持人出招: ' . $pendingRaw);
+                }
+                $state['pending_host_move'] = $pendingRaw;
+                $store->setGameState($configId, $isRehearsal, $runInstanceId, $state);
+                $publicState = self::projectPublicGameState($configId, $isRehearsal, $state);
+                $meta = $store->getRoomMeta($configId, $isRehearsal);
+                WeddingInteractService::publishRoomEvent($configId, $isRehearsal, 'game_event', [
+                    'round_id' => $roundId,
+                    'run_instance_id' => $runInstanceId,
+                    'status' => 'running',
+                    'state_rev' => (int)($meta['state_rev'] ?? 0),
+                    'meta' => $meta,
+                    'game_type' => $this->getGameType(),
+                    'game_config' => $gameConfig,
+                    'game_event' => 'rps_host_locked',
+                    'game_state' => $publicState,
+                    'sub_state' => $publicState,
+                ], $redis);
+
+                return [
+                    'ok' => true,
+                    'code' => 'HOST_MOVE_LOCKED',
+                    'deferred' => true,
+                    'round_id' => $roundId,
+                    'run_instance_id' => $runInstanceId,
+                    'status' => 'running',
+                    'pending_host_move' => $pendingRaw,
+                    'choice_end_ms' => $choiceEndMs,
+                    'remaining_ms' => max(0, $choiceEndMs - $nowMs),
+                    'game_type' => $this->getGameType(),
+                    'game_state' => $publicState,
+                ];
+            }
+
+            $lockedMove = strtolower(trim((string)($state['pending_host_move'] ?? '')));
+            if ($auto) {
+                $rawMove = 'random';
+            } elseif ($isAutoReveal) {
+                if ($lockedMove === '') {
+                    return ['ok' => false, 'code' => 'AWAITING_HOST_MOVE'];
+                }
+                $rawMove = $lockedMove;
+            } else {
+                $passedMove = strtolower(trim((string)($payload['move'] ?? '')));
+                $rawMove = $passedMove !== '' ? $passedMove : ($lockedMove !== '' ? $lockedMove : 'random');
+            }
             if ($rawMove === 'random' || $rawMove === '') {
                 $hostMove = self::VALID_MOVES[random_int(0, 2)];
             } elseif (in_array($rawMove, self::VALID_MOVES, true)) {
@@ -496,6 +580,7 @@ class RpsKnockoutGameHandler implements InteractGameHandlerInterface
             } else {
                 throw new \RuntimeException('无效的主持人出招: ' . $rawMove);
             }
+            $state['pending_host_move'] = '';
 
             $advanceRule = (string)($gameConfig['advance_rule'] ?? 'win_or_draw');
             $maxSubRounds = max(2, min(15, (int)($gameConfig['max_sub_rounds'] ?? 8)));

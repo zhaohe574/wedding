@@ -789,9 +789,6 @@
                             </el-radio-group>
                         </el-form-item>
                         <div class="interact__form-row">
-                            <el-form-item label="允许照片上墙">
-                                <el-switch v-model="roundForm.blessing_allow_photo" />
-                            </el-form-item>
                             <el-form-item label="发送冷却（2~30 秒）">
                                 <el-input-number
                                     v-model="roundForm.blessing_cooldown_sec"
@@ -914,24 +911,11 @@
                         </div>
                     </template>
                 </el-table-column>
-                <el-table-column label="祝福内容" min-width="200">
+                <el-table-column label="祝福内容" min-width="240">
                     <template #default="{ row }">
                         <span v-if="row.content" class="interact__blessing-content">
                             {{ row.content }}
                         </span>
-                        <span v-else class="interact__cell-muted">（纯图片祝福）</span>
-                    </template>
-                </el-table-column>
-                <el-table-column label="合影" width="76" align="center">
-                    <template #default="{ row }">
-                        <el-image
-                            v-if="row.image_url"
-                            :src="row.image_url"
-                            :preview-src-list="[row.image_url]"
-                            fit="cover"
-                            preview-teleported
-                            class="interact__blessing-thumb"
-                        />
                         <span v-else class="interact__cell-muted">—</span>
                     </template>
                 </el-table-column>
@@ -1165,7 +1149,7 @@ const roundForm = reactive({
     rps_max_sub_rounds: 8,
     rps_host_mode: 'manual' as 'manual' | 'auto_random',
     // blessing_wall
-    blessing_allow_photo: true,
+    blessing_allow_photo: false,
     blessing_display_mode: 'mixed' as 'danmaku' | 'card_wall' | 'mixed',
     blessing_cooldown_sec: 5,
     blessing_preset_blessings: [] as string[]
@@ -2067,8 +2051,7 @@ const applyGameConfigToForm = (gameType: InteractGameType, rawConfig?: Record<st
             break
         }
         case 'blessing_wall': {
-            roundForm.blessing_allow_photo =
-                merged.allow_photo !== undefined ? Boolean(merged.allow_photo) : true
+            roundForm.blessing_allow_photo = false
             const displayMode = String(merged.display_mode || 'mixed')
             roundForm.blessing_display_mode =
                 displayMode === 'danmaku' || displayMode === 'card_wall' ? displayMode : 'mixed'
@@ -2123,7 +2106,7 @@ const buildGameConfigPayload = (): Record<string, any> => {
             }
         case 'blessing_wall':
             return {
-                allow_photo: Boolean(roundForm.blessing_allow_photo),
+                allow_photo: false,
                 display_mode: roundForm.blessing_display_mode,
                 cooldown_sec: Math.max(2, Math.min(30, Math.round(Number(roundForm.blessing_cooldown_sec) || 5))),
                 preset_blessings: roundForm.blessing_preset_blessings.length

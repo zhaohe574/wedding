@@ -228,7 +228,7 @@ export const INTERACT_GAME_META: Record<InteractGameType, InteractGameMeta> = {
         type: 'blessing_wall',
         label: '浪漫祝福弹幕墙',
         shortLabel: '祝福弹幕墙',
-        subtitle: '祝福语与合影安全上墙，主持人随时定格弹幕抓锦鲤',
+        subtitle: '宾客实时送上新婚祝福，主持人随时定格弹幕抓锦鲤',
         sceneTag: '入场暖场',
         engineKind: 'stream_wall',
         defaultDurationSec: 0,
@@ -296,7 +296,7 @@ export function getDefaultInteractGameConfig(raw: unknown): Record<string, unkno
             }
         case 'blessing_wall':
             return {
-                allow_photo: true,
+                allow_photo: false,
                 display_mode: 'mixed',
                 cooldown_sec: 5,
                 preset_blessings: [...DEFAULT_BLESSING_PRESETS]

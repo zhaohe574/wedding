@@ -3,31 +3,36 @@
         class="rain-stage"
         :class="[
             `is-${rainTheme}`,
-            { 'is-light': isLightTheme, 'is-compact': compact }
+            { 'is-light': isLightTheme, 'is-compact': compact, 'is-rush': isGoldenRush }
         ]"
     >
-        <!-- 下落红包 / 喜糖氛围粒子层（纯 CSS GPU 动画，不干扰榜单清晰度） -->
+        <!-- 下落红包 / 喜糖精美艺术精灵氛围层（透明 PNG + drop-shadow，零干扰榜单清晰度） -->
         <div class="rain-backdrop" aria-hidden="true">
             <span
                 v-for="item in rainParticles"
                 :key="item.id"
                 class="rain-drop"
-                :class="`rain-drop--${item.variant}`"
+                :class="[`rain-drop--${item.variant}`, `is-${item.kind}`]"
                 :style="item.style"
             >
-                <span v-if="rainTheme === 'red_packet'" class="drop-envelope">
-                    <span class="drop-envelope__seal">{{ item.symbol }}</span>
-                </span>
-                <span v-else class="drop-candy" :class="`is-hue-${item.hue}`">
-                    <span class="drop-candy__core" />
-                </span>
+                <img
+                    class="rain-drop__img"
+                    :src="item.src"
+                    alt=""
+                    decoding="async"
+                />
             </span>
         </div>
 
-        <!-- 顶部超级金蛋 / 喜糖爆击金光快报 -->
+        <!-- 顶部超级金喜蛋爆击快报 -->
         <Transition name="jackpot-pop">
             <div v-if="latestJackpot" :key="latestJackpot.id" class="jackpot-banner" role="status" aria-live="polite">
-                <span class="jackpot-banner__burst" aria-hidden="true">✦</span>
+                <img
+                    class="jackpot-banner__egg"
+                    :src="superEggImg"
+                    alt=""
+                    aria-hidden="true"
+                />
                 <div class="jackpot-banner__avatar">
                     <img
                         v-if="canRenderImg(latestJackpot.display_avatar)"
@@ -39,9 +44,7 @@
                 </div>
                 <div class="jackpot-banner__copy">
                     <span class="jackpot-banner__name">{{ latestJackpot.display_nickname }}</span>
-                    <span class="jackpot-banner__event">
-                        接住了金喜蛋
-                    </span>
+                    <span class="jackpot-banner__event">接住了璀璨金喜蛋</span>
                 </div>
                 <span class="jackpot-banner__bonus">+{{ latestJackpot.bonus }} 福气</span>
             </div>
@@ -57,7 +60,7 @@
                 <div class="rain-head__sub">
                     <span v-if="prizeName" class="rain-prize">奖品 · {{ prizeName }}</span>
                     <span class="rain-rule-chip">连击 ×2（{{ comboThreshold }}连）</span>
-                    <span v-if="enableBomb" class="rain-rule-chip">避开柠檬</span>
+                    <span v-if="enableBomb" class="rain-rule-chip">避开酸柠檬</span>
                 </div>
             </div>
 
@@ -65,7 +68,8 @@
                 <span v-if="phase === 'draining' || phase === 'settling'" class="rain-status-badge">
                     {{ phase === 'settling' ? '正在结算' : '停止点击 · 统计中' }}
                 </span>
-                <div class="rain-timer">
+                <div class="rain-timer" :class="{ 'is-rush': isGoldenRush }">
+                    <span v-if="isGoldenRush" class="rain-timer__rush-tag">黄金雨</span>
                     <span class="rain-timer__num">{{ remainingSeconds }}</span>
                     <span class="rain-timer__unit">秒</span>
                 </div>
@@ -80,15 +84,31 @@
         <div class="rain-meta">
             <span>已加入 {{ joinedCount }} 人</span>
             <span v-if="gameConfig?.rules_version === 12">全场最高连击 · {{ maxCombo || 0 }}</span>
-            <span v-if="remainingMs <= 8000">黄金雨</span>
+            <span v-if="isGoldenRush" class="rain-meta__rush">✦ 最后 8 秒黄金雨暴击时刻</span>
         </div>
 
         <!-- Top 10 实时福气榜 -->
         <div class="rain-board">
             <div v-if="topRows.length === 0" class="rain-empty">
-                <div class="rain-empty__icon">囍</div>
+                <div class="rain-empty__showcase" aria-hidden="true">
+                    <img
+                        class="rain-empty__sprite is-side"
+                        :src="rainTheme === 'wedding_candy' ? weddingCandyImg : redPacketImg"
+                        alt=""
+                    />
+                    <img
+                        class="rain-empty__sprite is-center"
+                        :src="superEggImg"
+                        alt=""
+                    />
+                    <img
+                        class="rain-empty__sprite is-side"
+                        :src="goldIngotImg"
+                        alt=""
+                    />
+                </div>
                 <div class="rain-empty__text">
-                    {{ rainTheme === 'wedding_candy' ? '宾客点落喜糖后，实时福气榜将在这里展开' : '宾客点落红包后，实时福气榜将在这里展开' }}
+                    {{ rainTheme === 'wedding_candy' ? '宾客轻点漫天喜糖，实时福气榜即将揭晓' : '宾客轻点漫天红包，实时福气榜即将揭晓' }}
                 </div>
             </div>
 
@@ -130,6 +150,11 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import goldIngotImg from '@/assets/images/rain/gold-ingot.png'
+import redPacketImg from '@/assets/images/rain/red-packet.png'
+import sourLemonImg from '@/assets/images/rain/sour-lemon.png'
+import superEggImg from '@/assets/images/rain/super-egg.png'
+import weddingCandyImg from '@/assets/images/rain/wedding-candy.png'
 import type { RainJackpotNotice, RedPacketRainTheme, ScreenTopRow } from '~/utils/wedding-screen-protocol'
 
 const props = withDefaults(
@@ -203,6 +228,8 @@ const remainingSeconds = computed(() => {
     return Math.ceil(ms / 1000)
 })
 
+const isGoldenRush = computed(() => props.remainingMs > 0 && props.remainingMs <= 8000)
+
 const maxTrackScore = computed(() => {
     let max = 1
     for (const row of props.topRows || []) {
@@ -218,20 +245,36 @@ function trackRatio(score: number): number {
     return Math.min(1, Math.max(0.04, ratio))
 }
 
-// 确定性粒子分布（零随机数 SSR hydration 差异，18 个轻量节点保 60fps）
+// 确定性氛围精灵分布（零随机数 SSR hydration 差异，18 个轻量 GPU 合成节点）
 const rainParticles = computed(() => {
-    const symbols = ['福', '囍', '吉', '福', '囍']
+    const baseSrc = rainTheme.value === 'wedding_candy' ? weddingCandyImg : redPacketImg
     return Array.from({ length: 18 }, (_, i) => {
-        const leftPct = ((i * 19 + 7) % 94) + 3
-        const durationSec = 5.4 + (i % 5) * 1.15
-        const delaySec = -((i * 0.73) % durationSec)
-        const scale = 0.72 + (i % 4) * 0.14
-        const driftDeg = (i % 2 === 0 ? 1 : -1) * (8 + (i % 3) * 6)
+        const leftPct = ((i * 19 + 5) % 94) + 3
+        const durationSec = 5.6 + (i % 5) * 1.15
+        const delaySec = -((i * 0.77) % durationSec)
+        const scale = 0.76 + (i % 4) * 0.14
+        const driftDeg = (i % 2 === 0 ? 1 : -1) * (10 + (i % 3) * 6)
+        const kind =
+            i % 9 === 0
+                ? 'super'
+                : i % 4 === 0
+                  ? 'gold'
+                  : enableBomb.value && i === 13
+                    ? 'bomb'
+                    : 'normal'
+        const src =
+            kind === 'super'
+                ? superEggImg
+                : kind === 'gold'
+                  ? goldIngotImg
+                  : kind === 'bomb'
+                    ? sourLemonImg
+                    : baseSrc
         return {
             id: i,
+            kind,
+            src,
             variant: i % 3 === 0 ? 'lg' : i % 3 === 1 ? 'md' : 'sm',
-            hue: (i % 4) + 1,
-            symbol: symbols[i % symbols.length],
             style: {
                 left: `${leftPct}%`,
                 animationDuration: `${durationSec.toFixed(2)}s`,
@@ -253,121 +296,57 @@ const rainParticles = computed(() => {
     flex-direction: column;
     gap: clamp(6px, 1.1vh, 14px);
     overflow: hidden;
+    isolation: isolate;
 }
 
-/* ---------------- 下落红包 / 喜糖氛围层 ---------------- */
+/* ---------------- 下落红包 / 喜糖艺术精灵氛围层 ---------------- */
 
 .rain-backdrop {
     position: absolute;
-    inset: -16px 0 0;
+    inset: -20px 0 0;
     pointer-events: none;
     overflow: hidden;
     z-index: 0;
+    contain: layout style paint;
 }
 
 .rain-drop {
     position: absolute;
-    top: -12%;
-    opacity: 0.42;
+    top: -14%;
+    opacity: 0.48;
     animation: rainFall linear infinite;
     will-change: transform;
 }
 
+.is-rush .rain-drop {
+    opacity: 0.62;
+}
+
 .is-light .rain-drop {
-    opacity: 0.34;
+    opacity: 0.42;
 }
 
-.drop-envelope {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: clamp(22px, 2.2vw, 36px);
-    height: clamp(28px, 2.9vw, 46px);
-    border-radius: 6px;
-    background: linear-gradient(155deg, #e53935 0%, #9b111e 100%);
-    border: 1px solid rgba(255, 224, 140, 0.72);
-    box-shadow: 0 6px 14px rgba(0, 0, 0, 0.22);
-    position: relative;
+.rain-drop__img {
+    display: block;
+    width: clamp(34px, 3.6vw, 62px);
+    height: clamp(34px, 3.6vw, 62px);
+    object-fit: contain;
+    filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.34));
 }
 
-.drop-envelope::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 36%;
-    border-bottom: 1px solid rgba(255, 224, 140, 0.56);
-    border-radius: 5px 5px 50% 50%;
-    background: rgba(255, 110, 90, 0.24);
+.rain-drop.is-super .rain-drop__img {
+    width: clamp(42px, 4.4vw, 76px);
+    height: clamp(42px, 4.4vw, 76px);
+    filter: drop-shadow(0 6px 18px rgba(251, 191, 36, 0.56));
 }
 
-.drop-envelope__seal {
-    width: clamp(12px, 1.2vw, 18px);
-    height: clamp(12px, 1.2vw, 18px);
-    border-radius: 50%;
-    background: linear-gradient(135deg, #ffe59e 0%, #e0ab46 100%);
-    color: #7c1818;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: clamp(8px, 0.75vw, 11px);
-    font-weight: 900;
+.rain-drop.is-gold .rain-drop__img {
+    width: clamp(38px, 4vw, 68px);
+    height: clamp(38px, 4vw, 68px);
+    filter: drop-shadow(0 6px 16px rgba(245, 158, 11, 0.44));
 }
 
-.drop-candy {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: clamp(26px, 2.6vw, 40px);
-    height: clamp(16px, 1.6vw, 24px);
-}
-
-.drop-candy::before,
-.drop-candy::after {
-    content: '';
-    position: absolute;
-    width: 8px;
-    height: 12px;
-    border-radius: 2px;
-    background: currentColor;
-    opacity: 0.76;
-}
-
-.drop-candy::before {
-    left: 0;
-    clip-path: polygon(0 0, 100% 50%, 0 100%);
-}
-
-.drop-candy::after {
-    right: 0;
-    clip-path: polygon(100% 0, 0 50%, 100% 100%);
-}
-
-.drop-candy__core {
-    width: 62%;
-    height: 100%;
-    border-radius: 999px;
-    background: currentColor;
-    border: 1px solid rgba(255, 255, 255, 0.55);
-    box-shadow: inset 0 2px 6px rgba(255, 255, 255, 0.4);
-}
-
-.drop-candy.is-hue-1 {
-    color: #f472b6;
-}
-.drop-candy.is-hue-2 {
-    color: #f6c453;
-}
-.drop-candy.is-hue-3 {
-    color: #fb7185;
-}
-.drop-candy.is-hue-4 {
-    color: #c084fc;
-}
-
-/* ---------------- 顶部爆金蛋快报 ---------------- */
+/* ---------------- 顶部爆金喜蛋快报 ---------------- */
 
 .jackpot-banner {
     position: absolute;
@@ -380,17 +359,20 @@ const rainParticles = computed(() => {
     gap: clamp(8px, 1vw, 14px);
     padding: clamp(6px, 0.8vh, 10px) clamp(14px, 1.8vw, 24px);
     border-radius: 999px;
-    background: linear-gradient(135deg, rgba(168, 22, 38, 0.94) 0%, rgba(120, 44, 12, 0.96) 100%);
+    background: linear-gradient(135deg, rgba(168, 22, 38, 0.96) 0%, rgba(120, 44, 12, 0.96) 100%);
     border: 2px solid #ffe18f;
-    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.42), 0 0 28px rgba(255, 215, 110, 0.55);
+    box-shadow: 0 14px 38px rgba(0, 0, 0, 0.44), 0 0 32px rgba(255, 215, 110, 0.58);
     color: #fff8e8;
-    max-width: min(90%, 720px);
+    max-width: min(90%, 760px);
     pointer-events: none;
 }
 
-.jackpot-banner__burst {
-    font-size: clamp(14px, 1.5vw, 22px);
-    color: #ffe18f;
+.jackpot-banner__egg {
+    width: clamp(26px, 2.8vw, 42px);
+    height: clamp(26px, 2.8vw, 42px);
+    object-fit: contain;
+    filter: drop-shadow(0 2px 8px rgba(255, 225, 143, 0.65));
+    flex-shrink: 0;
 }
 
 .jackpot-banner__avatar {
@@ -439,7 +421,7 @@ const rainParticles = computed(() => {
 }
 
 .jackpot-banner__bonus {
-    padding: 3px 10px;
+    padding: 3px 12px;
     border-radius: 999px;
     background: linear-gradient(135deg, #ffe59e 0%, #f3b848 100%);
     color: #421700;
@@ -556,11 +538,22 @@ const rainParticles = computed(() => {
 .rain-timer {
     display: inline-flex;
     align-items: baseline;
-    gap: 4px;
+    gap: 6px;
     padding: 4px 14px;
     border-radius: 14px;
     background: var(--stage-surface-pill);
     border: 1px solid var(--stage-border);
+}
+
+.rain-timer.is-rush {
+    border-color: var(--stage-gold-strong);
+    box-shadow: 0 0 24px var(--stage-glow);
+}
+
+.rain-timer__rush-tag {
+    font-size: clamp(10px, 0.9vw, 14px);
+    font-weight: 800;
+    color: var(--stage-gold-strong);
 }
 
 .rain-timer__num {
@@ -602,6 +595,11 @@ const rainParticles = computed(() => {
     flex-shrink: 0;
 }
 
+.rain-meta__rush {
+    color: var(--stage-gold-strong);
+    font-weight: 800;
+}
+
 /* ---------------- Top 10 福气榜 ---------------- */
 
 .rain-board {
@@ -617,22 +615,46 @@ const rainParticles = computed(() => {
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 12px;
-    border-radius: 18px;
+    gap: 18px;
+    border-radius: 22px;
     background: var(--stage-surface-card);
-    border: 1px dashed var(--stage-border);
-    padding: 24px;
+    border: 1px solid var(--stage-border);
+    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.24);
+    padding: 28px;
     text-align: center;
 }
 
-.rain-empty__icon {
-    font-size: clamp(36px, 4.2vw, 64px);
-    line-height: 1;
+.rain-empty__showcase {
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    gap: clamp(12px, 2vw, 28px);
+}
+
+.rain-empty__sprite {
+    object-fit: contain;
+    filter: drop-shadow(0 12px 22px rgba(0, 0, 0, 0.34));
+}
+
+.rain-empty__sprite.is-side {
+    width: clamp(54px, 5.8vw, 96px);
+    height: clamp(54px, 5.8vw, 96px);
+    transform: rotate(-8deg);
+}
+
+.rain-empty__sprite.is-side:last-child {
+    transform: rotate(8deg);
+}
+
+.rain-empty__sprite.is-center {
+    width: clamp(72px, 7.6vw, 126px);
+    height: clamp(72px, 7.6vw, 126px);
+    filter: drop-shadow(0 12px 28px rgba(245, 158, 11, 0.45));
 }
 
 .rain-empty__text {
-    font-size: clamp(14px, 1.4vw, 22px);
-    font-weight: 600;
+    font-size: clamp(14px, 1.45vw, 22px);
+    font-weight: 700;
     color: var(--stage-text-dim);
 }
 
@@ -640,7 +662,7 @@ const rainParticles = computed(() => {
     flex: 1;
     min-height: 0;
     display: grid;
-    grid-template-rows: repeat(3,minmax(0,1.7fr)) repeat(7,minmax(0,1fr));
+    grid-template-rows: repeat(3, minmax(0, 1.7fr)) repeat(7, minmax(0, 1fr));
     gap: clamp(4px, 0.65vh, 8px);
 }
 
@@ -653,12 +675,14 @@ const rainParticles = computed(() => {
     border-radius: clamp(8px, 0.9vw, 14px);
     background: var(--stage-track-base);
     border: 1px solid var(--stage-border-subtle);
+    backdrop-filter: blur(8px);
     min-height: 0;
 }
 
 .rain-track--rank-1 {
     background: var(--stage-track-1);
     border-color: var(--stage-border);
+    box-shadow: inset 4px 0 var(--stage-gold);
 }
 .rain-track--rank-2 {
     background: var(--stage-track-2);
@@ -771,8 +795,8 @@ const rainParticles = computed(() => {
         transition: none;
     }
 }
-.rain-track:nth-child(-n+3) .rain-track__score-num { font-size:3.6vh; }
-.rain-track:nth-child(-n+3) .rain-track__name { font-size:2.8vh; }
-.rain-track:nth-child(n+4) .rain-track__avatar { width:3vh; height:3vh; }
-.rain-track:nth-child(n+4) { opacity:.78; }
+.rain-track:nth-child(-n+3) .rain-track__score-num { font-size: 3.6vh; }
+.rain-track:nth-child(-n+3) .rain-track__name { font-size: 2.8vh; }
+.rain-track:nth-child(n+4) .rain-track__avatar { width: 3vh; height: 3vh; }
+.rain-track:nth-child(n+4) { opacity: 0.78; }
 </style>

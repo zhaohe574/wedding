@@ -230,7 +230,6 @@ export function formatRoundSpecText(round: InteractRoundDto): string {
             mixed: '混合墙'
         }
         parts.push(modeMap[String(cfg.display_mode || 'mixed')] || '混合墙')
-        if (cfg.allow_photo) parts.push('可发合影')
     } else if (!meta.isUntimed) {
         parts.push(`${round.duration_sec}秒`)
     } else {
@@ -429,10 +428,8 @@ export function validateRoundForm(input: {
         const rawMode = String(input.display_mode ?? baseCfg.display_mode ?? 'mixed')
         const displayMode: BlessingDisplayMode =
             rawMode === 'danmaku' || rawMode === 'card_wall' ? rawMode : 'mixed'
-        const allowPhoto =
-            typeof input.allow_photo === 'boolean' ? input.allow_photo : Boolean(baseCfg.allow_photo ?? true)
         gameConfig = {
-            allow_photo: allowPhoto,
+            allow_photo: false,
             display_mode: displayMode,
             cooldown_sec: cooldownSec,
             preset_blessings: Array.isArray(baseCfg.preset_blessings) ? baseCfg.preset_blessings : []

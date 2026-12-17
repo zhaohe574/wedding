@@ -113,38 +113,54 @@
                         </button>
                     </div>
 
+                    <div
+                        v-if="selectedRoundGameConfig.rules_version !== 12 || selectedRoundGameConfig.host_mode !== 'auto_random'"
+                        class="rps-move-hint"
+                        :class="{ 'is-locked': rpsHostMoveLocked && rpsChoiceRemainingSec > 0 }"
+                    >
+                        {{ rpsMoveHintText }}
+                    </div>
+
                     <div v-if="selectedRoundGameConfig.rules_version !== 12 || selectedRoundGameConfig.host_mode !== 'auto_random'" class="rps-move-grid">
                         <button
                             type="button"
                             class="btn btn--rps-move"
+                            :class="{ 'is-locked': rpsPendingHostMove === 'rock' && rpsChoiceRemainingSec > 0 }"
                             :disabled="!canRpsHostMove || controlBusy !== ''"
                             @click="runControl('rps_host_move', { move: 'rock' })"
                         >
                             ⬡ 石头
+                            <span v-if="rpsPendingHostMove === 'rock' && rpsChoiceRemainingSec > 0" class="rps-lock-tag">已暗锁</span>
                         </button>
                         <button
                             type="button"
                             class="btn btn--rps-move"
+                            :class="{ 'is-locked': rpsPendingHostMove === 'scissors' && rpsChoiceRemainingSec > 0 }"
                             :disabled="!canRpsHostMove || controlBusy !== ''"
                             @click="runControl('rps_host_move', { move: 'scissors' })"
                         >
                             ✂︎ 剪刀
+                            <span v-if="rpsPendingHostMove === 'scissors' && rpsChoiceRemainingSec > 0" class="rps-lock-tag">已暗锁</span>
                         </button>
                         <button
                             type="button"
                             class="btn btn--rps-move"
+                            :class="{ 'is-locked': rpsPendingHostMove === 'paper' && rpsChoiceRemainingSec > 0 }"
                             :disabled="!canRpsHostMove || controlBusy !== ''"
                             @click="runControl('rps_host_move', { move: 'paper' })"
                         >
                             ▤ 布
+                            <span v-if="rpsPendingHostMove === 'paper' && rpsChoiceRemainingSec > 0" class="rps-lock-tag">已暗锁</span>
                         </button>
                         <button
                             type="button"
                             class="btn btn--rps-move is-random"
+                            :class="{ 'is-locked': rpsPendingHostMove === 'random' && rpsChoiceRemainingSec > 0 }"
                             :disabled="!canRpsHostMove || controlBusy !== ''"
                             @click="runControl('rps_host_move', { move: 'random' })"
                         >
                             ◇ 随机出招
+                            <span v-if="rpsPendingHostMove === 'random' && rpsChoiceRemainingSec > 0" class="rps-lock-tag">已暗锁</span>
                         </button>
                     </div>
 
@@ -205,7 +221,6 @@
                                 <div class="blessing-mod__copy">
                                     <span class="blessing-mod__author">{{ item.display_nickname }}</span>
                                     <span class="blessing-mod__text">
-                                        <span v-if="item.image_url" class="blessing-mod__photo-tag">[图]</span>
                                         {{ item.content }}
                                     </span>
                                 </div>
@@ -967,10 +982,6 @@
                                 <span class="form-field__label">发言冷却（2~30秒）</span>
                                 <input v-model.number="roundForm.cooldown_sec" type="number" min="2" max="30" class="input" />
                             </label>
-                            <label class="form-check form-check--box">
-                                <input v-model="roundForm.allow_photo" type="checkbox" />
-                                <span>允许照片上墙</span>
-                            </label>
                         </div>
                     </div>
 
@@ -1321,15 +1332,60 @@ const rpsGameState = computed<Record<string, any>>(() => {
 const rpsSubRoundNo = computed(() => Math.max(0, Number(rpsGameState.value.sub_round_no || 0)))
 const rpsSubPhase = computed(() => String(rpsGameState.value.sub_phase || '').toLowerCase())
 const rpsSurvivorCount = computed(() => Math.max(0, Number(rpsGameState.value.survivor_count || 0)))
+const drawerNowMs = ref(Date.now())
+const rpsPendingHostMove = ref('')
+const rpsChoiceEndMs = computed(() => Math.max(0, Number(rpsGameState.value.choice_end_ms || 0)))
+const rpsChoiceRemainingSec = computed(() => {
+    if (rpsSubPhase.value !== 'choosing' || rpsChoiceEndMs.value <= 0) return 0
+    const rem = rpsChoiceEndMs.value - drawerNowMs.value
+    return rem > 0 ? Math.ceil(rem / 1000) : 0
+})
+const rpsHostMoveLocked = computed(
+    () => Boolean(rpsGameState.value.host_move_locked) || Boolean(rpsPendingHostMove.value)
+)
+function rpsMoveLabel(move: string): string {
+    const m = String(move || '').toLowerCase()
+    if (m === 'rock') return '石头'
+    if (m === 'scissors') return '剪刀'
+    if (m === 'paper') return '布'
+    if (m === 'random') return '随机出招'
+    return ''
+}
 const rpsSubPhaseLabel = computed(() => {
+    if (rpsSubPhase.value === 'choosing') {
+        if (rpsChoiceEndMs.value > 0 && rpsChoiceRemainingSec.value <= 0) {
+            return rpsHostMoveLocked.value ? '自动开牌中' : '等新人出招'
+        }
+        return rpsHostMoveLocked.value ? `已暗锁 · 剩 ${rpsChoiceRemainingSec.value}s` : `盲选倒计时 ${rpsChoiceRemainingSec.value}s`
+    }
     const map: Record<string, string> = {
-        choosing: '盲选倒计时',
         awaiting_host: '等新人出招',
         revealing: '开牌揭晓',
         finished: '已决出王者'
     }
     return map[rpsSubPhase.value] || '待开局'
 })
+const rpsMoveHintText = computed(() => {
+    if (rpsSubPhase.value === 'choosing' && rpsChoiceRemainingSec.value > 0) {
+        if (rpsPendingHostMove.value) {
+            return `已暗锁「${rpsMoveLabel(rpsPendingHostMove.value)}」· ${rpsChoiceRemainingSec.value} 秒后自动开牌（可改选）`
+        }
+        if (rpsHostMoveLocked.value) {
+            return `新人已暗锁出招 · ${rpsChoiceRemainingSec.value} 秒后自动开牌`
+        }
+        return `宾客盲选倒计时 ${rpsChoiceRemainingSec.value}s · 提前点击仅暗锁，时间到自动开牌`
+    }
+    if (canRpsHostMove.value) return '盲选已截止 · 点击立即出拳开牌'
+    return '开始猜拳后可在此代新人出招'
+})
+watch(
+    () => [activeRoundId.value, rpsSubRoundNo.value, rpsSubPhase.value],
+    ([, , sp]) => {
+        if (sp !== 'choosing') {
+            rpsPendingHostMove.value = ''
+        }
+    }
+)
 
 const canRpsStart = computed(() => {
     if (isActivePhase.value || controlBusy.value !== '') return false
@@ -1547,7 +1603,16 @@ async function runControl(action: string, extra: Record<string, unknown> = {}) {
             if (res && typeof res === 'object') {
                 emit('game-control-result', action, res)
             }
-            emit('notice', controlSuccessMessage(action), 'success')
+            if (action === 'rps_host_move' && (res?.deferred || res?.code === 'HOST_MOVE_LOCKED')) {
+                const locked = String(res?.pending_host_move || extra.move || '')
+                rpsPendingHostMove.value = locked
+                emit('notice', `已暗锁「${rpsMoveLabel(locked) || '出招'}」，倒计时结束自动开牌`, 'success')
+            } else if (action === 'rps_host_move' && res?.code === 'ALREADY_REVEALED') {
+                rpsPendingHostMove.value = ''
+            } else {
+                if (action === 'rps_host_move') rpsPendingHostMove.value = ''
+                emit('notice', controlSuccessMessage(action), 'success')
+            }
         }
     } catch (error) {
         emit('notice', error instanceof Error ? error.message : '控场操作失败', 'error')
@@ -1582,6 +1647,9 @@ function controlErrorMessage(code: string) {
         CONTROL_BUSY: '操作繁忙，请稍后重试',
         ROUND_ALREADY_ACTIVE: '当前已有进行中的轮次',
         ROUND_NOT_ACTIVE: '轮次已不在活跃状态',
+        STILL_CHOOSING: '盲选倒计时尚未结束，请等待倒计时结束',
+        AWAITING_HOST_MOVE: '盲选已截止，请点击出拳开牌',
+        STALE_INSTANCE: '小局状态已同步，请重试',
         NOT_RUNNING: '当前不在比赛中',
         ALREADY_FINISHED: '本轮已完成开奖',
         SETTLE_WINDOW_NOT_REACHED: '尚未到达结算时间窗口',
@@ -1932,7 +2000,7 @@ const roundForm = reactive({
     // blessing_wall
     display_mode: 'mixed' as BlessingDisplayMode,
     cooldown_sec: 5,
-    allow_photo: true
+    allow_photo: false
 })
 
 const selectedFormGameOption = computed(() => getInteractGameOption(roundForm.game_type))
@@ -1990,7 +2058,7 @@ function applyGameConfigToForm(gameType: InteractGameType, rawConfig?: Record<st
         const dm = String(merged.display_mode || 'mixed')
         roundForm.display_mode = dm === 'danmaku' || dm === 'card_wall' ? dm : 'mixed'
         roundForm.cooldown_sec = Math.max(2, Math.min(30, Math.round(Number(merged.cooldown_sec) || 5)))
-        roundForm.allow_photo = merged.allow_photo !== undefined ? Boolean(merged.allow_photo) : true
+        roundForm.allow_photo = false
     }
 }
 
@@ -2068,7 +2136,7 @@ function buildRoundGameConfigPayload(): Record<string, unknown> {
                 ...base,
                 display_mode: roundForm.display_mode,
                 cooldown_sec: Math.max(2, Math.min(30, Math.round(Number(roundForm.cooldown_sec) || 5))),
-                allow_photo: Boolean(roundForm.allow_photo)
+                allow_photo: false
             }
         case 'shake':
         default:
@@ -2627,15 +2695,20 @@ let rpsTimer: number | undefined
 let lastRandomMove = 0
 onMounted(() => {
     rpsTimer = window.setInterval(() => {
+        const now = Date.now() + Number(props.clockOffset || 0)
+        drawerNowMs.value = now
         if (!canRpsHostMove.value || controlBusy.value || selectedRoundId.value !== activeRoundId.value) return
         const cfg = selectedRoundGameConfig.value
         const end = Number(rpsGameState.value.choice_end_ms)
-        const now = Date.now() + Number(props.clockOffset || 0)
-        if (cfg.rules_version === 12 && cfg.host_mode === 'auto_random' && end > 0 && now >= end + 350 && now - lastRandomMove > 2000) {
+        if (end <= 0 || now < end + 200 || now - lastRandomMove <= 1500) return
+        if (cfg.rules_version === 12 && cfg.host_mode === 'auto_random') {
             lastRandomMove = now
-            void runControl('rps_host_move', { move: 'random' })
+            void runControl('rps_host_move', { move: 'random', auto_reveal: 1 })
+        } else if (rpsHostMoveLocked.value) {
+            lastRandomMove = now
+            void runControl('rps_host_move', { auto_reveal: 1 })
         }
-    }, 500)
+    }, 250)
     bindDialog(precheckDialogRef.value)
     bindDialog(roundDialogRef.value)
     bindDialog(linksDialogRef.value)
@@ -2907,6 +2980,22 @@ onUnmounted(() => {
     gap: 8px;
 }
 
+.rps-move-hint {
+    font-size: 12px;
+    line-height: 1.45;
+    color: rgba(243, 237, 227, 0.72);
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(243, 237, 227, 0.08);
+}
+
+.rps-move-hint.is-locked {
+    color: #ffe4a1;
+    background: rgba(219, 185, 119, 0.14);
+    border-color: rgba(219, 185, 119, 0.42);
+}
+
 .rps-move-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2914,6 +3003,7 @@ onUnmounted(() => {
 }
 
 .btn--rps-move {
+    position: relative;
     height: 40px;
     border-radius: 10px;
     font-size: 13px;
@@ -2921,11 +3011,31 @@ onUnmounted(() => {
     background: linear-gradient(145deg, #2d261f 0%, #211c17 100%);
     border-color: rgba(219, 185, 119, 0.34);
     color: #fff4df;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
 }
 
 .btn--rps-move.is-random {
     background: linear-gradient(135deg, rgba(124, 58, 237, 0.28) 0%, rgba(76, 29, 149, 0.36) 100%);
     border-color: rgba(196, 181, 253, 0.42);
+}
+
+.btn--rps-move.is-locked {
+    background: linear-gradient(135deg, rgba(234, 209, 157, 0.34) 0%, rgba(196, 146, 56, 0.32) 100%);
+    border-color: #ffe18f;
+    box-shadow: 0 0 18px rgba(243, 212, 138, 0.35);
+    color: #fff8e6;
+}
+
+.rps-lock-tag {
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 800;
+    background: linear-gradient(135deg, #ffe59e 0%, #dca43b 100%);
+    color: #2b1600;
 }
 
 .btn--full {

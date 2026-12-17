@@ -891,7 +891,7 @@ function handleGameEventPayload(frame: any, eventRoundId = 0) {
         if (frame.locked_count != null) {
             lockedCount.value = Math.max(0, Math.round(Number(frame.locked_count) || 0))
         }
-    } else if (ge === 'rps_sub_started' || ge === 'rps_sub_revealed' || ge === 'rps_revived') {
+    } else if (ge === 'rps_sub_started' || ge === 'rps_host_locked' || ge === 'rps_sub_revealed' || ge === 'rps_revived') {
         const nextGs = frame.game_state ?? frame.sub_state
         if (nextGs && typeof nextGs === 'object') {
             activeGameState.value = { ...(nextGs as Record<string, unknown>) }
@@ -908,28 +908,47 @@ function handleGameEventPayload(frame: any, eventRoundId = 0) {
     }
 }
 
+function isSameJsonSnapshot(a: unknown, b: unknown): boolean {
+    if (a === b) return true
+    if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
+    try {
+        return JSON.stringify(a) === JSON.stringify(b)
+    } catch {
+        return false
+    }
+}
+
 function syncGamePayload(payload: any) {
     if (!payload || typeof payload !== 'object') return
     const rawType = payload.game_type ?? payload.meta?.game_type
     if (rawType !== undefined && rawType !== null && String(rawType).trim() !== '') {
-        stateGameType.value = normalizeInteractGameType(rawType)
+        const nextType = normalizeInteractGameType(rawType)
+        if (stateGameType.value !== nextType) stateGameType.value = nextType
     }
     const rawConfig = payload.game_config ?? payload.meta?.game_config
-    if (rawConfig && typeof rawConfig === 'object') {
+    if (rawConfig && typeof rawConfig === 'object' && !isSameJsonSnapshot(rawConfig, stateGameConfig.value)) {
         stateGameConfig.value = { ...(rawConfig as Record<string, unknown>) }
     }
     if ('game_state' in payload) {
-        activeGameState.value =
+        const nextGs =
             payload.game_state && typeof payload.game_state === 'object'
-                ? { ...(payload.game_state as Record<string, unknown>) }
+                ? (payload.game_state as Record<string, unknown>)
                 : null
+        if (!isSameJsonSnapshot(nextGs, activeGameState.value)) {
+            activeGameState.value = nextGs ? { ...nextGs } : null
+        }
     } else if (payload.sub_state && typeof payload.sub_state === 'object') {
-        activeGameState.value = { ...(payload.sub_state as Record<string, unknown>) }
+        if (!isSameJsonSnapshot(payload.sub_state, activeGameState.value)) {
+            activeGameState.value = { ...(payload.sub_state as Record<string, unknown>) }
+        }
     } else if (payload.meta && typeof payload.meta === 'object' && 'game_state' in payload.meta) {
-        activeGameState.value =
+        const nextGs =
             payload.meta.game_state && typeof payload.meta.game_state === 'object'
-                ? { ...(payload.meta.game_state as Record<string, unknown>) }
+                ? (payload.meta.game_state as Record<string, unknown>)
                 : null
+        if (!isSameJsonSnapshot(nextGs, activeGameState.value)) {
+            activeGameState.value = nextGs ? { ...nextGs } : null
+        }
     }
     if (payload.locked_count != null) {
         lockedCount.value = Math.max(0, Math.round(Number(payload.locked_count) || 0))
@@ -1006,6 +1025,12 @@ function onGameControlResult(action: string, res: Record<string, unknown>) {
         })
         if (roundId > 0) patchLocalRoundStatus(roundId, 'running')
     } else if (action === 'rps_host_move') {
+        if (res.deferred || res.code === 'HOST_MOVE_LOCKED') {
+            if (res.game_state && typeof res.game_state === 'object') {
+                activeGameState.value = { ...(res.game_state as Record<string, unknown>) }
+            }
+            return
+        }
         const nextStatus = String(res.status || 'running').toLowerCase()
         applyStateRevAndMeta({
             phase: nextStatus,
@@ -1889,15 +1914,24 @@ function handleWsFrame(frame: any) {
             const framePhase = String(frame.phase || '').toLowerCase()
             applyPhaseIfNotRegressing(framePhase, nextRound, nextRev)
             if (stateMeta.value) {
-                stateMeta.value = {
-                    ...stateMeta.value,
-                    state_rev: frame.state_rev != null ? Number(frame.state_rev) : stateMeta.value.state_rev,
-                    active_round_id:
-                        frame.active_round_id != null ? Number(frame.active_round_id) : stateMeta.value.active_round_id,
-                    active_run_instance_id:
-                        frame.active_run_instance_id != null
-                            ? String(frame.active_run_instance_id)
-                            : stateMeta.value.active_run_instance_id
+                const nextMetaRev = frame.state_rev != null ? Number(frame.state_rev) : stateMeta.value.state_rev
+                const nextMetaRound =
+                    frame.active_round_id != null ? Number(frame.active_round_id) : stateMeta.value.active_round_id
+                const nextMetaRun =
+                    frame.active_run_instance_id != null
+                        ? String(frame.active_run_instance_id)
+                        : stateMeta.value.active_run_instance_id
+                if (
+                    nextMetaRev !== stateMeta.value.state_rev ||
+                    nextMetaRound !== stateMeta.value.active_round_id ||
+                    nextMetaRun !== stateMeta.value.active_run_instance_id
+                ) {
+                    stateMeta.value = {
+                        ...stateMeta.value,
+                        state_rev: nextMetaRev,
+                        active_round_id: nextMetaRound,
+                        active_run_instance_id: nextMetaRun
+                    }
                 }
             }
         }

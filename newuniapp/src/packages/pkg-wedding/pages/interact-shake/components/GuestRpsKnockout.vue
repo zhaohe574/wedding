@@ -90,14 +90,28 @@
             <template v-else>
                 <text class="rps-eyebrow">BLIND CHOICE</text>
                 <text class="rps-card__title">{{
-                    effectiveMyMove ? '已锁定出招 · 等待新人亮牌' : '请快速选择你的出招'
+                    effectiveMyMove
+                        ? '已锁定出招 · 等待倒计时结束揭晓'
+                        : remainSec > 0
+                          ? '请快速选择你的出招'
+                          : hostMoveLocked
+                            ? '即将同步揭晓新人出招'
+                            : '盲选截止 · 等待新人亮牌'
                 }}</text>
+
+                <view v-if="hostMoveLocked && remainSec > 0" class="rps-host-locked-pill">
+                    <text class="rps-host-locked-pill__t">✦ 新人已暗中锁定出招 · 倒计时结束同步开牌</text>
+                </view>
 
                 <!-- 倒计时条 -->
                 <view class="rps-timer-wrap">
                     <view class="rps-timer-head">
                         <text class="rps-timer-label">{{
-                            remainSec > 0 ? '盲选倒计时' : '等待新人出招开牌'
+                            remainSec > 0
+                                ? '盲选倒计时'
+                                : hostMoveLocked
+                                  ? '倒计时结束 · 同步开牌中'
+                                  : '等待新人出招开牌'
                         }}</text>
                         <text v-if="remainSec > 0" class="rps-timer-val t-num">{{ remainSec }}s</text>
                     </view>
@@ -181,6 +195,7 @@ const survivorCount = computed(() => Number(props.gameState?.survivor_count || 0
 const myStatus = computed(() => String(props.gameState?.my_status || 'survivor'))
 const myEliminatedAt = computed(() => Number(props.gameState?.my_eliminated_at || 0))
 const hostMove = computed(() => String(props.gameState?.host_move || ''))
+const hostMoveLocked = computed(() => Boolean(props.gameState?.host_move_locked))
 const lastResult = computed<Record<string, any> | null>(() =>
     props.gameState?.last_result && typeof props.gameState.last_result === 'object'
         ? props.gameState.last_result
@@ -436,6 +451,20 @@ onUnmounted(() => {
     font-size: var(--fs-xl);
     font-weight: var(--fw-semibold);
     color: var(--c-stage-ink);
+}
+
+.rps-host-locked-pill {
+    padding: 10rpx 22rpx;
+    border-radius: var(--r-pill);
+    background: var(--c-stage-gold-bg);
+    border: 1rpx solid var(--c-stage-gold-border);
+    align-self: center;
+}
+
+.rps-host-locked-pill__t {
+    font-size: var(--fs-22);
+    font-weight: var(--fw-semibold);
+    color: var(--c-stage-gold-soft);
 }
 
 .rps-card__desc {
