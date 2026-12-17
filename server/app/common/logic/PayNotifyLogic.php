@@ -19,6 +19,7 @@ use app\common\model\order\Payment as OrderPayment;
 use app\common\service\OrderCompletionService;
 use app\common\service\OrderNotificationService;
 use app\common\service\StaffSettlementRepayService;
+use app\common\service\interact\WeddingInteractService;
 use think\facade\Db;
 use think\facade\Log;
 
@@ -121,6 +122,18 @@ class PayNotifyLogic extends BaseLogic
 
         if (!empty($result['refund_id'])) {
             OrderNotificationService::notifyUserAndStaffOnRefundApplied((int)$result['refund_id']);
+        }
+
+        // 30 天末次互动成单归因：订单支付成功后按用户回绑获客漏斗记录
+        if ($action === 'order' && !empty($result['should_notify']) && !empty($result['order_id'])) {
+            try {
+                $order = Order::field('id,user_id')->find((int)$result['order_id']);
+                if ($order && (int)$order->user_id > 0) {
+                    WeddingInteractService::bindFunnelOrderByUserId((int)$order->user_id, (int)$order->id);
+                }
+            } catch (\Throwable $e) {
+                Log::error('互动获客漏斗成单归因失败：' . $e->getMessage());
+            }
         }
 
         if (empty($result['should_notify']) || empty($result['order_id']) || empty($result['pay_type'])) {

@@ -19,6 +19,7 @@ use app\common\enum\YesNoEnum;
 use app\common\model\user\{User, UserAuth};
 use app\common\enum\user\UserTerminalEnum;
 use app\common\service\{ConfigService, storage\Driver as StorageDriver};
+use app\common\service\interact\WeddingInteractService;
 use think\Exception;
 
 
@@ -158,6 +159,14 @@ class WechatUserService
             'unionid' => $this->unionid,
             'terminal' => $this->terminal,
         ]);
+
+        try {
+            if (!empty($this->openid) && (int)$this->user->id > 0) {
+                WeddingInteractService::bindFunnelUserByOpenid((string)$this->openid, (int)$this->user->id);
+            }
+        } catch (\Throwable $e) {
+            // 获客漏斗归因失败不阻断用户注册主流程
+        }
     }
 
 
@@ -191,6 +200,15 @@ class WechatUserService
                 $userAuth->unionid = $this->unionid;
                 $userAuth->save();
             }
+        }
+
+        // 让已有账号通过小程序登录时也能把 30 天内的互动 openid 与 user_id 绑定起来，供后续成单归因
+        try {
+            if (!empty($this->openid) && (int)$this->user->id > 0) {
+                WeddingInteractService::bindFunnelUserByOpenid((string)$this->openid, (int)$this->user->id);
+            }
+        } catch (\Throwable $e) {
+            // 获客漏斗归因失败不阻断用户登录主流程
         }
     }
 

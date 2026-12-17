@@ -9,6 +9,8 @@ namespace app\common\service;
 
 use app\common\model\ContentMediaCheckTask;
 use app\common\model\review\Review;
+use app\common\model\wedding\OrderWeddingInteractBlessing;
+use app\common\model\wedding\OrderWeddingInteractGuest;
 use think\facade\Log;
 
 /**
@@ -126,6 +128,95 @@ class MediaCheckService
     }
 
     /**
+     * 按 OpenID 提交图片异步审核（用于婚礼互动未注册宾客头像，返回 trace_ids 供防旧回调覆盖校验）。
+     *
+     * @return array{task_ids:array,trace_ids:string[],submitted:int,total:int,message:string}
+     */
+    public static function submitByOpenid(
+        string $openid,
+        array $mediaUrls,
+        string $bizType,
+        int $bizId,
+        int $scene = WechatSecurityService::SCENE_PROFILE
+    ): array {
+        $empty = ['task_ids' => [], 'trace_ids' => [], 'submitted' => 0, 'total' => 0, 'message' => ''];
+        $openid = trim($openid);
+        $mediaUrls = array_values(array_filter(array_map(static function ($url) {
+            $url = trim((string)$url);
+            if ($url === '') {
+                return '';
+            }
+            if (!preg_match('#^https?://#i', $url)) {
+                try {
+                    $url = FileService::getFileUrl($url);
+                } catch (\Throwable $e) {
+                    return '';
+                }
+            }
+            return (string)$url;
+        }, $mediaUrls), static function (string $url) {
+            return $url !== '' && preg_match('#^https?://#i', $url) === 1;
+        }));
+
+        if (empty($mediaUrls) || $openid === '' || $bizId <= 0) {
+            $empty['message'] = '无图片或参数缺失，跳过检测';
+            return $empty;
+        }
+
+        $result = WechatSecurityService::checkMediaAsyncByOpenid($openid, $mediaUrls, $scene);
+        $taskIds = [];
+        $traceIds = [];
+        $submitted = 0;
+
+        foreach ($result['items'] as $item) {
+            $traceId = (string)($item['trace_id'] ?? '');
+            try {
+                $task = ContentMediaCheckTask::create([
+                    'user_id' => 0,
+                    'scene' => $scene,
+                    'biz_type' => $bizType,
+                    'biz_id' => $bizId,
+                    'media_type' => WechatSecurityService::MEDIA_TYPE_IMAGE,
+                    'media_urls' => [$item['media_url']],
+                    'media_count' => 1,
+                    'trace_id' => $traceId,
+                    'status' => $item['submitted'] ? ContentMediaCheckTask::STATUS_WAITING : ContentMediaCheckTask::STATUS_FAILED,
+                    'suggest' => '',
+                    'label' => 0,
+                    'callback_detail' => [],
+                    'callback_time' => 0,
+                    'create_time' => time(),
+                    'update_time' => time(),
+                ]);
+            } catch (\Throwable $e) {
+                Log::warning('按OpenID创建图片检测任务失败：biz=' . $bizType . '#' . $bizId . '，message=' . $e->getMessage());
+                continue;
+            }
+
+            $taskIds[] = (int)$task->id;
+            if ($traceId !== '') {
+                $traceIds[] = $traceId;
+            }
+            if ($item['submitted']) {
+                $submitted++;
+            }
+
+            $immediate = self::extractResult((array)$item['response']);
+            if ($item['submitted'] && $immediate['has_result']) {
+                self::applyResult($task, $immediate['suggest'], $immediate['label'], (array)$item['response'], 'submit');
+            }
+        }
+
+        return [
+            'task_ids' => $taskIds,
+            'trace_ids' => $traceIds,
+            'submitted' => $submitted,
+            'total' => count($mediaUrls),
+            'message' => (string)$result['message'],
+        ];
+    }
+
+    /**
      * 处理微信消息推送回调。
      *
      * @param array $payload 已解析的推送体
@@ -182,6 +273,11 @@ class MediaCheckService
                 . '，trace_id=' . $task->trace_id
             );
             self::markBiz($task, '图片检测超时未回调，需人工复核');
+            if ($task->biz_type === ContentMediaCheckTask::BIZ_WEDDING_INTERACT_AVATAR) {
+                self::syncInteractGuestAvatar($task, 'timeout');
+            } elseif ($task->biz_type === ContentMediaCheckTask::BIZ_WEDDING_INTERACT_BLESSING) {
+                self::syncInteractBlessing($task, 'rejected');
+            }
         }
 
         return $count;
@@ -223,8 +319,96 @@ class MediaCheckService
             . '，risky=' . ($risky ? '1' : '0')
         );
 
+        if ($task->biz_type === ContentMediaCheckTask::BIZ_WEDDING_INTERACT_AVATAR) {
+            self::syncInteractGuestAvatar($task, $risky ? 'rejected' : 'approved');
+        } elseif ($task->biz_type === ContentMediaCheckTask::BIZ_WEDDING_INTERACT_BLESSING) {
+            self::syncInteractBlessing($task, $risky ? 'rejected' : 'approved');
+        }
+
         if ($risky) {
             self::markBiz($task, '图片内容安全命中（suggest=' . $suggest . '，label=' . $label . '），需人工复核');
+        }
+    }
+
+    /**
+     * 婚礼互动宾客头像异步回调落库（严格校验 avatar_trace_id === task.trace_id 防旧图覆盖新图）。
+     */
+    private static function syncInteractGuestAvatar(ContentMediaCheckTask $task, string $outcome): void
+    {
+        try {
+            $guestId = (int)$task->biz_id;
+            $traceId = trim((string)$task->trace_id);
+            if ($guestId <= 0 || $traceId === '') {
+                return;
+            }
+            $guest = OrderWeddingInteractGuest::where('id', $guestId)
+                ->where('avatar_trace_id', $traceId)
+                ->find();
+            if (!$guest) {
+                return;
+            }
+            $now = time();
+            if ($outcome === 'approved') {
+                $guest->avatar_audit_status = 'approved';
+                $guest->display_avatar = (string)$guest->avatar;
+            } elseif ($outcome === 'rejected') {
+                $guest->avatar_audit_status = 'rejected';
+                $guest->display_avatar = '';
+            } else {
+                $guest->avatar_audit_status = 'timeout';
+                $guest->display_avatar = '';
+            }
+            $guest->update_time = $now;
+            $guest->save();
+            try {
+                \app\common\service\interact\WeddingInteractService::syncGuestProfileCache($guest);
+                if ($outcome === 'approved') {
+                    \app\common\service\interact\WeddingInteractService::publishGuestAvatarUpdated($guest);
+                }
+            } catch (\Throwable $syncError) {
+                // 缓存同步与实时推送失败非致命，不影响审核落库
+            }
+        } catch (\Throwable $e) {
+            Log::warning('回写婚礼互动宾客头像审核结果失败：task_id=' . $task->id . '，message=' . $e->getMessage());
+        }
+    }
+
+    /**
+     * 婚礼互动祝福弹幕墙照片异步回调落库与上墙广播（未通过绝不推大屏，已隐藏不被回写覆盖）。
+     */
+    private static function syncInteractBlessing(ContentMediaCheckTask $task, string $outcome): void
+    {
+        try {
+            $blessingId = (int)$task->biz_id;
+            $traceId = trim((string)$task->trace_id);
+            if ($blessingId <= 0) {
+                return;
+            }
+            $query = OrderWeddingInteractBlessing::where('id', $blessingId);
+            if ($traceId !== '') {
+                $query->where('audit_trace_id', $traceId);
+            }
+            $blessing = $query->find();
+            if (!$blessing) {
+                return;
+            }
+            // 已被主持人隐藏的祝福不覆写为通过
+            if ((string)$blessing->audit_status === 'hidden') {
+                return;
+            }
+            $blessing->audit_status = $outcome === 'approved' ? 'approved' : 'rejected';
+            $blessing->update_time = time();
+            $blessing->save();
+
+            if ($outcome === 'approved') {
+                try {
+                    \app\common\service\interact\WeddingInteractService::publishBlessingApproved($blessing);
+                } catch (\Throwable $pubErr) {
+                    // 推送失败不影响审核落库
+                }
+            }
+        } catch (\Throwable $e) {
+            Log::warning('回写婚礼互动祝福墙图审结果失败：task_id=' . $task->id . '，message=' . $e->getMessage());
         }
     }
 

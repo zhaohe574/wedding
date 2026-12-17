@@ -43,9 +43,7 @@ class WechatSecurityService
      */
     public static function refreshUserRiskRank(int $userId, int $scene = self::RISK_SCENE_UGC): ?int
     {
-        $openid = self::getMnpOpenid($userId);
-        if ($openid === '') {
-            Log::warning('微信用户风险等级检测跳过：用户未绑定小程序openid，user_id=' . $userId);
+        if ((int)ConfigService::get('feature_switch', 'wechat_risk_rank_enabled', 0) !== 1) {
             return null;
         }
 
@@ -56,7 +54,27 @@ class WechatSecurityService
             return null;
         }
 
-        $user = User::where('id', $userId)->field('id,mobile')->findOrEmpty();
+        $unauthCacheKey = 'wechat_risk_rank_unauth:' . $appId;
+        if (Cache::get($unauthCacheKey)) {
+            return null;
+        }
+
+        $openid = self::getMnpOpenid($userId);
+        if ($openid === '') {
+            Log::warning('微信用户风险等级检测跳过：用户未绑定小程序openid，user_id=' . $userId);
+            return null;
+        }
+
+        $user = User::where('id', $userId)
+            ->field('id,mobile,wechat_risk_rank,risk_rank_update_time')
+            ->findOrEmpty();
+        if (!$user->isEmpty()) {
+            $lastUpdateTime = (int)$user->risk_rank_update_time;
+            if ($lastUpdateTime > 0 && (time() - $lastUpdateTime) < 86400) {
+                return (int)$user->wechat_risk_rank;
+            }
+        }
+
         $payload = [
             'appid' => $appId,
             'openid' => $openid,
@@ -69,8 +87,14 @@ class WechatSecurityService
 
         try {
             $response = self::postJson('/wxa/getuserriskrank', $payload);
-            if ((int)($response['errcode'] ?? 0) !== 0) {
-                Log::warning('微信用户风险等级检测失败：user_id=' . $userId . '，errcode=' . (string)($response['errcode'] ?? '') . '，errmsg=' . (string)($response['errmsg'] ?? ''));
+            $errcode = (int)($response['errcode'] ?? 0);
+            if ($errcode !== 0) {
+                if ($errcode === 48001) {
+                    Cache::set($unauthCacheKey, 1, 86400);
+                    Log::warning('微信用户风险等级检测接口未授权（errcode=48001），已静默缓存24小时：appid=' . $appId . '，user_id=' . $userId . '，errmsg=' . (string)($response['errmsg'] ?? ''));
+                } else {
+                    Log::warning('微信用户风险等级检测失败：user_id=' . $userId . '，errcode=' . (string)($response['errcode'] ?? '') . '，errmsg=' . (string)($response['errmsg'] ?? ''));
+                }
                 return null;
             }
 
@@ -194,6 +218,34 @@ class WechatSecurityService
             return $result;
         }
 
+        return self::checkMediaAsyncByOpenid($openid, $mediaUrls, $scene);
+    }
+
+    /**
+     * 按 OpenID 直接提交微信图片异步内容安全检测（支持婚礼现场未注册宾客头像审核）。
+     */
+    public static function checkMediaAsyncByOpenid(string $openid, array $mediaUrls, int $scene = self::SCENE_PROFILE): array
+    {
+        $openid = trim($openid);
+        $mediaUrls = self::normalizeMediaUrls($mediaUrls);
+        $result = [
+            'submitted' => false,
+            'media_count' => count($mediaUrls),
+            'submitted_count' => 0,
+            'items' => [],
+            'message' => '',
+        ];
+
+        if (empty($mediaUrls) || $openid === '') {
+            $result['message'] = '无图片或 openid 缺失，跳过检测';
+            return $result;
+        }
+
+        if ((int)ConfigService::get('feature_switch', 'wechat_media_check_enabled', 1) !== 1) {
+            $result['message'] = '微信图片检测未开启';
+            return $result;
+        }
+
         $scene = self::normalizeTextScene($scene);
         foreach ($mediaUrls as $mediaUrl) {
             $payload = [
@@ -209,13 +261,13 @@ class WechatSecurityService
                 $response = self::postJson('/wxa/media_check_async', $payload);
                 $item['response'] = $response;
                 if ((int)($response['errcode'] ?? 0) !== 0) {
-                    Log::warning('微信图片安全检测提交失败：user_id=' . $userId . '，scene=' . $scene . '，errcode=' . (string)($response['errcode'] ?? '') . '，errmsg=' . (string)($response['errmsg'] ?? ''));
+                    Log::warning('微信图片安全检测提交失败：openid=' . $openid . '，scene=' . $scene . '，errcode=' . (string)($response['errcode'] ?? '') . '，errmsg=' . (string)($response['errmsg'] ?? ''));
                 } else {
                     $item['trace_id'] = (string)($response['trace_id'] ?? '');
                     $item['submitted'] = $item['trace_id'] !== '';
                 }
             } catch (\Throwable $e) {
-                Log::warning('微信图片安全检测提交异常：user_id=' . $userId . '，scene=' . $scene . '，message=' . $e->getMessage());
+                Log::warning('微信图片安全检测提交异常：openid=' . $openid . '，scene=' . $scene . '，message=' . $e->getMessage());
             }
 
             $result['items'][] = $item;
@@ -226,7 +278,7 @@ class WechatSecurityService
 
         $result['submitted'] = $result['submitted_count'] > 0;
         $result['message'] = $result['submitted_count'] . '/' . $result['media_count'] . ' 张图片已提交微信检测';
-        Log::info('微信图片安全检测提交完成：user_id=' . $userId . '，scene=' . $scene . '，' . $result['message']);
+        Log::info('微信图片安全检测提交完成：openid=' . $openid . '，scene=' . $scene . '，' . $result['message']);
 
         return $result;
     }
@@ -249,6 +301,257 @@ class WechatSecurityService
             4 => '极高风险',
             default => '未知',
         };
+    }
+
+    /**
+     * 婚礼现场互动专用：按 OpenID + 网络层毫秒级总超时预算（默认 600ms，含获取 access_token）执行文本安全检测。
+     *
+     * 与通用 checkText 不同：
+     * 1. 直接基于 openid，不依赖已注册 user_id；
+     * 2. 使用原生 curl CURLOPT_TIMEOUT_MS / CURLOPT_CONNECTTIMEOUT_MS 落实真实毫秒级硬中止，
+     *    总耗时严格受 $totalBudgetMs 约束，绝不拖住 PHP-FPM Worker；
+     * 3. 显式返回 check_status='passed'|'risky'|'degraded'，不再把超时/异常伪装成通过。
+     *
+     * @return array{check_status:string,reason:string,elapsed_ms:float,suggest:string,label:int}
+     */
+    public static function checkTextByOpenidWithBudget(
+        string $openid,
+        string $content,
+        int $scene = self::SCENE_PROFILE,
+        int $totalBudgetMs = 600,
+        ?string $apiBaseOverride = null,
+        ?string $accessTokenOverride = null,
+        ?array $mnpConfigOverride = null
+    ): array {
+        $t0 = microtime(true);
+        $budgetMs = max(100, $totalBudgetMs);
+        $deadlineMs = $t0 * 1000.0 + $budgetMs;
+        $content = trim($content);
+
+        if ($content === '' || trim($openid) === '') {
+            return ['check_status' => 'degraded', 'reason' => 'INVALID_INPUT', 'elapsed_ms' => 0.0, 'suggest' => '', 'label' => 0];
+        }
+
+        $apiBase = rtrim($apiBaseOverride ?: self::API_BASE, '/');
+
+        try {
+            $accessToken = $accessTokenOverride !== null && $accessTokenOverride !== ''
+                ? $accessTokenOverride
+                : self::getAccessTokenWithBudget($apiBase, $deadlineMs, $mnpConfigOverride);
+
+            $remainingMs = (int)floor($deadlineMs - microtime(true) * 1000.0);
+            if ($remainingMs < 50) {
+                return [
+                    'check_status' => 'degraded',
+                    'reason' => 'TOKEN_BUDGET_EXHAUSTED',
+                    'elapsed_ms' => round((microtime(true) - $t0) * 1000.0, 2),
+                    'suggest' => '',
+                    'label' => 0,
+                ];
+            }
+
+            $payload = [
+                'content' => mb_substr($content, 0, 2500, 'UTF-8'),
+                'version' => 2,
+                'scene' => self::normalizeTextScene($scene),
+                'openid' => $openid,
+            ];
+            $url = $apiBase . '/wxa/msg_sec_check?access_token=' . urlencode($accessToken);
+            $http = self::curlRequestJson('POST', $url, $payload, $remainingMs);
+            $elapsedMs = round((microtime(true) - $t0) * 1000.0, 2);
+
+            if (!$http['ok']) {
+                return [
+                    'check_status' => 'degraded',
+                    'reason' => $http['timed_out'] ? 'CURL_TIMEOUT' : ('HTTP_ERROR:' . $http['error']),
+                    'elapsed_ms' => $elapsedMs,
+                    'suggest' => '',
+                    'label' => 0,
+                ];
+            }
+
+            $response = $http['data'];
+            // 严格 JSON 字段类型校验：errcode 必须为严格整型 int（拒绝 0.5 / "0" / null / bool）
+            if (!is_array($response) || !array_key_exists('errcode', $response) || !is_int($response['errcode'])) {
+                return [
+                    'check_status' => 'degraded',
+                    'reason' => 'WECHAT_MALFORMED_RESPONSE',
+                    'elapsed_ms' => $elapsedMs,
+                    'suggest' => '',
+                    'label' => 0,
+                ];
+            }
+            if ($response['errcode'] !== 0) {
+                return [
+                    'check_status' => 'degraded',
+                    'reason' => 'WECHAT_ERR_' . $response['errcode'],
+                    'elapsed_ms' => $elapsedMs,
+                    'suggest' => '',
+                    'label' => 0,
+                ];
+            }
+
+            if (!isset($response['result']) || !is_array($response['result'])) {
+                return [
+                    'check_status' => 'degraded',
+                    'reason' => 'WECHAT_MISSING_RESULT',
+                    'elapsed_ms' => $elapsedMs,
+                    'suggest' => '',
+                    'label' => 0,
+                ];
+            }
+
+            $result = $response['result'];
+            if (!array_key_exists('suggest', $result) || !is_string($result['suggest'])) {
+                return [
+                    'check_status' => 'degraded',
+                    'reason' => 'WECHAT_MALFORMED_SUGGEST',
+                    'elapsed_ms' => $elapsedMs,
+                    'suggest' => '',
+                    'label' => 0,
+                ];
+            }
+            $suggest = strtolower(trim($result['suggest']));
+
+            $hasLabel = array_key_exists('label', $result);
+            // 若返回了 label 字段，必须为严格整型 int（拒绝 "unknown" / 100.5 / null 等异常类型）
+            if ($hasLabel && !is_int($result['label'])) {
+                return [
+                    'check_status' => 'degraded',
+                    'reason' => 'WECHAT_MALFORMED_LABEL',
+                    'elapsed_ms' => $elapsedMs,
+                    'suggest' => $suggest,
+                    'label' => 0,
+                ];
+            }
+            $label = $hasLabel ? $result['label'] : 0;
+
+            if ($suggest === 'risky' || $suggest === 'review' || ($hasLabel && $label !== 100)) {
+                return [
+                    'check_status' => 'risky',
+                    'reason' => 'WECHAT_' . strtoupper($suggest !== '' ? $suggest : 'LABEL_' . $label),
+                    'elapsed_ms' => $elapsedMs,
+                    'suggest' => $suggest,
+                    'label' => $label,
+                ];
+            }
+
+            // 严格白名单：仅当微信明确返回 errcode===0 (int)、suggest==='pass' (string) 且无非 100 label 时放行原昵称
+            if ($suggest === 'pass' && (!$hasLabel || $label === 100)) {
+                return [
+                    'check_status' => 'passed',
+                    'reason' => 'OK',
+                    'elapsed_ms' => $elapsedMs,
+                    'suggest' => 'pass',
+                    'label' => $hasLabel ? $label : 100,
+                ];
+            }
+
+            return [
+                'check_status' => 'degraded',
+                'reason' => 'WECHAT_UNKNOWN_SUGGEST_' . ($suggest !== '' ? strtoupper($suggest) : 'EMPTY'),
+                'elapsed_ms' => $elapsedMs,
+                'suggest' => $suggest,
+                'label' => $label,
+            ];
+        } catch (\Throwable $e) {
+            return [
+                'check_status' => 'degraded',
+                'reason' => 'EXCEPTION:' . $e->getMessage(),
+                'elapsed_ms' => round((microtime(true) - $t0) * 1000.0, 2),
+                'suggest' => '',
+                'label' => 0,
+            ];
+        }
+    }
+
+    private static function getAccessTokenWithBudget(
+        string $apiBase,
+        float $deadlineMs,
+        ?array $mnpConfigOverride = null
+    ): string {
+        $config = $mnpConfigOverride ?? WeChatConfigService::getMnpConfig();
+        $appId = trim((string)($config['app_id'] ?? ''));
+        $secret = trim((string)($config['secret'] ?? ''));
+        $skipCache = !empty($config['skip_cache']);
+        if ($appId === '' || $secret === '') {
+            throw new \RuntimeException('MNP_CONFIG_MISSING');
+        }
+
+        $cacheKey = self::ACCESS_TOKEN_CACHE_KEY . ':' . md5($appId);
+        if (!$skipCache) {
+            $cached = Cache::get($cacheKey);
+            if (is_string($cached) && $cached !== '') {
+                return $cached;
+            }
+        }
+
+        $remainingMs = (int)floor($deadlineMs - microtime(true) * 1000.0);
+        if ($remainingMs < 50) {
+            throw new \RuntimeException('TOKEN_BUDGET_EXHAUSTED');
+        }
+
+        $url = $apiBase . '/cgi-bin/token?grant_type=client_credential&appid='
+            . urlencode($appId) . '&secret=' . urlencode($secret);
+        $http = self::curlRequestJson('GET', $url, null, $remainingMs);
+        if (!$http['ok']) {
+            throw new \RuntimeException($http['timed_out'] ? 'TOKEN_CURL_TIMEOUT' : ('TOKEN_HTTP_ERROR:' . $http['error']));
+        }
+        $data = $http['data'];
+        if (empty($data['access_token'])) {
+            throw new \RuntimeException('TOKEN_EMPTY');
+        }
+
+        if (!$skipCache) {
+            $ttl = max(60, (int)($data['expires_in'] ?? 7200) - 300);
+            Cache::set($cacheKey, (string)$data['access_token'], $ttl);
+        }
+        return (string)$data['access_token'];
+    }
+
+    /**
+     * 原生 curl 毫秒级硬超时 JSON 请求（CURLOPT_TIMEOUT_MS + CURLOPT_NOSIGNAL=1）。
+     *
+     * @return array{ok:bool,timed_out:bool,error:string,data:array}
+     */
+    private static function curlRequestJson(string $method, string $url, ?array $payload, int $timeoutMs): array
+    {
+        $ch = curl_init($url);
+        if ($ch === false) {
+            return ['ok' => false, 'timed_out' => false, 'error' => 'curl_init_failed', 'data' => []];
+        }
+        $connectMs = min(250, max(50, (int)floor($timeoutMs / 2)));
+        $opts = [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_NOSIGNAL => 1,
+            CURLOPT_CONNECTTIMEOUT_MS => $connectMs,
+            CURLOPT_TIMEOUT_MS => max(50, $timeoutMs),
+            CURLOPT_SSL_VERIFYPEER => true,
+        ];
+        if (strtoupper($method) === 'POST') {
+            $opts[CURLOPT_POST] = true;
+            $opts[CURLOPT_HTTPHEADER] = ['Content-Type: application/json'];
+            $opts[CURLOPT_POSTFIELDS] = json_encode($payload ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        }
+        curl_setopt_array($ch, $opts);
+        $body = curl_exec($ch);
+        $errno = curl_errno($ch);
+        $err = curl_error($ch);
+        $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if ($errno !== 0 || $body === false) {
+            $timedOut = ($errno === CURLE_OPERATION_TIMEDOUT || $errno === CURLE_OPERATION_TIMEOUTED);
+            return ['ok' => false, 'timed_out' => $timedOut, 'error' => $err ?: ('errno_' . $errno), 'data' => []];
+        }
+        if ($httpCode < 200 || $httpCode >= 300) {
+            return ['ok' => false, 'timed_out' => false, 'error' => 'http_' . $httpCode, 'data' => []];
+        }
+        $decoded = json_decode((string)$body, true);
+        if (!is_array($decoded)) {
+            return ['ok' => false, 'timed_out' => false, 'error' => 'invalid_json', 'data' => []];
+        }
+        return ['ok' => true, 'timed_out' => false, 'error' => '', 'data' => $decoded];
     }
 
     private static function postJson(string $path, array $payload): array

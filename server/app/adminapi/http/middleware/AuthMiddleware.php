@@ -253,6 +253,19 @@ class AuthMiddleware
             'ops.weddingWorkspace/saveMemorialPhotos',
             'ops.weddingWorkspace/publishMemorial',
             'ops.weddingWorkspace/saveAsTemplate',
+            // 婚礼现场互动「摇一摇 + 多屏投屏」（服务人员按参与订单隔离访问）
+            'ops.weddingInteract/detail',
+            'ops.weddingInteract/saveConfig',
+            'ops.weddingInteract/saveRound',
+            'ops.weddingInteract/deleteRound',
+            'ops.weddingInteract/reorderRounds',
+            'ops.weddingInteract/switchMode',
+            'ops.weddingInteract/clearRehearsal',
+            'ops.weddingInteract/records',
+            'ops.weddingInteract/verifyPrize',
+            'ops.weddingInteract/funnelStats',
+            'ops.weddingInteract/precheck',
+            'ops.weddingInteract/qrcode',
         ];
 
         $leaderServiceUris = [

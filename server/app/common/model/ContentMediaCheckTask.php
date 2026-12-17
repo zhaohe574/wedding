@@ -33,6 +33,8 @@ class ContentMediaCheckTask extends BaseModel
     public const BIZ_REVIEW_REPLY = 'review_reply';
     public const BIZ_TICKET = 'ticket';
     public const BIZ_COMPLAINT = 'complaint';
+    public const BIZ_WEDDING_INTERACT_AVATAR = 'wedding_interact_avatar';
+    public const BIZ_WEDDING_INTERACT_BLESSING = 'wedding_interact_blessing';
 
     /**
      * @notes 状态描述
@@ -66,6 +68,8 @@ class ContentMediaCheckTask extends BaseModel
             self::BIZ_REVIEW_REPLY => '追评',
             self::BIZ_TICKET => '售后工单',
             self::BIZ_COMPLAINT => '投诉',
+            self::BIZ_WEDDING_INTERACT_AVATAR => '婚礼互动宾客头像',
+            self::BIZ_WEDDING_INTERACT_BLESSING => '婚礼互动祝福墙照片',
         ];
         if ($value === true) {
             return $data;
