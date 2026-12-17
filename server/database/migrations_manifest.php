@@ -526,4 +526,20 @@ return [
         'depends_on' => ['20261218_v11_couple_and_shared_trade.php', '20261219_v11_wedding_aggregation_delivery.php'],
         'summary' => 'V11第四期婚礼360°详情路由、统一审核待办索引权限与术语名称收口',
     ],
+    [
+        'name' => '20261221_wedding_interact_shake.php',
+        'type' => 'php',
+        'category' => 'schema',
+        'in_baseline' => false,
+        'depends_on' => ['20261209_wedding_execution_suite.php', '20261218_v11_couple_and_shared_trade.php'],
+        'summary' => '婚礼现场互动摇一摇与多屏投屏五张核心表（房间双模式指针/轮次/宾客审核/成绩核销/漏斗归因）及定时任务登记',
+    ],
+    [
+        'name' => '20261228_wedding_interact_multigame.php',
+        'type' => 'php',
+        'category' => 'schema',
+        'in_baseline' => false,
+        'depends_on' => ['20261221_wedding_interact_shake.php'],
+        'summary' => '婚礼现场互动轮次级多游戏扩展字段（game_type/game_config_json/detail_json）与祝福弹幕墙表',
+    ],
 ];

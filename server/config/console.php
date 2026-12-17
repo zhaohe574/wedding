@@ -40,6 +40,12 @@ return [
         'auto_staff_settlement' => 'app\common\command\AutoStaffSettlement',
         // 图片内容安全异步检测回调超时兜底
         'media_check_recover' => 'app\common\command\MediaCheckRecover',
+        // 婚礼现场互动 Workerman WebSocket 独立实时网关
+        'interact:ws' => 'app\common\command\InteractWsGateway',
+        // 婚礼现场互动滞留轮次自动补偿结算
+        'settle_wedding_interact_rounds' => 'app\common\command\SettleWeddingInteractRounds',
+        // 婚礼互动宾客头像30天过期清理
+        'cleanup_wedding_interact_avatars' => 'app\common\command\CleanupWeddingInteractAvatars',
         // 基于迁移清单查看或顺序执行数据库迁移并维护版本台账
         'schema:migrate' => 'app\common\command\SchemaMigrate',
     ],

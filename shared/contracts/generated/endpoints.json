@@ -1,9 +1,9 @@
 {
-  "generated_at": "2026-12-15T01:41:49.042Z",
+  "generated_at": "2026-12-17T00:59:03.416Z",
   "base": "/api",
-  "controller_count": 31,
-  "endpoint_count": 339,
-  "client_endpoint_count": 237,
+  "controller_count": 32,
+  "endpoint_count": 380,
+  "client_endpoint_count": 278,
   "endpoints": [
     {
       "id": "after_sale.ticketLists",
@@ -3054,6 +3054,416 @@
       "auth": true,
       "client": true,
       "source": "app/api/controller/WeddingController.php"
+    },
+    {
+      "id": "wedding_interact.guestAuth",
+      "method": "ANY",
+      "path": "/api/wedding_interact/guestAuth",
+      "controller": "WeddingInteract",
+      "action": "guestAuth",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.guestJoin",
+      "method": "ANY",
+      "path": "/api/wedding_interact/guestJoin",
+      "controller": "WeddingInteract",
+      "action": "guestJoin",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.guestUploadAvatar",
+      "method": "ANY",
+      "path": "/api/wedding_interact/guestUploadAvatar",
+      "controller": "WeddingInteract",
+      "action": "guestUploadAvatar",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.guestUploadBlessingImage",
+      "method": "ANY",
+      "path": "/api/wedding_interact/guestUploadBlessingImage",
+      "controller": "WeddingInteract",
+      "action": "guestUploadBlessingImage",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.guestReport",
+      "method": "ANY",
+      "path": "/api/wedding_interact/guestReport",
+      "controller": "WeddingInteract",
+      "action": "guestReport",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.guestGameAction",
+      "method": "ANY",
+      "path": "/api/wedding_interact/guestGameAction",
+      "controller": "WeddingInteract",
+      "action": "guestGameAction",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.guestState",
+      "method": "ANY",
+      "path": "/api/wedding_interact/guestState",
+      "controller": "WeddingInteract",
+      "action": "guestState",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.guestHistory",
+      "method": "ANY",
+      "path": "/api/wedding_interact/guestHistory",
+      "controller": "WeddingInteract",
+      "action": "guestHistory",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.guestMyRooms",
+      "method": "ANY",
+      "path": "/api/wedding_interact/guestMyRooms",
+      "controller": "WeddingInteract",
+      "action": "guestMyRooms",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.guestFunnel",
+      "method": "ANY",
+      "path": "/api/wedding_interact/guestFunnel",
+      "controller": "WeddingInteract",
+      "action": "guestFunnel",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.guestTeamCard",
+      "method": "ANY",
+      "path": "/api/wedding_interact/guestTeamCard",
+      "controller": "WeddingInteract",
+      "action": "guestTeamCard",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.screenBoot",
+      "method": "ANY",
+      "path": "/api/wedding_interact/screenBoot",
+      "controller": "WeddingInteract",
+      "action": "screenBoot",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.screenState",
+      "method": "ANY",
+      "path": "/api/wedding_interact/screenState",
+      "controller": "WeddingInteract",
+      "action": "screenState",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.screenControl",
+      "method": "ANY",
+      "path": "/api/wedding_interact/screenControl",
+      "controller": "WeddingInteract",
+      "action": "screenControl",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.screenSettle",
+      "method": "ANY",
+      "path": "/api/wedding_interact/screenSettle",
+      "controller": "WeddingInteract",
+      "action": "screenSettle",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.screenVerifyPrize",
+      "method": "ANY",
+      "path": "/api/wedding_interact/screenVerifyPrize",
+      "controller": "WeddingInteract",
+      "action": "screenVerifyPrize",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.screenPrecheck",
+      "method": "ANY",
+      "path": "/api/wedding_interact/screenPrecheck",
+      "controller": "WeddingInteract",
+      "action": "screenPrecheck",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.screenSaveConfig",
+      "method": "ANY",
+      "path": "/api/wedding_interact/screenSaveConfig",
+      "controller": "WeddingInteract",
+      "action": "screenSaveConfig",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.screenUploadBg",
+      "method": "ANY",
+      "path": "/api/wedding_interact/screenUploadBg",
+      "controller": "WeddingInteract",
+      "action": "screenUploadBg",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.screenSaveRound",
+      "method": "ANY",
+      "path": "/api/wedding_interact/screenSaveRound",
+      "controller": "WeddingInteract",
+      "action": "screenSaveRound",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.screenDeleteRound",
+      "method": "ANY",
+      "path": "/api/wedding_interact/screenDeleteRound",
+      "controller": "WeddingInteract",
+      "action": "screenDeleteRound",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.screenReorderRounds",
+      "method": "ANY",
+      "path": "/api/wedding_interact/screenReorderRounds",
+      "controller": "WeddingInteract",
+      "action": "screenReorderRounds",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.screenSwitchMode",
+      "method": "ANY",
+      "path": "/api/wedding_interact/screenSwitchMode",
+      "controller": "WeddingInteract",
+      "action": "screenSwitchMode",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.screenClearRehearsal",
+      "method": "ANY",
+      "path": "/api/wedding_interact/screenClearRehearsal",
+      "controller": "WeddingInteract",
+      "action": "screenClearRehearsal",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.screenRecords",
+      "method": "ANY",
+      "path": "/api/wedding_interact/screenRecords",
+      "controller": "WeddingInteract",
+      "action": "screenRecords",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.screenBlessings",
+      "method": "ANY",
+      "path": "/api/wedding_interact/screenBlessings",
+      "controller": "WeddingInteract",
+      "action": "screenBlessings",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.screenQrcode",
+      "method": "ANY",
+      "path": "/api/wedding_interact/screenQrcode",
+      "controller": "WeddingInteract",
+      "action": "screenQrcode",
+      "auth": false,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.staffBoot",
+      "method": "ANY",
+      "path": "/api/wedding_interact/staffBoot",
+      "controller": "WeddingInteract",
+      "action": "staffBoot",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.staffControl",
+      "method": "ANY",
+      "path": "/api/wedding_interact/staffControl",
+      "controller": "WeddingInteract",
+      "action": "staffControl",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.staffSettle",
+      "method": "ANY",
+      "path": "/api/wedding_interact/staffSettle",
+      "controller": "WeddingInteract",
+      "action": "staffSettle",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.staffVerifyPrize",
+      "method": "ANY",
+      "path": "/api/wedding_interact/staffVerifyPrize",
+      "controller": "WeddingInteract",
+      "action": "staffVerifyPrize",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.staffSwitchMode",
+      "method": "ANY",
+      "path": "/api/wedding_interact/staffSwitchMode",
+      "controller": "WeddingInteract",
+      "action": "staffSwitchMode",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.staffClearRehearsal",
+      "method": "ANY",
+      "path": "/api/wedding_interact/staffClearRehearsal",
+      "controller": "WeddingInteract",
+      "action": "staffClearRehearsal",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.staffSaveConfig",
+      "method": "ANY",
+      "path": "/api/wedding_interact/staffSaveConfig",
+      "controller": "WeddingInteract",
+      "action": "staffSaveConfig",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.staffSaveRound",
+      "method": "ANY",
+      "path": "/api/wedding_interact/staffSaveRound",
+      "controller": "WeddingInteract",
+      "action": "staffSaveRound",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.staffDeleteRound",
+      "method": "ANY",
+      "path": "/api/wedding_interact/staffDeleteRound",
+      "controller": "WeddingInteract",
+      "action": "staffDeleteRound",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.staffRecords",
+      "method": "ANY",
+      "path": "/api/wedding_interact/staffRecords",
+      "controller": "WeddingInteract",
+      "action": "staffRecords",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.staffBlessings",
+      "method": "ANY",
+      "path": "/api/wedding_interact/staffBlessings",
+      "controller": "WeddingInteract",
+      "action": "staffBlessings",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.staffState",
+      "method": "ANY",
+      "path": "/api/wedding_interact/staffState",
+      "controller": "WeddingInteract",
+      "action": "staffState",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.staffQrcode",
+      "method": "ANY",
+      "path": "/api/wedding_interact/staffQrcode",
+      "controller": "WeddingInteract",
+      "action": "staffQrcode",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
+    },
+    {
+      "id": "wedding_interact.staffPrecheck",
+      "method": "ANY",
+      "path": "/api/wedding_interact/staffPrecheck",
+      "controller": "WeddingInteract",
+      "action": "staffPrecheck",
+      "auth": true,
+      "client": true,
+      "source": "app/api/controller/WeddingInteractController.php"
     },
     {
       "id": "wedding_live.cockpit",

@@ -1,0 +1,22 @@
+[Unit]
+Description=Gelinshe Wedding Interactive Shake Workerman WebSocket Gateway
+After=network.target redis-server.service mysqld.service
+
+[Service]
+Type=simple
+User=www
+Group=www
+WorkingDirectory=/www/wwwroot/gelinshe
+Environment="INTERACT_WS_HOST=127.0.0.1"
+Environment="INTERACT_WS_PORT=2346"
+Environment="INTERACT_WS_WORKERS=4"
+ExecStart=/www/server/php/80/bin/php /www/wwwroot/gelinshe/think interact:ws start
+ExecStop=/www/server/php/80/bin/php /www/wwwroot/gelinshe/think interact:ws stop
+Restart=always
+RestartSec=2
+LimitNOFILE=65535
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
