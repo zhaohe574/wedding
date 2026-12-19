@@ -21,12 +21,14 @@
                 </div>
                 <div class="wd-countdown__nodes">
                     <span
-                        v-for="(label, index) in milestones"
-                        :key="label"
+                        v-for="(step, index) in milestones"
+                        :key="step.label"
                         class="wd-countdown__node"
                         :class="{ 'is-done': index < 3, 'is-current': index === 3 }"
                     >
-                        <i class="wd-countdown__dot" />{{ label }}
+                        <i class="wd-countdown__dot" />
+                        <span class="wd-countdown__name">{{ step.label }}</span>
+                        <span v-if="step.date" class="wd-countdown__date">{{ step.date }}</span>
                     </span>
                 </div>
             </div>
@@ -65,8 +67,14 @@ const props = defineProps({
 /** 归一化后使用，后台草稿缺字段时仍能预览 */
 const data = computed(() => normalizeWeddingCountdownContent(props.content))
 
-/** 与真机同序的 5 个里程碑；示例完成 3 个（60%） */
-const milestones = ['锁定档期', '新人问卷', '尾款结清', '婚礼当天', '服务完成']
+/** 与真机同序的 5 个里程碑（带精简日期）；示例完成 3 个（60%） */
+const milestones = [
+    { label: '锁定档期', date: '09.12' },
+    { label: '新人问卷', date: '09.20' },
+    { label: '尾款结清', date: '10.18' },
+    { label: '婚礼当天', date: '12.20' },
+    { label: '服务完成', date: '' }
+]
 </script>
 
 <style lang="scss" scoped>
@@ -170,8 +178,9 @@ const milestones = ['锁定档期', '新人问卷', '尾款结清', '婚礼当�
 
     &__node {
         display: flex;
+        flex-direction: column;
         align-items: center;
-        gap: 4px;
+        gap: 2px;
         font-size: 9px;
         line-height: 1.3;
         color: rgba(255, 255, 255, 0.35);
@@ -192,6 +201,21 @@ const milestones = ['锁定档期', '新人问卷', '尾款结清', '婚礼当�
         border-radius: 999px;
         background: currentColor;
         flex: none;
+    }
+
+    &__name {
+        line-height: 1.3;
+    }
+
+    &__date {
+        font-family: Georgia, 'Times New Roman', serif;
+        font-size: 8px;
+        line-height: 1.2;
+        letter-spacing: 0.02em;
+        color: currentColor;
+        opacity: 0.7;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
     }
 
     &__venue {

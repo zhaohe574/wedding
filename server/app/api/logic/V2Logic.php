@@ -89,8 +89,16 @@ class V2Logic
             ? self::safe('staff_todo', static fn () => StaffCenterLogic::getTodoSummary($userId), self::emptyStaffTodo())
             : self::emptyStaffTodo();
 
-        $weddings = self::safe('weddings', static fn () => \app\common\service\WeddingAccessService::getWeddingSummariesForUser($userId), []);
+        $weddings = self::safe('weddings', static fn () => \app\common\service\WeddingAccessService::getWeddingSummariesForUser($userId, (int)($wedding['order_id'] ?? 0)), []);
         $fundingSummary = self::safe('funding', static fn () => \app\common\service\WeddingAccessService::getMyFundingSummary($userId), ['orders' => [], 'total_paid_amount' => 0, 'total_refunded_amount' => 0, 'active_refund_count' => 0]);
+
+        // 资产计数：失败降级为 null，绝不编 0
+        $favoriteCount = self::safe('favorite_count', static fn () => StaffLogic::countMyFavorites($userId), null);
+        $activityCount = self::safe('activity_count', static fn () => \app\common\service\ActivityRegistrationService::countMyUpcoming($userId), null);
+        // 服务人员职业摘要：仅服务人员查询，普通用户 0 SQL
+        $staffProfile = (int)($user['is_staff'] ?? 0) === 1
+            ? self::safe('staff_profile', static fn () => StaffCenterLogic::getProfileBrief($userId), null)
+            : null;
 
         return [
             'user' => [
@@ -101,6 +109,11 @@ class V2Logic
                 'is_new_user' => (int)($user['is_new_user'] ?? 0),
                 'sex' => (int)($user['sex'] ?? 0),
             ],
+            'counts' => [
+                'favorite_count' => $favoriteCount,
+                'activity_count' => $activityCount,
+            ],
+            'staff_profile' => $staffProfile,
             'order_stats' => [
                 'pending_confirm' => (int)($stats['pending_confirm'] ?? 0),
                 'pending_pay' => (int)($stats['pending_pay'] ?? 0),
@@ -119,6 +132,8 @@ class V2Logic
                 'days_remaining' => (int)($wedding['days_remaining'] ?? 0),
                 'venue' => (string)($wedding['wedding_venue'] ?? ''),
                 'order_sn' => (string)($wedding['order_sn'] ?? ''),
+                'has_order' => !empty($wedding['has_order']),
+                'schedule_locked' => !empty($weddingProgress['milestones'][0]['done']) || !empty($wedding['has_order']),
                 'progress' => $weddingProgress,
                 'summary' => $weddings[0] ?? null,
                 'list' => $weddings,
@@ -292,8 +307,9 @@ class V2Logic
             ? $detail['access']
             : \app\common\service\WeddingAccessService::canAccessOrder($userId, $orderId);
         $refundDetail = self::safe('refund_detail', static fn () => OrderLogic::getRefundDetail($orderId, $userId), null);
-        $weddingSummary = (int)($access['wedding_id'] ?? 0) > 0
-            ? self::safe('wedding_summary', static fn () => \app\common\service\WeddingAccessService::buildWeddingSummary((int)$access['wedding_id'], $userId), null)
+        $isClosedOrder = \app\common\service\WeddingAccessService::isClosedOrderState($detail);
+        $weddingSummary = (!$isClosedOrder && (int)($access['wedding_id'] ?? 0) > 0)
+            ? self::safe('wedding_summary', static fn () => \app\common\service\WeddingAccessService::buildWeddingSummary((int)$access['wedding_id'], $userId, null, true, null, $orderId), null)
             : null;
         $pendingReview = ($detail['can_review'] && !empty($access['can_review']))
             ? self::safe('pending_review', static fn () => self::buildPendingReview($orderId, $userId, $items), null)
@@ -512,6 +528,7 @@ class V2Logic
         return [
             'pending_review' => 0,
             'pending_questionnaire' => 0,
+            'pending_questionnaire_id' => 0,
             'pending_waitlist' => 0,
             'aftersale_unfinished' => 0,
         ];
@@ -610,17 +627,23 @@ class V2Logic
             'limit' => 1,
         ])['total'] ?? 0);
 
-        $pendingQuestionnaire = CoupleQuestionnaireTask::where('user_id', $userId)
-            ->whereNull('delete_time')
-            ->whereIn('status', [CoupleQuestionnaireTask::STATUS_PENDING, CoupleQuestionnaireTask::STATUS_VIEWED])
-            ->whereIn('send_status', [
-                CoupleQuestionnaireTask::SEND_STATUS_SENT,
-                CoupleQuestionnaireTask::SEND_STATUS_FAILED,
-            ])
-            ->where(static function ($query) {
-                $query->where('expire_time', 0)->whereOr('expire_time', '>', time());
-            })
-            ->count();
+        $pendingQuestionnaireQuery = static function () use ($userId) {
+            return CoupleQuestionnaireTask::where('user_id', $userId)
+                ->whereNull('delete_time')
+                ->whereIn('status', [CoupleQuestionnaireTask::STATUS_PENDING, CoupleQuestionnaireTask::STATUS_VIEWED])
+                ->whereIn('send_status', [
+                    CoupleQuestionnaireTask::SEND_STATUS_SENT,
+                    CoupleQuestionnaireTask::SEND_STATUS_FAILED,
+                ])
+                ->where(static function ($query) {
+                    $query->where('expire_time', 0)->whereOr('expire_time', '>', time());
+                });
+        };
+
+        $pendingQuestionnaire = (int)$pendingQuestionnaireQuery()->count();
+        $pendingQuestionnaireId = $pendingQuestionnaire > 0
+            ? (int)$pendingQuestionnaireQuery()->order('id', 'desc')->value('id')
+            : 0;
 
         $pendingWaitlist = \app\common\model\schedule\Waitlist::where('user_id', $userId)
             ->whereIn('notify_status', [
@@ -640,6 +663,7 @@ class V2Logic
         return [
             'pending_review' => $pendingReview,
             'pending_questionnaire' => $pendingQuestionnaire,
+            'pending_questionnaire_id' => $pendingQuestionnaireId,
             'pending_waitlist' => $pendingWaitlist,
             'aftersale_unfinished' => $aftersaleUnfinished,
         ];

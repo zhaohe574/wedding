@@ -65,7 +65,7 @@
                                             clearable
                                         />
                                         <div class="text-xs text-tx-secondary ml-2">
-                                            匹配实时数量用，可留空
+                                            系统已按所选跳转页面自动匹配图标与实时统计（评价 / 售后 / 收藏 / 活动 / 候补 / 档期等），可留空或作自定义备注
                                         </div>
                                     </el-form-item>
                                     <el-form-item label="副标题" label-width="60px" class="!mb-2">

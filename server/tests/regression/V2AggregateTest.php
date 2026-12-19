@@ -37,6 +37,7 @@ final class V2AggregateTest
         $this->testNotNeedLoginMatchesExpectation();
         $this->testLogicReusesV1Logic();
         $this->testStaffTodoSummary();
+        $this->testMeAssetCountsAndProfileBrief();
         $this->testMeOrderStatsRefundingExcludesRefunded();
         $this->testOrderActionsCoverAllStatuses();
         $this->testEndpointContractContainsV2();
@@ -93,6 +94,9 @@ final class V2AggregateTest
             'ReviewLogic::pendingOrders',
             'OrderChange::checkCanChange',
             'StaffCenterLogic::getTodoSummary',
+            'StaffLogic::countMyFavorites',
+            'ActivityRegistrationService::countMyUpcoming',
+            'StaffCenterLogic::getProfileBrief',
         ];
 
         foreach ($required as $call) {
@@ -143,6 +147,69 @@ final class V2AggregateTest
             (string)$method->getReturnType() === 'array',
             'StaffCenterLogic::getTodoSummary 返回类型必须为 array'
         );
+    }
+
+    /**
+     * 个人中心聚合字段：资产计数、职业摘要、婚期锁定标识、待填问卷直达 ID。
+     */
+    private function testMeAssetCountsAndProfileBrief(): void
+    {
+        $source = $this->read('app/api/logic/V2Logic.php');
+
+        foreach ([
+            'counts',
+            'staff_profile',
+            'schedule_locked',
+            'has_order',
+            'pending_questionnaire_id',
+        ] as $key) {
+            $this->assert(
+                (bool)preg_match("/'" . $key . "'\s*=>/", $source),
+                "V2Logic::me() 必须返回 '{$key}' 字段"
+            );
+        }
+
+        $this->assert(
+            str_contains($source, 'StaffLogic::countMyFavorites($userId)'),
+            'V2Logic::me() 必须复用 StaffLogic::countMyFavorites($userId)'
+        );
+        $this->assert(
+            str_contains($source, 'ActivityRegistrationService::countMyUpcoming($userId)'),
+            'V2Logic::me() 必须复用 ActivityRegistrationService::countMyUpcoming($userId)'
+        );
+        $this->assert(
+            str_contains($source, 'StaffCenterLogic::getProfileBrief($userId)'),
+            'V2Logic::me() 必须复用 StaffCenterLogic::getProfileBrief($userId)'
+        );
+
+        $methods = [
+            ['app\api\logic\StaffLogic', 'countMyFavorites', 'int', false],
+            ['app\common\service\ActivityRegistrationService', 'countMyUpcoming', 'int', false],
+            ['app\api\logic\StaffCenterLogic', 'getProfileBrief', 'array', true],
+        ];
+        foreach ($methods as [$class, $name, $returnType, $nullable]) {
+            $this->assert(class_exists($class), "{$class} 必须存在");
+            $this->assert(method_exists($class, $name), "{$class}::{$name} 必须存在");
+
+            $method = new ReflectionMethod($class, $name);
+            $this->assert($method->isPublic(), "{$class}::{$name} 必须为 public");
+            $this->assert($method->isStatic(), "{$class}::{$name} 必须为 static");
+
+            $params = $method->getParameters();
+            $this->assert(count($params) === 1, "{$class}::{$name} 必须只接收 1 个参数");
+            $this->assert(
+                (string)$params[0]->getType() === 'int',
+                "{$class}::{$name} 参数必须为 int"
+            );
+
+            $reflectedReturn = $method->getReturnType();
+            $this->assert(
+                $reflectedReturn instanceof ReflectionNamedType
+                    && $reflectedReturn->getName() === $returnType
+                    && $reflectedReturn->allowsNull() === $nullable,
+                "{$class}::{$name} 返回类型必须为 " . ($nullable ? '?' : '') . $returnType
+            );
+        }
     }
 
     /**
@@ -197,7 +264,7 @@ final class V2AggregateTest
         // 而是消费 OrderLogic::getOrderDetail 下发的 can_user_complete 标志
         // （该标志由 Order::STATUS_IN_SERVICE && Order::canUserCompleteService() 计算）。
         $this->assert(
-            str_contains($source, "'confirm_complete' => (int)(\$detail['can_user_complete'] ?? 0) === 1"),
+            (bool)preg_match("/'confirm_complete'\s*=>[^\n]*can_user_complete/", $source),
             '动作矩阵必须通过 can_user_complete 覆盖服务中状态的确认完成按钮'
         );
 

@@ -88,17 +88,19 @@
                             </div>
                             <div class="cd__nodes">
                                 <span
-                                    v-for="(label, index) in milestones"
-                                    :key="label"
+                                    v-for="(step, index) in milestones"
+                                    :key="step.label"
                                     class="cd__node"
                                     :class="{ 'is-done': index < 3, 'is-current': index === 3 }"
                                 >
-                                    <i class="cd__dot" />{{ label }}
+                                    <i class="cd__dot" />
+                                    <span class="cd__node-label">{{ step.label }}</span>
+                                    <span v-if="step.date" class="cd__node-date">{{ step.date }}</span>
                                 </span>
                             </div>
                         </div>
                         <div class="cd__foot">
-                            <span>还有 3 项待确认</span>
+                            <span>还有 3 项待确认 ›</span>
                             <span class="cd__venue">云庭酒店</span>
                         </div>
                     </template>
@@ -134,6 +136,9 @@
                         <span class="order-cell__label">{{ o.label }}</span>
                     </div>
                 </div>
+                <div v-if="previewIdentity !== 'staff'" class="order-tip">
+                    <span class="order-tip__text">有 1 项已完成服务待评价 · 去评价 ›</span>
+                </div>
             </div>
 
             <!-- 我的服务：quick-entry 实时配置 -->
@@ -158,8 +163,8 @@
                         <span v-if="row.subtitle" class="row__sub">{{ row.subtitle }}</span>
                     </div>
                     <div class="row__right">
-                        <span v-if="quickValue(row.key)" class="row__value">
-                            {{ quickValue(row.key) }}
+                        <span v-if="quickValue(row)" class="row__value">
+                            {{ quickValue(row) }}
                         </span>
                         <span class="row__arrow">›</span>
                     </div>
@@ -182,13 +187,24 @@
                     <span class="panel__title">更多</span>
                 </div>
                 <div
-                    v-for="(row, i) in more"
-                    :key="row"
+                    v-for="(row, i) in moreRows"
+                    :key="row.key"
                     class="row"
-                    :class="{ 'row--last': i === more.length - 1 }"
+                    :class="{ 'row--last': i === moreRows.length - 1 }"
                 >
-                    <span class="row__label">{{ row }}</span>
-                    <span class="row__arrow">›</span>
+                    <div class="row__txt">
+                        <div class="row__head">
+                            <span class="row__label">{{ row.label }}</span>
+                            <span v-if="row.tag" class="row__tag">{{ row.tag }}</span>
+                        </div>
+                        <span v-if="row.sub" class="row__sub">{{ row.sub }}</span>
+                    </div>
+                    <div class="row__right">
+                        <span v-if="row.badge && row.badge > 0" class="row__badge">
+                            {{ row.badge > 99 ? '99+' : row.badge }}
+                        </span>
+                        <span class="row__arrow">›</span>
+                    </div>
                 </div>
             </div>
 
@@ -261,11 +277,43 @@ const quickRows = computed(() =>
     )
 )
 
-/** 样例数量只看认识的 key，避免给自定义入口编数据 */
-function quickValue(key: string) {
-    if (key === 'favorite') return '12'
-    if (key === 'activity') return '3 场待参加'
-    if (key === 'waitlist') return '1'
+/** 快捷入口路径归一化：去 query 后优先按路由识别业务语义，兼容正式机拼音 key */
+function normalizeQuickPath(path?: string) {
+    return String(path || '').split('?')[0].trim()
+}
+
+/**
+ * 路径优先的语义归一：先按归一化路由匹配，匹配不到再回退 row.key。
+ * 与真机 resolveEntryKey 同口径，正式机拼音 key（pingjia / shouhou / shezhi）也能命中样例统计。
+ */
+function resolveQuickKey(row: { key?: string; link?: { path?: string } }) {
+    const p = normalizeQuickPath(row.link?.path)
+    if (p === '/packages/pkg-order/pages/review/list') return 'review'
+    if (p === '/packages/pkg-service/pages/aftersale/index') return 'aftersale'
+    if (p === '/packages/pkg-user/pages/favorite/favorite') return 'favorite'
+    if (p === '/packages/pkg-user/pages/activity/activity') return 'activity'
+    if (p === '/packages/pkg-order/pages/waitlist/waitlist') return 'waitlist'
+    if (p === '/pages/order/order') return 'schedule'
+    if (p === '/packages/pkg-service/pages/questionnaire/detail') return 'questionnaire'
+    if (p === '/packages/pkg-user/pages/settings/settings') return 'settings'
+    if (p === '/pages/message/message') return 'message'
+    return String(row.key || '')
+        .trim()
+        .toLowerCase()
+}
+
+/** 样例数量只看认识的语义，避免给自定义入口编数据 */
+function quickValue(row: { key?: string; link?: { path?: string } }) {
+    const semantic = resolveQuickKey(row)
+    if (semantic === 'review') return '1 项待评'
+    if (semantic === 'aftersale') return '1 条处理中'
+    if (semantic === 'favorite') return '12'
+    if (semantic === 'activity') return '3 场待参加'
+    if (semantic === 'waitlist') return '1'
+    if (semantic === 'schedule') return effectiveHasWedding.value ? '12.20 已锁档' : ''
+    if (semantic === 'questionnaire') return '1 份待填'
+    if (semantic === 'settings') return props.previewTheme === 'dark' ? '深色模式' : ''
+    if (semantic === 'message') return '2 条未读'
     return ''
 }
 
@@ -286,8 +334,14 @@ const effectiveHasWedding = computed(() => {
     return cardState.value === 'filled'
 })
 
-/** 与真机同序的 5 个里程碑；示例完成 3 个（60%） */
-const milestones = ['锁定档期', '新人问卷', '尾款结清', '婚礼当天', '服务完成']
+/** 与真机同序的 5 个里程碑（带精简日期）；示例完成 3 个（60%） */
+const milestones = [
+    { label: '锁定档期', date: '09.12' },
+    { label: '新人问卷', date: '09.20' },
+    { label: '尾款结清', date: '10.18' },
+    { label: '婚礼当天', date: '12.20' },
+    { label: '服务完成', date: '' }
+]
 
 /** 四格与订单、服务行都是页面固定内容；数值用样例，不代表真实用户 */
 const metrics = [
@@ -305,8 +359,66 @@ const orders = [
     { key: 'refund', label: '售后', count: 0, urgent: false, icon: Headset }
 ]
 
-/** 普通访客视角：「服务人员工作台」与「经营驾驶舱」均仅对有权限角色展示，预览不展示 */
-const more = ['我的钱包', '通知与提醒', '客服与帮助', '关于我们']
+const INTERACT_ENTRY_PATH = '/packages/pkg-wedding/pages/interact-shake/index'
+const WALLET_PATH = '/packages/pkg-user/pages/wallet/wallet'
+const SETTINGS_PATH = '/packages/pkg-user/pages/settings/settings'
+
+interface MoreRow {
+    key: string
+    label: string
+    sub?: string
+    tag?: string
+    badge?: number
+}
+
+/** 「更多」清单与真机 moreRows 同构：按装修配置去重，设置入口始终兜底 */
+const moreRows = computed<MoreRow[]>(() => {
+    const rows: MoreRow[] = []
+    const quickPaths =
+        quick.value.enabled === 1
+            ? quickRows.value.map((item) => normalizeQuickPath(item.link?.path))
+            : []
+
+    if (props.previewIdentity === 'staff') {
+        rows.push({ key: 'workbench', label: '服务人员工作台', tag: '工作人员', badge: 3 })
+    }
+
+    rows.push({
+        key: 'wedding-claim',
+        label: '认领 / 加入婚礼',
+        sub:
+            props.previewIdentity === 'dual'
+                ? '已绑定共同婚礼 · 查看成员'
+                : effectiveHasWedding.value
+                  ? '单人筹备 · 管理或邀请'
+                  : '输入伴侣或代办邀请口令'
+    })
+
+    if (!quickPaths.includes(INTERACT_ENTRY_PATH)) {
+        rows.push({
+            key: 'wedding-interact',
+            label: '婚礼现场互动',
+            sub: '扫码入场 · 查看中奖领奖码'
+        })
+    }
+
+    if (!quickPaths.includes(WALLET_PATH)) {
+        rows.push({ key: 'wallet', label: '我的钱包' })
+    }
+
+    rows.push({ key: 'notice', label: '通知与提醒', badge: 2 })
+
+    if (quick.value.enabled !== 1 || !quickPaths.includes(SETTINGS_PATH)) {
+        rows.push({ key: 'settings', label: '设置' })
+    }
+
+    rows.push(
+        { key: 'service', label: '客服与帮助' },
+        { key: 'about', label: '关于' + (props.brand?.name || '婚礼纪') }
+    )
+
+    return rows
+})
 
 const tabs = [
     { key: 'home', label: '首页', icon: HomeFilled, active: false },
@@ -336,18 +448,19 @@ const tabs = [
         top: 0;
         z-index: 6;
         display: flex;
-        align-items: flex-end;
+        align-items: center;
+        justify-content: center;
         height: 88px;
-        padding: 0 21px 12px;
+        padding: 44px 94px 0;
+        box-sizing: border-box;
         background: linear-gradient(180deg, rgba(245, 237, 221, 0.96) 0%, rgba(245, 237, 221, 0.72) 100%);
         backdrop-filter: blur(10px);
     }
 
     &__title {
-        font-family: $font-serif;
-        font-size: 26px;
-        line-height: 1;
-        letter-spacing: 0.02em;
+        font-size: $fs-lg;
+        font-weight: 600;
+        line-height: 1.25;
         color: $ink;
     }
 
@@ -586,8 +699,9 @@ const tabs = [
 
     &__node {
         display: flex;
+        flex-direction: column;
         align-items: center;
-        gap: 3px;
+        gap: 2px;
         font-size: 9px;
         line-height: 1.3;
         white-space: nowrap;
@@ -608,6 +722,21 @@ const tabs = [
         border-radius: $r-pill;
         background: currentColor;
         flex: none;
+    }
+
+    &__node-label {
+        line-height: 1.3;
+    }
+
+    &__node-date {
+        font-family: $font-serif;
+        font-size: 8px;
+        line-height: 1.2;
+        letter-spacing: 0.02em;
+        color: currentColor;
+        opacity: 0.7;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
     }
 
     &__venue {
@@ -709,6 +838,24 @@ const tabs = [
     padding: 14px 4px 16px;
 }
 
+.order-tip {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: -6px 12px 12px;
+    padding: 8px 10px;
+    border: 1px solid $line-strong;
+    border-radius: $r-sm;
+    background: $brand-bg;
+
+    &__text {
+        font-size: 11px;
+        line-height: 1.4;
+        letter-spacing: 0.02em;
+        color: $brand-text;
+    }
+}
+
 .order-cell {
     display: flex;
     flex-direction: column;
@@ -756,8 +903,9 @@ const tabs = [
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 0 14px;
-    height: 46px;
+    padding: 8px 14px;
+    min-height: 46px;
+    box-sizing: border-box;
     border-top: 1px solid $line;
 
     &:first-of-type {
@@ -775,13 +923,34 @@ const tabs = [
         min-width: 0;
     }
 
+    &__head {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+    }
+
     &__label {
         font-size: 13px;
         color: $ink;
     }
 
+    &__tag {
+        flex: none;
+        height: 15px;
+        padding: 0 5px;
+        border: 1px solid $line-strong;
+        border-radius: 3px;
+        background: $brand-bg;
+        color: $brand-text;
+        font-size: 10px;
+        line-height: 13px;
+        letter-spacing: 0.05em;
+    }
+
     &__sub {
         font-size: 11px;
+        line-height: 1.3;
         color: $ink-3;
     }
 
@@ -789,11 +958,29 @@ const tabs = [
         display: flex;
         align-items: center;
         gap: 8px;
+        flex: none;
     }
 
     &__value {
         font-size: 11px;
         color: $ink-3;
+    }
+
+    &__badge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 17px;
+        height: 17px;
+        padding: 0 5px;
+        box-sizing: border-box;
+        border-radius: $r-pill;
+        background: #a33b2c;
+        color: #ffffff;
+        font-size: 10px;
+        font-weight: 600;
+        line-height: 1;
+        font-variant-numeric: tabular-nums;
     }
 
     &__arrow {
@@ -823,6 +1010,38 @@ const tabs = [
 .pv-user.is-dark {
     background: #141210;
     color: #f4efe6;
+
+    .pv-user__nav {
+        background: linear-gradient(180deg, rgba(20, 18, 16, 0.96) 0%, rgba(20, 18, 16, 0.78) 100%);
+    }
+
+    .pv-user__title {
+        color: #f4efe6;
+    }
+
+    .row__tag {
+        background: #2d2518;
+        border-color: #614e2e;
+        color: #e0c180;
+    }
+
+    .row__badge {
+        background: #f08b7d;
+        color: #181614;
+    }
+
+    .cd__node-date {
+        opacity: 0.75;
+    }
+
+    .order-tip {
+        background: #2d2518;
+        border-color: #614e2e;
+    }
+
+    .order-tip__text {
+        color: #e0c180;
+    }
 }
 
 .cd__v11-couple {

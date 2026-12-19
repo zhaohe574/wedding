@@ -820,7 +820,7 @@ class WeddingWorkspaceService
         return [
             'workspace' => $workspace,
             'order' => $order,
-            'wedding_summary' => $weddingId > 0 ? WeddingAccessService::buildWeddingSummary($weddingId, $userId) : null,
+            'wedding_summary' => $weddingId > 0 ? WeddingAccessService::buildWeddingSummary($weddingId, $userId, null, true, null, $wsOrderId) : null,
             'wedding_profile' => $weddingId > 0 ? WeddingDeliveryService::getProfile($weddingId) : null,
             'dual_receipt' => $dualReceipt,
             'unified_tasks' => $weddingId > 0 ? WeddingDeliveryService::listTasks($weddingId, $wsOrderId) : [],

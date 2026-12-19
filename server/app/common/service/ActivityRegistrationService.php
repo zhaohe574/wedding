@@ -1143,6 +1143,23 @@ class ActivityRegistrationService
         }
     }
 
+    /**
+     * @notes 我即将开始的活动报名数量（与 getMyRegistrationCounts 的 upcoming 分组同口径）
+     */
+    public static function countMyUpcoming(int $userId): int
+    {
+        if ($userId <= 0) {
+            return 0;
+        }
+
+        $query = ActivityRegistration::alias('ar')
+            ->leftJoin('dynamic d', 'd.id = ar.dynamic_id')
+            ->where('ar.user_id', $userId);
+        self::applyMyRegistrationStatusGroupFilter($query, 'upcoming', time());
+
+        return (int)$query->count();
+    }
+
     protected static function getMyRegistrationCounts(int $userId, int $now): array
     {
         $groups = ['all', 'upcoming', 'pending_pay', 'history'];

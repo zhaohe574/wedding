@@ -142,6 +142,9 @@ class DecorateLinkService
         '/packages/pkg-user/pages/activity/activity' => '我的活动',
         '/packages/pkg-user/pages/wallet/wallet' => '我的钱包',
         '/pages/message/message' => '消息中心',
+        '/packages/pkg-wedding/pages/claim/claim' => '认领 / 加入婚礼',
+        '/packages/pkg-wedding/pages/interact-shake/index' => '婚礼现场互动',
+        '/packages/pkg-user/pages/funding/funding' => '我的出资',
         '/packages/pkg-user/pages/profile/profile' => '个人资料',
         '/packages/pkg-user/pages/settings/settings' => '设置',
         '/pages/about/about' => '关于我们',
@@ -238,6 +241,17 @@ class DecorateLinkService
         ],
         '/packages/pkg-staff/pages/card-poster/card-poster' => [
             'tab' => ['text', 20],
+        ],
+        '/packages/pkg-wedding/pages/claim/claim' => [
+            'code' => ['text', 40],
+            'mode' => ['enum', ['manage', 'claim']],
+            'wedding_id' => ['pos_int'],
+            'order_id' => ['pos_int'],
+        ],
+        '/packages/pkg-wedding/pages/interact-shake/index' => [
+            'from' => ['text', 20],
+            'config_id' => ['pos_int'],
+            'order_id' => ['pos_int'],
         ],
     ];
 

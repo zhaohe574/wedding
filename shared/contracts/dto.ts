@@ -309,6 +309,7 @@ export interface OrderStats {
 export interface UserTodo {
     pending_review: number
     pending_questionnaire: number
+    pending_questionnaire_id?: number
     pending_waitlist: number
     aftersale_unfinished: number
 }
@@ -336,9 +337,24 @@ export interface WeddingInfo {
     venue?: string
     order_sn?: string
     order_id?: number
+    has_order?: boolean
+    schedule_locked?: boolean
     progress?: WeddingProgress | null
     summary?: WeddingSummaryDto | null
     list?: WeddingSummaryDto[]
+}
+
+/** 个人中心资产计数（聚合失败时为 null，不伪造 0） */
+export interface UserAssetCounts {
+    favorite_count: number | null
+    activity_count: number | null
+}
+
+/** 服务人员头部职业摘要（仅 is_staff=1 时有值） */
+export interface StaffProfileBrief {
+    staff_id?: number
+    name: string
+    category_name: string
 }
 
 /** 服务人员可操作待办摘要（仅 is_staff=1 且 staff_center 开关开启时有值） */
@@ -359,8 +375,11 @@ export interface MeResponse {
         avatar: string
         mobile: string
         is_new_user: number
+        sex?: number
         gender?: number
     }
+    counts?: UserAssetCounts
+    staff_profile?: StaffProfileBrief | null
     order_stats: OrderStats
     todo: UserTodo
     staff_todo?: StaffTodoSummary
@@ -374,6 +393,7 @@ export interface MeResponse {
     roles: {
         is_staff: number
         admin_dashboard_access: number
+        activity_checkin_access?: number
     }
     feature_switch: FeatureSwitch
 }

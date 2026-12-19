@@ -382,6 +382,28 @@ class StaffLogic extends BaseLogic
      * @param int $userId
      * @return array
      */
+    /**
+     * @notes 我收藏的工作人员数量（与 myFavorites 同口径，不做多余统计查询）
+     * @param int $userId
+     * @return int
+     */
+    public static function countMyFavorites(int $userId): int
+    {
+        if ($userId <= 0) {
+            return 0;
+        }
+
+        $favoriteIds = Favorite::where('user_id', $userId)->column('staff_id');
+        if (empty($favoriteIds)) {
+            return 0;
+        }
+
+        return (int)Staff::whereIn('id', $favoriteIds)
+            ->where('delete_time', null)
+            ->where('status', Staff::STATUS_ENABLE)
+            ->count();
+    }
+
     public static function myFavorites(int $userId): array
     {
         $favoriteIds = Favorite::where('user_id', $userId)

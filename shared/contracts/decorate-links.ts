@@ -458,6 +458,9 @@ export const DECORATE_LINK_GROUPS: DecorateLinkGroupDef[] = [
             { path: '/packages/pkg-user/pages/activity/activity', name: '我的活动', requiresAuth: true },
             { path: '/packages/pkg-user/pages/wallet/wallet', name: '我的钱包', requiresAuth: true },
             { path: '/pages/message/message', name: '消息中心', requiresAuth: true },
+            { path: '/packages/pkg-wedding/pages/claim/claim', name: '认领 / 加入婚礼', requiresAuth: false },
+            { path: '/packages/pkg-wedding/pages/interact-shake/index', name: '婚礼现场互动', requiresAuth: false },
+            { path: '/packages/pkg-user/pages/funding/funding', name: '我的出资', requiresAuth: true },
             { path: '/packages/pkg-user/pages/profile/profile', name: '个人资料', requiresAuth: true },
             { path: '/packages/pkg-user/pages/settings/settings', name: '设置', requiresAuth: true },
             { path: '/pages/about/about', name: '关于我们' },
@@ -578,7 +581,9 @@ const EXTRA_ROUTE_ALLOWED_KEYS: Record<string, string[]> = {
     '/packages/pkg-service/pages/change/detail': ['id'],
     '/packages/pkg-service/pages/questionnaire/detail': ['id'],
     '/packages/pkg-staff/pages/order-detail/order-detail': ['id'],
-    '/packages/pkg-staff/pages/card-poster/card-poster': ['tab']
+    '/packages/pkg-staff/pages/card-poster/card-poster': ['tab'],
+    '/packages/pkg-wedding/pages/claim/claim': ['code', 'mode', 'wedding_id', 'order_id'],
+    '/packages/pkg-wedding/pages/interact-shake/index': ['from', 'config_id', 'order_id']
 }
 
 export function findDecorateLinkPage(path?: string): DecorateLinkPageDef | null {

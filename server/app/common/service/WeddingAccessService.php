@@ -35,6 +35,34 @@ class WeddingAccessService
     public const PARTNER_DISPUTED = 2;
     public const PARTNER_ENDED = 3;
 
+    public const CLOSED_ORDER_STATUSES = [
+        Order::STATUS_CANCELLED,
+        Order::STATUS_REFUNDED,
+        Order::STATUS_USER_DELETED,
+    ];
+
+    private const SUMMARY_ORDER_FIELDS = 'id,order_type,order_status,pay_status,deposit_paid,balance_paid,deposit_amount,balance_amount,paid_amount,pay_amount,total_amount,is_paused,complete_time,service_date,pay_voucher,pay_voucher_status,delete_time';
+
+    /**
+     * 判断订单是否属于已关闭状态（取消/退款/用户删除/全额退款脏数据/软删/商单）。
+     */
+    public static function isClosedOrderState(array $order): bool
+    {
+        if (!empty($order['delete_time'])) {
+            return true;
+        }
+        if ((int)($order['order_type'] ?? Order::TYPE_NORMAL) === Order::TYPE_COMMERCIAL) {
+            return true;
+        }
+        if (in_array((int)($order['order_status'] ?? Order::STATUS_PENDING_CONFIRM), self::CLOSED_ORDER_STATUSES, true)) {
+            return true;
+        }
+        if ((int)($order['pay_status'] ?? Order::PAY_STATUS_UNPAID) === Order::PAY_STATUS_FULL_REFUND) {
+            return true;
+        }
+        return false;
+    }
+
     public static function roleLabel(string $role): string
     {
         return match ($role) {
@@ -237,23 +265,170 @@ class WeddingAccessService
     public static function deriveLifecycleForOrder(array|Order $order): string
     {
         $data = $order instanceof Order ? $order->getData() : $order;
-        $status = (int)($data['order_status'] ?? Order::STATUS_PENDING_CONFIRM);
         $today = date('Y-m-d');
         $serviceDate = (string)($data['service_date'] ?? '');
-        if (in_array($status, [Order::STATUS_CANCELLED, Order::STATUS_REFUNDED, Order::STATUS_USER_DELETED], true)) {
+        if (self::isClosedOrderState($data)) {
             return 'closed';
         }
         $tracks = Order::tracks($data);
         if ($tracks['service_completed'] || ($serviceDate !== '' && $serviceDate < $today)) {
             return 'post_wedding';
         }
-        if ($serviceDate !== '' && $serviceDate === $today && ($tracks['can_access_wedding'] || $status === Order::STATUS_IN_SERVICE)) {
+        if ($serviceDate !== '' && $serviceDate === $today && ($tracks['can_access_wedding'] || (int)($data['order_status'] ?? -1) === Order::STATUS_IN_SERVICE)) {
             return 'wedding_day';
         }
         if ($tracks['can_access_wedding'] || !empty($data['deposit_paid']) || (int)($data['pay_status'] ?? 0) === Order::PAY_STATUS_PAID) {
             return 'preparing';
         }
         return 'booking';
+    }
+
+    /**
+     * 多订单聚合推导婚礼生命周期（关闭订单不参与），按优先级取最高状态。
+     */
+    public static function deriveLifecycleForOrders(array $orders, string $fallback = 'closed'): string
+    {
+        if (empty($orders)) {
+            return $fallback;
+        }
+        $activeOrders = array_values(array_filter($orders, static fn (array $o): bool => !self::isClosedOrderState($o)));
+        if (empty($activeOrders)) {
+            return 'closed';
+        }
+        $priority = [
+            'wedding_day' => 4,
+            'preparing' => 3,
+            'booking' => 2,
+            'post_wedding' => 1,
+            'closed' => 0,
+        ];
+        $best = 'closed';
+        $bestPriority = 0;
+        foreach ($activeOrders as $order) {
+            $status = self::deriveLifecycleForOrder($order);
+            $score = $priority[$status] ?? 0;
+            if ($score > $bestPriority) {
+                $bestPriority = $score;
+                $best = $status;
+            }
+        }
+        return $best;
+    }
+
+    /**
+     * 从给定订单中挑选展示/跳转主订单：优先活跃单，完全关闭时按场景决定是否回退首条历史单。
+     */
+    public static function resolvePreferredOrderId(array $orders, int $preferredOrderId = 0, bool $fallbackClosed = false): int
+    {
+        $activeOrders = array_values(array_filter($orders, static fn (array $o): bool => !self::isClosedOrderState($o) && (int)($o['id'] ?? 0) > 0));
+        if (empty($activeOrders)) {
+            if ($fallbackClosed === true) {
+                foreach ($orders as $o) {
+                    $id = (int)($o['id'] ?? 0);
+                    if ($id > 0) {
+                        return $id;
+                    }
+                }
+            }
+            return 0;
+        }
+        if ($preferredOrderId > 0) {
+            foreach ($activeOrders as $o) {
+                if ((int)$o['id'] === $preferredOrderId) {
+                    return $preferredOrderId;
+                }
+            }
+        }
+        $bestId = 0;
+        $bestScore = -1;
+        foreach ($activeOrders as $o) {
+            $score = 0;
+            if (Order::tracks($o)['can_access_wedding']) {
+                $score = 3;
+            } elseif (!empty($o['deposit_paid']) || (int)($o['pay_status'] ?? 0) === Order::PAY_STATUS_PAID || (float)($o['paid_amount'] ?? 0) > 0) {
+                $score = 2;
+            } elseif (in_array((int)($o['order_status'] ?? -1), [Order::STATUS_PENDING_CONFIRM, Order::STATUS_PENDING_PAY, Order::STATUS_PAUSED, Order::STATUS_REFUNDING], true)) {
+                $score = 1;
+            }
+            if ($score > $bestScore) {
+                $bestScore = $score;
+                $bestId = (int)$o['id'];
+            }
+        }
+        return $bestId;
+    }
+
+    /**
+     * 批量查询多个婚礼关联的有效订单（按 wedding_order.id 升序，跳过孤儿 ID）。
+     */
+    protected static function loadLinkedOrdersByWeddingIds(array $weddingIds): array
+    {
+        $weddingIds = array_values(array_unique(array_filter(array_map('intval', $weddingIds), static fn (int $id): bool => $id > 0)));
+        if (empty($weddingIds)) {
+            return [];
+        }
+        $links = Db::name('wedding_order')
+            ->whereIn('wedding_id', $weddingIds)
+            ->where('link_status', 1)
+            ->order('id', 'asc')
+            ->field('wedding_id,order_id')
+            ->select()
+            ->toArray();
+
+        $orderIds = array_values(array_unique(array_filter(array_map(static fn ($l) => (int)$l['order_id'], $links), static fn (int $id): bool => $id > 0)));
+        $orderMap = [];
+        if (!empty($orderIds)) {
+            $rows = Db::name('order')->whereIn('id', $orderIds)->field(self::SUMMARY_ORDER_FIELDS)->select()->toArray();
+            foreach ($rows as $row) {
+                $orderMap[(int)$row['id']] = $row;
+            }
+        }
+
+        $grouped = [];
+        $seen = [];
+        foreach ($links as $link) {
+            $wid = (int)$link['wedding_id'];
+            $oid = (int)$link['order_id'];
+            if ($oid <= 0 || !isset($orderMap[$oid])) {
+                continue;
+            }
+            if (isset($seen[$wid][$oid])) {
+                continue;
+            }
+            $seen[$wid][$oid] = true;
+            $grouped[$wid][] = $orderMap[$oid];
+        }
+        return $grouped;
+    }
+
+    /**
+     * 订单状态变更后联动同步所属婚礼的 lifecycle_status。
+     */
+    public static function syncWeddingLifecycleByOrderId(int $orderId): void
+    {
+        if ($orderId <= 0) {
+            return;
+        }
+        try {
+            $weddingIds = Db::name('wedding_order')
+                ->where('order_id', $orderId)
+                ->where('link_status', 1)
+                ->column('wedding_id');
+            $weddingIds = array_values(array_unique(array_filter(array_map('intval', $weddingIds), static fn (int $id): bool => $id > 0)));
+            if (empty($weddingIds)) {
+                return;
+            }
+            $ordersByWedding = self::loadLinkedOrdersByWeddingIds($weddingIds);
+            foreach ($weddingIds as $wid) {
+                $lifecycle = self::deriveLifecycleForOrders($ordersByWedding[$wid] ?? [], 'closed');
+                Db::name('wedding')
+                    ->where('id', $wid)
+                    ->where('lifecycle_status', '<>', $lifecycle)
+                    ->update(['lifecycle_status' => $lifecycle, 'update_time' => time()]);
+            }
+        } catch (\Throwable $e) {
+            return;
+        }
     }
 
     public static function isActiveWeddingMember(int $weddingId, int $userId): bool
@@ -980,7 +1155,7 @@ class WeddingAccessService
     /**
      * 获取当前用户相关的全部婚礼摘要（按今日优先、最近待服务、婚后排序）。
      */
-    public static function getWeddingSummariesForUser(int $userId): array
+    public static function getWeddingSummariesForUser(int $userId, int $preferredOrderId = 0): array
     {
         if ($userId <= 0) {
             return [];
@@ -1004,15 +1179,46 @@ class WeddingAccessService
             ->select()
             ->toArray();
 
+        $ordersByWedding = self::loadLinkedOrdersByWeddingIds($weddingIds);
+
         $summaries = [];
         foreach ($weddings as $w) {
-            $summaries[] = self::buildWeddingSummary((int)$w['id'], $userId, $w);
+            $wid = (int)$w['id'];
+            $linkedOrders = $ordersByWedding[$wid] ?? [];
+            $activeOrders = array_values(array_filter($linkedOrders, static fn (array $o): bool => !self::isClosedOrderState($o)));
+            if (empty($activeOrders)) {
+                continue;
+            }
+            $summaries[] = self::buildWeddingSummary($wid, $userId, $w, true, $linkedOrders, $preferredOrderId);
         }
 
-        return array_values(array_filter($summaries));
+        $summaries = array_values(array_filter($summaries));
+        if ($preferredOrderId > 0 && count($summaries) > 1) {
+            foreach ($summaries as $idx => $summary) {
+                $matchesPreferred = (int)($summary['primary_order_id'] ?? 0) === $preferredOrderId
+                    || in_array($preferredOrderId, array_map('intval', (array)($summary['order_ids'] ?? [])), true);
+                if ($matchesPreferred) {
+                    if ($idx > 0) {
+                        $preferredSummary = $summary;
+                        array_splice($summaries, $idx, 1);
+                        array_unshift($summaries, $preferredSummary);
+                    }
+                    break;
+                }
+            }
+        }
+
+        return $summaries;
     }
 
-    public static function buildWeddingSummary(int $weddingId, int $viewerUserId = 0, ?array $wedding = null): ?array
+    public static function buildWeddingSummary(
+        int $weddingId,
+        int $viewerUserId = 0,
+        ?array $wedding = null,
+        bool $excludeClosedOrders = false,
+        ?array $preloadedOrders = null,
+        int $preferredOrderId = 0
+    ): ?array
     {
         $wedding = $wedding ?: Db::name('wedding')->where('id', $weddingId)->find();
         if (!$wedding) {
@@ -1074,11 +1280,17 @@ class WeddingAccessService
             }
         }
 
-        $orderIds = array_map('intval', Db::name('wedding_order')
-            ->where('wedding_id', $weddingId)
-            ->where('link_status', 1)
-            ->order('id', 'asc')
-            ->column('order_id'));
+        $linkedOrders = $preloadedOrders !== null
+            ? array_values($preloadedOrders)
+            : (self::loadLinkedOrdersByWeddingIds([$weddingId])[$weddingId] ?? []);
+        $activeOrders = array_values(array_filter($linkedOrders, static fn (array $o): bool => !self::isClosedOrderState($o)));
+        $lifecycleStatus = !empty($linkedOrders)
+            ? self::deriveLifecycleForOrders($linkedOrders)
+            : (string)(($wedding['lifecycle_status'] ?? '') ?: 'booking');
+        $visibleOrders = $excludeClosedOrders ? $activeOrders : $linkedOrders;
+        $orderIds = array_values(array_map(static fn (array $o): int => (int)$o['id'], $visibleOrders));
+        $primaryOrderId = self::resolvePreferredOrderId($visibleOrders, $preferredOrderId, !$excludeClosedOrders);
+        $isClosed = $lifecycleStatus === 'closed';
 
         $pendingInvite = Db::name('wedding_invitation')
             ->where('wedding_id', $weddingId)
@@ -1117,7 +1329,7 @@ class WeddingAccessService
             'event_date' => $eventDate,
             'days_remaining' => $daysRemaining,
             'venue_name' => (string)($wedding['venue_name'] ?? ''),
-            'lifecycle_status' => (string)($wedding['lifecycle_status'] ?: 'booking'),
+            'lifecycle_status' => $lifecycleStatus,
             'binding_stage' => $bindingStage,
             'binding_stage_text' => $bindingStageText,
             'dispute_status' => (int)($wedding['dispute_status'] ?? 0),
@@ -1125,15 +1337,15 @@ class WeddingAccessService
             'my_seat_role' => $mySeatRole,
             'my_member_status' => $myMemberStatus,
             'order_ids' => $orderIds,
-            'primary_order_id' => (int)($orderIds[0] ?? 0),
+            'primary_order_id' => $primaryOrderId,
             'order_count' => count($orderIds),
             'groom' => $groom,
             'bride' => $bride,
             'proxy' => $proxy,
             'members' => $memberDtos,
             'pending_invitation_code' => (string)($pendingInvite['invite_code'] ?? ''),
-            'can_invite_partner' => !$disputed && $isJoinedCouple && ($groom === null || $bride === null),
-            'can_send_claim_card' => !$disputed && $mySeatRole === self::ROLE_PROXY && $myMemberStatus === self::STATUS_JOINED,
+            'can_invite_partner' => !$isClosed && !$disputed && $isJoinedCouple && ($groom === null || $bride === null),
+            'can_send_claim_card' => !$isClosed && !$disputed && $mySeatRole === self::ROLE_PROXY && $myMemberStatus === self::STATUS_JOINED,
             'can_unbind' => $isJoinedCouple && ($groom !== null && $bride !== null),
         ];
     }
