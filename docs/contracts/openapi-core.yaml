@@ -187,24 +187,38 @@ paths:
   /staff_center/manualOrderPreview:
     post:
       summary: 本人手动录单费用预览
-      description: 输入服务日期、地区、main_package_id、addon_ids、payment_entry_mode。使用后台共用地区价和定金拆分规则，忽略客户端人员、价格、优惠；校验档期与套餐可用性。
+      description: 输入服务日期、地区、main_package_id、addon_ids；录单阶段彻底解耦收款方式（旧 payment_entry_mode 不再影响报价与 quote_hash，前端不传递）；quote_hash 不绑定 user_id 与收款渠道，支持先核价后匹配客户。沿用后台共用地区价和定金拆分规则，忽略客户端人员、价格、优惠；校验档期与套餐可用性。
       responses:
         '200':
           description: data 返回 quote_hash、pay_amount、deposit_amount、balance_amount、addon_amount 等费用摘要。
   /staff_center/manualOrderCreate:
     post:
-      summary: 幂等创建本人待付款订单
-      description: 在预览参数基础上提交 contact_name、contact_mobile、service_address、admin_remark、submit_key、quote_hash，可选 selection_token 与 receipt。临时联系人仅可使用 offline_voucher；已选择客户可使用 online_pending。receipt 含 pay_type（1定金或3全款）、voucher、collection_owner（1平台或2人员代收）。无改价、协作人员、直接到账及锁档权限。
+      summary: 幂等创建本人待付款订单（未服务、未付款）
+      description: 在预览参数基础上提交 contact_name、contact_mobile、submit_key、quote_hash，可选 service_address（选填，≤255 字）、admin_remark、selection_token。严禁随单收款或上传凭证，显式拒绝非空 receipt / voucher。建单后统一生成 order_status=1（待支付）、pay_status=0（未支付）、paid_amount=0、pay_deadline_time=0（人工录单豁免未支付自动超时取消）并立即预占档期（STATUS_RESERVED）。单后支持双轨收款：已关联线上用户可走微信在线支付，也可由服务人员/运营通过 /staff_center/orderReceiptSubmit 补录线下收款凭证（与在途微信支付互斥）；未关联用户先走线下凭证，补绑线上用户后自动解锁双轨。无改价、协作人员、直接到账权限。
       responses:
         '200':
-          description: data 返回 order_id、order_sn、order_status、receipt。报价变化时只返回 quote_changed=true 及 quote，必须重新确认；同一 submit_key 网络重试返回原订单，不能更改已提交内容。
+          description: data 返回 order_id、order_sn、order_status（不再随单返回 receipt）。报价变化时只返回 quote_changed=true 及 quote，必须重新确认；同一 submit_key 网络重试返回原订单，不能更改已提交内容。
+  /staff_center/manualCommercialCreate:
+    post:
+      summary: 创建本人商单（未服务、未付款）
+      description: 使用独立时段 time_slot=9 预占本人商单档期，地区与详细地址均选填；严禁随单收款或上传凭证，显式拒绝非空 receipt/voucher。建单后进入待支付未付款状态（pay_deadline_time=0，不触发未支付超时取消），后续通过订单详情补录线下收款凭证。
+      responses:
+        '200':
+          description: data 返回 order_id、order_sn、order_status。
   /staff_center/orderReceiptSubmit:
     post:
       summary: 提交本人完整负责订单的分阶段收款申请
-      description: 提交 order_id、submit_key、pay_type、voucher、collection_owner。仅支持当前待付款阶段，尾款在服务完成后提交。金额由服务端确定，同一订单最多一条待审核申请，禁止与进行中的微信支付、旧凭证审核并行。
+      description: 提交 order_id、submit_key、pay_type、voucher、collection_owner。仅支持当前待付款阶段，尾款在服务完成后提交。金额由服务端确定，同一订单最多一条待审核申请，禁止与进行中的微信支付、旧凭证审核并行。人工录单（SOURCE_ADMIN=3 / SOURCE_STAFF=4）建单后若仍未付款且无未关闭的在线支付流水，即使已绑定线上用户也允许补录线下收款凭证；待审期间挂起在线支付，驳回且仍未付款时恢复双轨收款。
       responses:
         '200':
           description: data 为申请 id 和 status（0待审、1通过、2驳回）。记录历史凭证，不直接到账。
+  /staff_center/orderBindUser:
+    post:
+      summary: 为本人未付款临时客户订单绑定线上用户
+      description: 通过 customerLookup 获取的 selection_token 为本人临时客户订单绑定平台账号。订单仍未付款且无在途线下凭证时，自动启用线上支付渠道（payment_channel=1、pay_deadline_time=0），同时保留单后补录线下收款凭证的双轨能力，不再需要手动勾选切换线上支付。
+      responses:
+        '200':
+          description: 返回绑定结果与最新订单摘要。
   /ops.order/customerOptions:
     servers:
       - url: /adminapi
@@ -241,7 +255,7 @@ paths:
   /pay/payWay:
     get:
       summary: 查询当前付款阶段与可用渠道
-      description: 定金走微信；启用线下收款后全款和尾款走线下。已有未关闭流水或审核中凭证固定当前渠道。
+      description: 定金走微信；启用线下收款后全款和尾款走线下。已有未关闭流水或审核中凭证固定当前渠道。人工录单（来源 3/4）绑定线上用户后，若无待审线下收款凭证且未结清，允许发起微信在线支付，且不展示未支付超时倒计时。
       parameters:
         - $ref: '#/components/parameters/PayFrom'
         - $ref: '#/components/parameters/OrderId'

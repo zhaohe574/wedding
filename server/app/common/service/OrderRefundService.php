@@ -1541,6 +1541,7 @@ class OrderRefundService
             ]);
 
         PackageBooking::releaseByOrderId((int)$order->id);
+        CoupleQuestionnaireService::cancelTasksByOrder((int)$order->id, '订单全额退款自动关闭');
     }
 
     /**

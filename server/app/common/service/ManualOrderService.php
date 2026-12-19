@@ -39,16 +39,6 @@ class ManualOrderService
      */
     public static function resolveOfflinePaymentEntryMode(array $params): string
     {
-        $bindMode = trim((string)($params['bind_mode'] ?? ''));
-        $requested = trim((string)($params['payment_entry_mode'] ?? ''));
-        if (
-            $bindMode === 'user'
-            && (int)($params['user_id'] ?? 0) <= 0
-            && in_array($requested, [self::PAYMENT_ENTRY_MODE_ONLINE_PENDING, self::PAYMENT_ENTRY_MODE_OFFLINE_VOUCHER], true)
-        ) {
-            return $requested;
-        }
-
         return OrderCreationService::resolvePaymentEntryMode(
             $params,
             (int)($params['user_id'] ?? 0),
@@ -70,14 +60,17 @@ class ManualOrderService
         return OrderCreationService::getPaymentEntryModeDesc($entryMode);
     }
 
-    public static function buildOfflineEstimatePayload(array $summary, float $discountAmount, string $entryMode): array
-    {
+    public static function buildOfflineEstimatePayload(
+        array $summary,
+        float $discountAmount,
+        string $entryMode,
+        ?int $paymentChannel = null,
+        ?string $depositRemark = null
+    ): array {
         $payAmount = round(max((float)$summary['total_amount'] - $discountAmount, 0), 2);
         $paymentSplit = Order::calculatePaymentSplit($payAmount);
         $depositModeEnabled = (int)$paymentSplit['deposit_mode_enabled'] === 1;
-        $paymentChannel = $entryMode === self::PAYMENT_ENTRY_MODE_ONLINE_PENDING
-            ? Order::PAYMENT_CHANNEL_ONLINE
-            : Order::PAYMENT_CHANNEL_OFFLINE;
+        $resolvedChannel = $paymentChannel ?? ($entryMode === self::PAYMENT_ENTRY_MODE_ONLINE_PENDING ? Order::PAYMENT_CHANNEL_ONLINE : Order::PAYMENT_CHANNEL_OFFLINE);
 
         return [
             'main_amount' => round((float)$summary['main_amount'], 2),
@@ -88,13 +81,13 @@ class ManualOrderService
             'pay_amount' => $payAmount,
             'payment_entry_mode' => $entryMode,
             'payment_entry_mode_desc' => self::getOfflinePaymentEntryModeDesc($entryMode),
-            'payment_channel' => $paymentChannel,
-            'payment_channel_desc' => Order::getPaymentChannelText($paymentChannel),
+            'payment_channel' => $resolvedChannel,
+            'payment_channel_desc' => Order::getPaymentChannelText($resolvedChannel),
             'payment_mode' => $depositModeEnabled ? 'deposit' : 'full',
             'payment_mode_desc' => $depositModeEnabled ? '定金支付' : '全款支付',
             'deposit_amount' => round((float)$paymentSplit['deposit_amount'], 2),
             'balance_amount' => round((float)$paymentSplit['balance_amount'], 2),
-            'deposit_remark' => (string)$paymentSplit['deposit_remark'],
+            'deposit_remark' => $depositRemark !== null ? $depositRemark : (string)$paymentSplit['deposit_remark'],
         ];
     }
 
@@ -172,25 +165,21 @@ class ManualOrderService
         $entryMode = self::resolveOfflinePaymentEntryMode($params);
 
         $quote = OrderCreationService::buildQuote($selection, $discountAmount, $entryMode, (int)($params['source'] ?? Order::SOURCE_ADMIN));
-        return self::buildOfflineEstimatePayload($selection['summary'], $discountAmount, $entryMode) + ['quote_hash' => $quote['quote_hash']];
+        return self::buildOfflineEstimatePayload(
+            $selection['summary'],
+            $discountAmount,
+            $entryMode,
+            (int)($quote['payment_channel'] ?? 0) ?: null,
+            isset($quote['deposit_remark']) ? (string)$quote['deposit_remark'] : null
+        ) + ['quote_hash' => $quote['quote_hash']];
     }
 
     public static function create(array $params, int $source = Order::SOURCE_ADMIN, int $creatorUserId = 0): array
     {
-        $userId = self::resolveOfflineOrderUserId($params);
-        $receipt = null;
-        if (!empty($params['receipt']) && is_array($params['receipt'])) {
-            $receipt = $params['receipt'];
-        } elseif (
-            !empty($params['voucher'])
-            && self::resolveOfflinePaymentEntryMode($params) === self::PAYMENT_ENTRY_MODE_OFFLINE_VOUCHER
-        ) {
-            $receipt = [
-                'voucher' => $params['voucher'],
-                'collection_owner' => $params['collection_owner'] ?? null,
-                'pay_type' => $params['pay_type'] ?? 0,
-            ];
+        if (!empty($params['receipt']) || trim((string)($params['voucher'] ?? '')) !== '') {
+            throw new \InvalidArgumentException('订单录入阶段仅建单预占档期，不支持随单提交收款凭证，请在建单后提交收款');
         }
+        $userId = self::resolveOfflineOrderUserId($params);
 
         return OrderCreationService::createNormalOrder($params, [
             'source' => $source,
@@ -201,7 +190,7 @@ class ManualOrderService
             'discount_amount' => $source === Order::SOURCE_ADMIN ? (float)($params['discount_amount'] ?? 0) : 0.0,
             'verify_quote_hash' => (string)($params['quote_hash'] ?? ''),
             'submit_key' => (string)($params['submit_key'] ?? ''),
-            'receipt' => $receipt,
+            'receipt' => null,
             'staff_model' => $params['_staff_model'] ?? null,
         ]);
     }
@@ -261,10 +250,10 @@ class ManualOrderService
             throw new \InvalidArgumentException('商单录入仅支持登记为待收款，不能直接建立已收款订单');
         }
 
+        if (!empty($params['receipt']) || trim((string)($params['voucher'] ?? '')) !== '') {
+            throw new \InvalidArgumentException('商单录入阶段仅登记待收款并预占档期，不支持随单提交收款凭证，请在建单后提交收款');
+        }
         $adminRemark = trim((string)($params['admin_remark'] ?? ''));
-        $receiptInput = !empty($params['receipt']) && is_array($params['receipt']) && !empty($params['receipt']['voucher'])
-            ? $params['receipt']
-            : null;
         $now = time();
 
         $lockKey = 'commercial_schedule:' . $staffId . ':' . $serviceDate;
@@ -364,18 +353,6 @@ class ManualOrderService
                     0,
                     (int)$order->order_status,
                     '录入商单，待收款'
-                );
-            }
-
-            // 商单可选随单提交全款线下收款凭证，与建单同一事务原子落库
-            if ($receiptInput !== null) {
-                OrderReceiptService::submitLocked(
-                    $order,
-                    array_merge($receiptInput, ['pay_type' => Payment::TYPE_FULL]),
-                    $source === Order::SOURCE_STAFF ? OrderReceiptService::SUBMIT_ROLE_STAFF : OrderReceiptService::SUBMIT_ROLE_ADMIN,
-                    $creatorUserId,
-                    $adminId,
-                    $staffId
                 );
             }
 
@@ -481,9 +458,9 @@ class ManualOrderService
             }
 
             if (
-                $switchToOnlinePay
-                && (int)$order->order_status === Order::STATUS_PENDING_PAY
+                (int)$order->order_status === Order::STATUS_PENDING_PAY
                 && round((float)$order->paid_amount, 2) <= 0
+                && ($order->isManualOrder() || $switchToOnlinePay)
             ) {
                 $order->payment_channel = Order::PAYMENT_CHANNEL_ONLINE;
                 $order->pay_voucher = '';
@@ -498,7 +475,11 @@ class ManualOrderService
                 $order->deposit_type_snapshot = (string)$split['deposit_type'];
                 $order->deposit_value_snapshot = (float)$split['deposit_value'];
                 $order->deposit_remark_snapshot = (string)$split['deposit_remark'];
-                Order::syncPendingPayDeadline($order, time(), false);
+                if (!$order->isManualOrder()) {
+                    Order::syncPendingPayDeadline($order, time(), false);
+                } else {
+                    $order->pay_deadline_time = 0;
+                }
                 $switchedToOnlinePay = true;
             }
 
@@ -514,7 +495,9 @@ class ManualOrderService
 
             $prefix = $operatorType === OrderLog::OPERATOR_USER ? '服务人员绑定线上用户 ID：' : '绑定线上用户 ID：';
             $channelSuffix = $switchedToOnlinePay
-                ? '，并切换为线上支付'
+                ? ($order->isManualOrder()
+                    ? '，已绑定线上用户，支持客户在线支付或单后补传线下凭证'
+                    : '，并切换为线上支付')
                 : ((int)$order->payment_channel === Order::PAYMENT_CHANNEL_OFFLINE ? '，保留线下收款方式' : '');
             OrderLog::addLog(
                 $orderId,
@@ -543,10 +526,13 @@ class ManualOrderService
         }
 
         if ($switchedToOnlinePay) {
+            $isManual = $order->isManualOrder();
             OrderNotificationService::notifyUserOnOrderConfirmed(
                 $orderId,
-                '订单已绑定到您的账号，请线上支付',
-                '订单%s已关联到您的账号，请尽快完成线上支付。',
+                $isManual ? '订单已绑定到您的账号，请核对信息并安排付款' : '订单已绑定到您的账号，请线上支付',
+                $isManual
+                    ? '订单%s已关联到您的账号，支持在线支付或由服务人员补传线下收款凭证。'
+                    : '订单%s已关联到您的账号，请尽快完成线上支付。',
                 '您有一笔待支付订单',
                 'order_created'
             );

@@ -47,45 +47,57 @@ final class UnifiedOrderFlowTest
         }
 
         $this->assertTrue(
-            OrderCreationService::resolvePaymentEntryMode(['payment_entry_mode' => 'online_pending'], 1001, Order::SOURCE_ADMIN, true)
-                === OrderCreationService::PAYMENT_ENTRY_MODE_ONLINE_PENDING,
-            '线上用户允许线上待支付模式'
+            defined(OrderCreationService::class . '::PAYMENT_ENTRY_MODE_UNIFIED'),
+            '统一建单引擎必须定义 PAYMENT_ENTRY_MODE_UNIFIED 常量'
         );
-        $this->assertTrue(
-            OrderCreationService::resolvePaymentEntryMode(['payment_entry_mode' => 'offline_voucher'], 1001, Order::SOURCE_ADMIN, true)
-                === OrderCreationService::PAYMENT_ENTRY_MODE_OFFLINE_VOUCHER,
-            '线上用户允许线下凭证模式'
-        );
-        $this->assertTrue(
-            OrderCreationService::resolvePaymentEntryMode([], 1001, Order::SOURCE_ADMIN, true)
-                === OrderCreationService::PAYMENT_ENTRY_MODE_ONLINE_PENDING,
-            '线上用户未指定模式时默认线上待支付'
-        );
-        $this->assertThrows(
-            static fn () => OrderCreationService::resolvePaymentEntryMode(['payment_entry_mode' => 'offline_paid'], 1001, Order::SOURCE_ADMIN, true),
-            '线上用户不得使用线下已收款模式'
-        );
+        $unifiedMode = OrderCreationService::PAYMENT_ENTRY_MODE_UNIFIED;
+        $this->assertTrue($unifiedMode === 'pending_pay', '统一待付款模式值必须为 pending_pay');
 
-        $this->assertTrue(
-            OrderCreationService::resolvePaymentEntryMode(['payment_entry_mode' => 'offline_voucher'], 0, Order::SOURCE_ADMIN, true)
-                === OrderCreationService::PAYMENT_ENTRY_MODE_OFFLINE_VOUCHER,
-            '临时客户允许线下凭证模式'
-        );
-        $this->assertTrue(
-            OrderCreationService::resolvePaymentEntryMode([], 0, Order::SOURCE_ADMIN, true)
-                === OrderCreationService::PAYMENT_ENTRY_MODE_OFFLINE_VOUCHER,
-            '临时客户未指定模式时默认线下凭证'
-        );
-        foreach (['online_pending', 'offline_paid'] as $mode) {
-            $this->assertThrows(
-                static fn () => OrderCreationService::resolvePaymentEntryMode(['payment_entry_mode' => $mode], 0, Order::SOURCE_ADMIN, true),
-                '临时客户不得使用非线下凭证模式：' . $mode
-            );
+        foreach ([1001, 0] as $userId) {
+            foreach (['', 'pending_pay', 'online_pending', 'offline_voucher'] as $mode) {
+                $params = $mode === '' ? [] : ['payment_entry_mode' => $mode];
+                $this->assertTrue(
+                    OrderCreationService::resolvePaymentEntryMode($params, $userId, Order::SOURCE_ADMIN, true) === $unifiedMode,
+                    '人工单统一归一化为 pending_pay：user=' . $userId . ' mode=' . ($mode === '' ? '空' : $mode)
+                );
+            }
+            foreach (['offline_paid', 'invalid_mode'] as $mode) {
+                $this->assertThrows(
+                    static fn () => OrderCreationService::resolvePaymentEntryMode(['payment_entry_mode' => $mode], $userId, Order::SOURCE_ADMIN, true),
+                    '人工单拒绝非法模式：user=' . $userId . ' mode=' . $mode
+                );
+            }
         }
+        $this->assertTrue(
+            OrderCreationService::resolvePaymentEntryMode(
+                ['payment_entry_mode' => 'offline_paid'],
+                Order::SOURCE_MINIAPP,
+                Order::SOURCE_MINIAPP,
+                true
+            ) === OrderCreationService::PAYMENT_ENTRY_MODE_ONLINE_PENDING,
+            'C 端建单固定解析为线上待支付'
+        );
 
+        $this->assertContains('待付款', OrderCreationService::getPaymentEntryModeDesc($unifiedMode), '统一待付款文案必须明确未收款');
         $this->assertContains('待线上支付', OrderCreationService::getPaymentEntryModeDesc(OrderCreationService::PAYMENT_ENTRY_MODE_ONLINE_PENDING), '线上待支付文案必须统一');
         $this->assertContains('线下收款', OrderCreationService::getPaymentEntryModeDesc(OrderCreationService::PAYMENT_ENTRY_MODE_OFFLINE_VOUCHER), '线下凭证文案必须统一');
         $this->assertContains('待支付', OrderCreationService::getPaymentEntryModeDesc('unknown_mode'), '未知模式需回落待支付文案');
+
+        $engineSource = $this->readSource('/app/common/service/OrderCreationService.php');
+        $createBody = $this->extractFunctionBody($engineSource, 'createWithSubmissionLock');
+        $this->assertContains('不支持随单提交收款凭证', $createBody, '统一建单必须拒绝随单凭证');
+        $this->assertNotContains('OrderReceiptService::submitLocked', $createBody, '统一建单不再调用 OrderReceiptService::submitLocked');
+        $this->assertNotContains('$receiptInput', $createBody, '统一建单不得保留已移除的随单凭证变量');
+
+        $quoteSource = $this->readSource('/app/common/service/OrderCreationService.php');
+        $quoteBody = $this->extractFunctionBody($quoteSource, 'buildQuote');
+        $this->assertContains(
+            '$isManualSource ? self::PAYMENT_ENTRY_MODE_UNIFIED : $entryMode',
+            $quoteBody,
+            '人工单核价与 quote_hash 恒定使用 PAYMENT_ENTRY_MODE_UNIFIED（与 user_id 无关）'
+        );
+        $computeBody = $this->extractFunctionBody($quoteSource, 'computeQuoteHash');
+        $this->assertNotContains('user_id', $computeBody, 'quote_hash 计算不得混入 user_id');
     }
 
     private function testUnifiedCreationCoreAndAddonSnapshots(): void

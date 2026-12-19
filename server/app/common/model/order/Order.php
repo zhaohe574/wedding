@@ -45,6 +45,14 @@ class Order extends BaseModel
         }
     }
 
+    public static function onAfterUpdate(self $order): void
+    {
+        $changed = array_keys($order->getChangedData());
+        if (array_intersect($changed, ['order_status', 'pay_status', 'service_date', 'delete_time'])) {
+            \app\common\service\WeddingAccessService::syncWeddingLifecycleByOrderId((int)$order->id);
+        }
+    }
+
     // 订单类型
     const TYPE_NORMAL = 1;      // 普通订单
     const TYPE_PACKAGE = 2;     // 套餐订单
@@ -883,7 +891,7 @@ class Order extends BaseModel
             'order_status' => $orderStatus,
             'pay_deadline_time' => $payDeadlineTime,
         ];
-        $shouldDisplay = self::isUnpaidAutoCancelEnabled()
+        $shouldDisplay = self::shouldApplyUnpaidAutoCancelForState($state)
             && self::isFirstPendingPaymentStageFromState($state)
             && $payDeadlineTime > 0;
 
@@ -1065,6 +1073,166 @@ class Order extends BaseModel
     }
 
     /**
+     * @notes 是否为人工录单来源（后台/服务人员）
+     * @param mixed $source
+     * @return bool
+     */
+    public static function isManualOrderSource($source): bool
+    {
+        return in_array((int)$source, [self::SOURCE_ADMIN, self::SOURCE_STAFF], true);
+    }
+
+    /**
+     * @notes 当前订单是否为人工录单
+     * @return bool
+     */
+    public function isManualOrder(): bool
+    {
+        return self::isManualOrderSource($this->source ?? 0);
+    }
+
+    /**
+     * @notes 当前状态是否适用未支付自动取消
+     * @param array $state
+     * @return bool
+     */
+    public static function shouldApplyUnpaidAutoCancelForState(array $state): bool
+    {
+        if (self::isCommercialOrderType((int)($state['order_type'] ?? self::TYPE_NORMAL))) {
+            return false;
+        }
+        if (self::isManualOrderSource($state['source'] ?? 0)) {
+            return false;
+        }
+        return self::isUnpaidAutoCancelEnabled();
+    }
+
+    /**
+     * @notes 当前状态是否允许补传线下收款凭证
+     * @param array $state
+     * @return bool
+     */
+    public static function canAcceptOfflineReceiptForState(array $state): bool
+    {
+        if ((int)($state['order_status'] ?? -1) !== self::STATUS_PENDING_PAY) {
+            return false;
+        }
+        if (self::isCommercialOrderType((int)($state['order_type'] ?? self::TYPE_NORMAL))) {
+            return true;
+        }
+        if (self::isManualOrderSource($state['source'] ?? 0)) {
+            return true;
+        }
+        return self::resolvePaymentChannel(
+            $state['payment_channel'] ?? null,
+            $state['pay_type'] ?? null,
+            (string)($state['pay_voucher'] ?? '')
+        ) === self::PAYMENT_CHANNEL_OFFLINE || self::shouldUseOfflineCollectionForState($state);
+    }
+
+    /**
+     * @notes 当前订单是否允许补传线下收款凭证
+     * @return bool
+     */
+    public function canAcceptOfflineReceipt(): bool
+    {
+        return self::canAcceptOfflineReceiptForState($this->toArray());
+    }
+
+    /**
+     * @notes 当前状态是否允许线上微信支付
+     * @param array $state
+     * @return bool
+     */
+    public static function canAcceptOnlinePayForState(array $state): bool
+    {
+        if (self::isCommercialOrderType((int)($state['order_type'] ?? self::TYPE_NORMAL))) {
+            return false;
+        }
+        if ((int)($state['user_id'] ?? 0) <= 0 || (int)($state['order_status'] ?? -1) !== self::STATUS_PENDING_PAY) {
+            return false;
+        }
+        if (
+            !empty($state['receipt_pending'])
+            || (
+                trim((string)($state['pay_voucher'] ?? '')) !== ''
+                && (int)($state['pay_voucher_status'] ?? -1) === self::VOUCHER_STATUS_PENDING
+            )
+        ) {
+            return false;
+        }
+        if (self::isManualOrderSource($state['source'] ?? 0) && round((float)($state['paid_amount'] ?? 0), 2) <= 0) {
+            return true;
+        }
+        return self::resolvePaymentChannelByOfflineCollectionPolicy($state, self::PAYMENT_CHANNEL_ONLINE)
+            === self::PAYMENT_CHANNEL_ONLINE;
+    }
+
+    /**
+     * @notes 当前订单是否允许线上微信支付
+     * @return bool
+     */
+    public function canAcceptOnlinePay(): bool
+    {
+        return self::canAcceptOnlinePayForState($this->toArray() + [
+            'receipt_pending' => \app\common\service\OrderReceiptService::pending((int)$this->id),
+        ]);
+    }
+
+    /**
+     * @notes 是否存在未关闭的线下待支付流水
+     * @param array $state
+     * @return bool
+     */
+    protected static function hasUnclosedOfflinePendingPaymentForState(array $state): bool
+    {
+        $orderId = (int)($state['id'] ?? 0);
+        if ($orderId <= 0) {
+            return false;
+        }
+        return (bool)Payment::where('order_id', $orderId)
+            ->where('pay_way', Payment::WAY_OFFLINE)
+            ->where('pay_status', Payment::STATUS_PENDING)
+            ->where('closed_time', 0)
+            ->find();
+    }
+
+    /**
+     * @notes 人工录单待支付且已绑用户、未收款、无待审凭证/线下流水时优先线上支付
+     * @param array $state
+     * @return bool
+     */
+    protected static function shouldPreferOnlineForManualOrderState(array $state): bool
+    {
+        if (
+            !self::isManualOrderSource($state['source'] ?? 0)
+            || self::isCommercialOrderType((int)($state['order_type'] ?? self::TYPE_NORMAL))
+        ) {
+            return false;
+        }
+        if ((int)($state['user_id'] ?? 0) <= 0 || round((float)($state['paid_amount'] ?? 0), 2) > 0) {
+            return false;
+        }
+        if (
+            !empty($state['receipt_pending'])
+            || (
+                trim((string)($state['pay_voucher'] ?? '')) !== ''
+                && (int)($state['pay_voucher_status'] ?? -1) === self::VOUCHER_STATUS_PENDING
+            )
+        ) {
+            return false;
+        }
+        if (self::hasUnclosedOfflinePendingPaymentForState($state)) {
+            return false;
+        }
+        return self::resolvePaymentChannel(
+            $state['payment_channel'] ?? null,
+            $state['pay_type'] ?? null,
+            (string)($state['pay_voucher'] ?? '')
+        ) === self::PAYMENT_CHANNEL_ONLINE;
+    }
+
+    /**
      * @notes 从订单状态推导当前支付阶段
      * @param array $state
      * @return array [string $needPay, string $currentPayStage]
@@ -1114,6 +1282,24 @@ class Order extends BaseModel
      */
     public static function shouldUseOfflineCollectionForState(array $state): bool
     {
+        if (
+            self::isManualOrderSource($state['source'] ?? 0)
+            && !self::isCommercialOrderType((int)($state['order_type'] ?? self::TYPE_NORMAL))
+        ) {
+            if (
+                !empty($state['receipt_pending'])
+                || (
+                    trim((string)($state['pay_voucher'] ?? '')) !== ''
+                    && (int)($state['pay_voucher_status'] ?? -1) === self::VOUCHER_STATUS_PENDING
+                )
+            ) {
+                return true;
+            }
+            if (self::shouldPreferOnlineForManualOrderState($state)) {
+                return false;
+            }
+        }
+
         $resolvedChannel = self::resolvePaymentChannel(
             $state['payment_channel'] ?? null,
             $state['pay_type'] ?? null,
@@ -1153,6 +1339,24 @@ class Order extends BaseModel
      */
     public static function resolvePaymentChannelByOfflineCollectionPolicy(array $state, $defaultPaymentChannel = null): int
     {
+        if (
+            self::isManualOrderSource($state['source'] ?? 0)
+            && !self::isCommercialOrderType((int)($state['order_type'] ?? self::TYPE_NORMAL))
+        ) {
+            if (
+                !empty($state['receipt_pending'])
+                || (
+                    trim((string)($state['pay_voucher'] ?? '')) !== ''
+                    && (int)($state['pay_voucher_status'] ?? -1) === self::VOUCHER_STATUS_PENDING
+                )
+            ) {
+                return self::PAYMENT_CHANNEL_OFFLINE;
+            }
+            if (self::shouldPreferOnlineForManualOrderState($state)) {
+                return self::PAYMENT_CHANNEL_ONLINE;
+            }
+        }
+
         $resolvedChannel = self::resolvePaymentChannel(
             $state['payment_channel'] ?? $defaultPaymentChannel,
             $state['pay_type'] ?? null,
@@ -1741,7 +1945,7 @@ class Order extends BaseModel
      */
     public function shouldDisplayPayCountdown(): bool
     {
-        return self::isUnpaidAutoCancelEnabled()
+        return self::shouldApplyUnpaidAutoCancelForState($this->toArray())
             && $this->isInPendingPaymentStage()
             && (int)($this->pay_deadline_time ?? 0) > 0;
     }
@@ -1792,12 +1996,7 @@ class Order extends BaseModel
      */
     public function shouldAutoCancelExpiredUnpaid(): bool
     {
-        // 商单不设置支付倒计时，也不参与未支付超时自动取消
-        if ($this->isCommercialOrder()) {
-            return false;
-        }
-
-        return self::isUnpaidAutoCancelEnabled()
+        return self::shouldApplyUnpaidAutoCancelForState($this->toArray())
             && $this->isInFirstPendingPaymentStage()
             && (int)($this->pay_deadline_time ?? 0) > 0
             && (int)$this->pay_deadline_time <= time()
@@ -1907,7 +2106,7 @@ class Order extends BaseModel
     public static function syncPendingPayDeadline(self $order, ?int $startTime = null, bool $persist = true): int
     {
         $deadlineTime = 0;
-        if (!$order->isCommercialOrder() && self::isUnpaidAutoCancelEnabled() && $order->isInPendingPaymentStage()) {
+        if (self::shouldApplyUnpaidAutoCancelForState($order->toArray()) && $order->isInPendingPaymentStage()) {
             $deadlineTime = self::buildPayDeadlineTime($startTime ?? time());
         }
 

@@ -326,7 +326,7 @@ class OrderLogic extends BaseLogic
             && !$receiptPending
             && !$voucherPending;
         $data['can_upload_offline_voucher'] = $orderStatus === Order::STATUS_PENDING_PAY
-            && ($isCommercial || $order->getResolvedPaymentChannel() === Order::PAYMENT_CHANNEL_OFFLINE)
+            && $order->canAcceptOfflineReceipt()
             && !$receiptPending
             && !$voucherPending;
         $data['can_staff_cancel'] = in_array($orderStatus, [Order::STATUS_PENDING_CONFIRM, Order::STATUS_PENDING_PAY], true)
@@ -336,7 +336,7 @@ class OrderLogic extends BaseLogic
             && !$voucherPending;
         $data['receipt_phases'] = [];
         if ($orderStatus === Order::STATUS_PENDING_PAY
-            && ($isCommercial || $order->getResolvedPaymentChannel() === Order::PAYMENT_CHANNEL_OFFLINE)) {
+            && $order->canAcceptOfflineReceipt()) {
             foreach ([1 => '定金', 2 => '尾款', 3 => '全款'] as $phase => $phaseLabel) {
                 try {
                     $phaseAmount = \app\common\service\OrderReceiptService::phaseAmount($order, $phase);
@@ -348,6 +348,15 @@ class OrderLogic extends BaseLogic
         $data['can_confirm_offline_pay'] = $isCommercial
             && $orderStatus === Order::STATUS_PENDING_PAY
             && !$receiptPending;
+        $data['payment_dual_track'] = $order->isManualOrder()
+            && !$isCommercial
+            && $orderStatus === Order::STATUS_PENDING_PAY
+            && (int)$order->user_id > 0
+            && round((float)$order->paid_amount, 2) <= 0
+            && !$receiptPending
+            && !$voucherPending
+            ? 1
+            : 0;
         $data['can_edit_unpaid'] = $isUnpaidPending && !$receiptPending && !$voucherPending;
 
         $pendingRefundMap = OrderRefundService::getPendingRefundOrderIdMap([(int)$order->id]);
@@ -594,18 +603,17 @@ class OrderLogic extends BaseLogic
     /**
      * @notes 录入商单
      * @param array $params
-     * @return bool
+     * @return array|false
      */
-    public static function addCommercial(array $params): bool
+    public static function addCommercial(array $params): array|false
     {
         try {
-            \app\common\service\ManualOrderService::createCommercial(
+            return \app\common\service\ManualOrderService::createCommercial(
                 $params,
                 (int)($params['admin_id'] ?? 0),
                 (int)($params['source'] ?? Order::SOURCE_ADMIN),
                 (int)($params['creator_user_id'] ?? 0)
             );
-            return true;
         } catch (\Throwable $e) {
             self::setError($e->getMessage());
             return false;

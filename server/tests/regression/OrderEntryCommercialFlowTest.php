@@ -28,6 +28,7 @@ final class OrderEntryCommercialFlowTest
     {
         $this->testCommercialConstants();
         $this->testStrictPaymentEntryMode();
+        $this->testManualOrderRejectsInlineReceiptAndNoTimeout();
         $this->testOfflineEstimateSupportsDepositSplit();
         $this->testOfflineReceiptValidation();
         $this->testCommercialOccupancyIsolation();
@@ -58,39 +59,123 @@ final class OrderEntryCommercialFlowTest
     private function testStrictPaymentEntryMode(): void
     {
         $onlineUserId = 1001;
-        foreach (['online_pending', 'offline_voucher'] as $mode) {
+        foreach (['', 'pending_pay', 'online_pending', 'offline_voucher'] as $mode) {
+            $params = $mode === '' ? [] : ['payment_entry_mode' => $mode];
             $this->assertTrue(
-                ManualOrderService::resolveStrictPaymentEntryMode(['payment_entry_mode' => $mode], $onlineUserId) === $mode,
-                '线上用户允许付款录入模式：' . $mode
+                ManualOrderService::resolveStrictPaymentEntryMode($params, $onlineUserId)
+                    === \app\common\service\OrderCreationService::PAYMENT_ENTRY_MODE_UNIFIED,
+                '人工录单统一解析为待付款（未收款）：' . ($mode === '' ? '空' : $mode)
             );
         }
-        $this->assertTrue(
-            ManualOrderService::resolveStrictPaymentEntryMode([], $onlineUserId)
-                === ManualOrderService::PAYMENT_ENTRY_MODE_ONLINE_PENDING,
-            '线上用户未指定模式时默认线上待支付'
-        );
         foreach (['offline_paid', 'invalid_mode'] as $mode) {
             $this->assertThrows(
                 static fn () => ManualOrderService::resolveStrictPaymentEntryMode(['payment_entry_mode' => $mode], $onlineUserId),
-                '线上用户不得使用非法模式：' . $mode
+                '人工录单不得使用非法模式：' . $mode
             );
         }
 
-        $this->assertTrue(
-            ManualOrderService::resolveStrictPaymentEntryMode(['payment_entry_mode' => 'offline_voucher'], 0)
-                === ManualOrderService::PAYMENT_ENTRY_MODE_OFFLINE_VOUCHER,
-            '临时客户允许线下凭证模式'
-        );
-        $this->assertTrue(
-            ManualOrderService::resolveStrictPaymentEntryMode([], 0) === ManualOrderService::PAYMENT_ENTRY_MODE_OFFLINE_VOUCHER,
-            '临时客户未指定模式时默认线下凭证'
-        );
-        foreach (['online_pending', 'offline_paid'] as $mode) {
-            $this->assertThrows(
-                static fn () => ManualOrderService::resolveStrictPaymentEntryMode(['payment_entry_mode' => $mode], 0),
-                '临时客户不得使用非线下凭证模式：' . $mode
+        foreach (['', 'pending_pay', 'online_pending', 'offline_voucher'] as $mode) {
+            $params = $mode === '' ? [] : ['payment_entry_mode' => $mode];
+            $this->assertTrue(
+                ManualOrderService::resolveStrictPaymentEntryMode($params, 0)
+                    === \app\common\service\OrderCreationService::PAYMENT_ENTRY_MODE_UNIFIED,
+                '临时客户同样统一解析为待付款（未收款）：' . ($mode === '' ? '空' : $mode)
             );
         }
+        $this->assertThrows(
+            static fn () => ManualOrderService::resolveStrictPaymentEntryMode(['payment_entry_mode' => 'offline_paid'], 0),
+            '临时客户同样拒绝 offline_paid'
+        );
+    }
+
+    private function testManualOrderRejectsInlineReceiptAndNoTimeout(): void
+    {
+        $manual = $this->readSource('/app/common/service/ManualOrderService.php');
+        foreach (['create', 'createCommercial'] as $function) {
+            $body = $this->extractFunctionBody($manual, $function);
+            $this->assertContains('不支持随单提交收款凭证', $body, '人工建单必须拒绝随单收款凭证：' . $function);
+            $this->assertNotContains('OrderReceiptService::submitLocked', $body, '人工建单不得在建单事务内提交收款凭证：' . $function);
+        }
+
+        $staffManual = $this->readSource('/app/common/service/StaffManualOrderService.php');
+        foreach (['create', 'createCommercial'] as $function) {
+            $body = $this->extractFunctionBody($staffManual, $function);
+            $this->assertContains('不支持随单提交收款凭证', $body, '服务人员录单必须拒绝随单收款凭证：' . $function);
+            $this->assertNotContains('OrderReceiptService::submitLocked', $body, '服务人员录单不得随单提交凭证：' . $function);
+        }
+
+        $engine = $this->readSource('/app/common/service/OrderCreationService.php');
+        $createBody = $this->extractFunctionBody($engine, 'createWithSubmissionLock');
+        $this->assertContains('不支持随单提交收款凭证', $createBody, '统一建单引擎必须拒绝随单收款凭证');
+        $this->assertNotContains('OrderReceiptService::submitLocked', $createBody, '统一建单引擎不得在建单内提交收款凭证');
+
+        foreach ([
+            ['order_type' => Order::TYPE_NORMAL, 'source' => Order::SOURCE_ADMIN],
+            ['order_type' => Order::TYPE_NORMAL, 'source' => Order::SOURCE_STAFF],
+            ['order_type' => Order::TYPE_COMMERCIAL, 'source' => Order::SOURCE_ADMIN],
+        ] as $state) {
+            $this->assertFalse(
+                Order::shouldApplyUnpaidAutoCancelForState($state),
+                '人工录单与商单不得适用未支付自动取消：' . $state['source'] . '/' . $state['order_type']
+            );
+        }
+        $this->assertTrue(
+            Order::shouldApplyUnpaidAutoCancelForState(['order_type' => Order::TYPE_NORMAL, 'source' => Order::SOURCE_MINIAPP])
+                === Order::isUnpaidAutoCancelEnabled(),
+            'C 端订单遵循未支付自动取消配置'
+        );
+
+        $this->assertTrue(
+            Order::canAcceptOfflineReceiptForState([
+                'order_type' => Order::TYPE_NORMAL,
+                'source' => Order::SOURCE_ADMIN,
+                'order_status' => Order::STATUS_PENDING_PAY,
+                'payment_channel' => Order::PAYMENT_CHANNEL_ONLINE,
+                'user_id' => 1001,
+            ]),
+            '已绑用户的人工录单仍允许补传线下凭证'
+        );
+        $this->assertFalse(
+            Order::canAcceptOfflineReceiptForState([
+                'order_type' => Order::TYPE_NORMAL,
+                'source' => Order::SOURCE_MINIAPP,
+                'order_status' => Order::STATUS_PENDING_PAY,
+                'payment_channel' => Order::PAYMENT_CHANNEL_ONLINE,
+                'deposit_amount' => 300,
+                'deposit_paid' => 0,
+                'pay_amount' => 1000,
+                'paid_amount' => 0,
+                'pay_status' => Order::PAY_STATUS_UNPAID,
+            ]),
+            'C 端首笔线上定金单不得补传线下凭证'
+        );
+
+        $manualOnlineState = [
+            'order_type' => Order::TYPE_NORMAL,
+            'source' => Order::SOURCE_ADMIN,
+            'order_status' => Order::STATUS_PENDING_PAY,
+            'payment_channel' => Order::PAYMENT_CHANNEL_OFFLINE,
+            'user_id' => 1001,
+            'paid_amount' => 0,
+        ];
+        $this->assertTrue(
+            Order::canAcceptOnlinePayForState($manualOnlineState),
+            '未付人工录单已绑用户且无待审凭证时允许线上支付（即使渠道为线下）'
+        );
+        $this->assertFalse(
+            Order::canAcceptOnlinePayForState($manualOnlineState + ['receipt_pending' => true]),
+            '人工录单存在待审收款申请时禁止线上支付'
+        );
+        $this->assertFalse(
+            Order::canAcceptOnlinePayForState([
+                'pay_voucher' => 'uploads/v.png',
+                'pay_voucher_status' => Order::VOUCHER_STATUS_PENDING,
+            ] + $manualOnlineState),
+            '人工录单存在待审线下凭证时禁止线上支付'
+        );
+
+        $cancelCmd = $this->readSource('/app/common/command/CancelUnpaidOrders.php');
+        $this->assertContains("whereNotIn('source'", $cancelCmd, '自动取消命令必须排除人工录单来源');
     }
 
     private function testOfflineEstimateSupportsDepositSplit(): void
@@ -209,13 +294,13 @@ final class OrderEntryCommercialFlowTest
         $source = $this->readSource('/app/common/service/ManualOrderService.php');
         $this->assertContains('bool $switchToOnlinePay = false', $source, '绑定用户必须提供默认关闭的线上支付切换开关');
         $body = $this->extractFunctionBody($source, 'bindTempOrderToUser');
-        $switchPosition = strpos($body, '$switchToOnlinePay');
-        $channelPosition = strpos($body, 'PAYMENT_CHANNEL_ONLINE');
-        $this->assertTrue(
-            $switchPosition !== false && $channelPosition !== false && $switchPosition < $channelPosition,
-            '只有显式传入 $switchToOnlinePay = true 时才切换线上支付'
+        $this->assertContains(
+            '($order->isManualOrder() || $switchToOnlinePay)',
+            $body,
+            '人工录单绑定用户自动开启线上支付，非人工单需显式开关'
         );
-        $this->assertContains('保留线下收款方式', $body, '默认绑定用户必须保留原线下收款方式');
+        $this->assertContains('$order->pay_deadline_time = 0;', $body, '人工录单绑定用户不写支付截止时间');
+        $this->assertContains('$switchedToOnlinePay = true;', $body, '绑定用户切换线上支付需返回标记');
         $this->assertContains("'payment'", $body, '绑定用户需同步支付记录归属表');
         $this->assertContains("'financial_flow'", $body, '绑定用户需同步资金流水归属表');
 
@@ -247,9 +332,9 @@ final class OrderEntryCommercialFlowTest
         $this->assertContains('assertNoPending', $body, '绑定用户前必须检查待审核收款申请');
         $this->assertContains('switched_to_online_pay', $body, '绑定用户需返回支付方式切换结果');
         $this->assertContains(
-            '(int)$order->payment_channel === Order::PAYMENT_CHANNEL_OFFLINE',
+            '已绑定线上用户，支持客户在线支付或单后补传线下凭证',
             $body,
-            '默认绑定用户后保留线下收款渠道'
+            '人工录单绑定用户后保留线下凭证与线上支付双轨文案'
         );
     }
 
@@ -258,18 +343,24 @@ final class OrderEntryCommercialFlowTest
         $source = $this->readSource('/app/common/service/OrderReceiptService.php');
         $submitBody = $this->extractFunctionBody($source, 'submitLocked');
         $this->assertContains('当前订单为线上支付模式，不支持提交线下收款凭证', $submitBody, '提交凭证必须按支付渠道拦截线上订单');
-        $this->assertContains('PAYMENT_CHANNEL_OFFLINE', $submitBody, '提交凭证守卫必须按支付渠道判断');
+        $this->assertContains('canAcceptOfflineReceipt()', $submitBody, '提交凭证守卫必须委托订单模型统一能力');
         $this->assertNotContains('->user_id > 0', $submitBody, '收款凭证守卫不得再按客户身份一刀切拦截线上用户');
         $this->assertContains("'submit_role'", $submitBody, '收款申请必须记录提交角色');
         $this->assertContains("'submit_admin_id'", $submitBody, '收款申请必须记录提交管理员');
 
         $auditBody = $this->extractFunctionBody($source, 'audit');
         $this->assertContains('当前订单为线上支付模式，不支持通过线下收款申请', $auditBody, '审核通过必须按支付渠道拦截线上订单');
-        $this->assertContains('PAYMENT_CHANNEL_OFFLINE', $auditBody, '审核守卫必须按支付渠道判断');
+        $this->assertContains('canAcceptOfflineReceipt()', $auditBody, '审核守卫必须委托订单模型统一能力');
         $this->assertContains('submit_role', $auditBody, '审核必须区分提交角色');
         $this->assertContains('SUBMIT_ROLE_STAFF', $auditBody, '审核必须识别服务人员提交');
         $this->assertContains('$isSelfSubmission', $auditBody, '审核必须校验提交人防自审');
         $this->assertContains('不能审核本人提交的收款申请', $auditBody, '审核必须拒绝自审');
+        $this->assertContains(
+            '$order->payment_channel = Order::PAYMENT_CHANNEL_ONLINE;',
+            $auditBody,
+            '驳回人工录单收款申请后恢复线上支付渠道'
+        );
+        $this->assertContains('$order->pay_deadline_time = 0;', $auditBody, '驳回后人工录单不写支付截止时间');
 
         $historyBody = $this->extractFunctionBody($source, 'history');
         $this->assertContains('submit_role_desc', $historyBody, '收款历史必须下发提交角色文案');
@@ -281,20 +372,28 @@ final class OrderEntryCommercialFlowTest
 
         $paramsBody = $this->extractFunctionBody($source, 'parameters');
         $this->assertContains('selection_token', $paramsBody, '参数归一化必须结合客户选择凭据');
+        $this->assertContains('$rawPayMode', $paramsBody, '参数归一化需保留原始付款录入方式给统一引擎校验');
         $this->assertContains(
-            'OrderCreationService::PAYMENT_ENTRY_MODE_ONLINE_PENDING',
+            'unset($params[\'payment_entry_mode\'])',
             $paramsBody,
-            '线上用户须归一化为线上待支付'
+            '未传付款录入方式时不强制绑定默认模式'
         );
-        $this->assertContains(
+        $this->assertNotContains(
             'OrderCreationService::PAYMENT_ENTRY_MODE_OFFLINE_VOUCHER',
             $paramsBody,
-            '临时客户须归一化为线下凭证'
+            '参数归一化不得再强制改写付款录入方式'
+        );
+        $this->assertNotContains(
+            'OrderCreationService::PAYMENT_ENTRY_MODE_ONLINE_PENDING',
+            $paramsBody,
+            '参数归一化不得再按客户类型强绑定线上待支付'
         );
 
         $createBody = $this->extractFunctionBody($source, 'createCommercial');
         $this->assertContains('ManualOrderService::createCommercial', $createBody, '小程序录商单必须复用统一建单');
         $this->assertContains('commercial_pay_mode', $createBody, '小程序录商单需校验收款模式');
+        $this->assertContains('不支持随单提交收款凭证', $createBody, '小程序录商单必须拒绝随单收款凭证');
+        $this->assertNotContains('OrderReceiptService::submitLocked', $createBody, '小程序录商单不得随单提交凭证');
 
         $bindBody = $this->extractFunctionBody($source, 'bindUser');
         $this->assertContains('bindTempOrderToUser', $bindBody, '小程序绑定用户必须复用统一事务');
@@ -308,12 +407,10 @@ final class OrderEntryCommercialFlowTest
 
         $manualSource = $this->readSource('/app/common/service/StaffManualOrderService.php');
         $createBody = $this->extractFunctionBody($manualSource, 'create');
-        $this->assertContains('$rawPayMode', $createBody, '录单必须使用原始收款模式判定录入意图');
-        $this->assertContains(
-            'OrderCreationService::PAYMENT_ENTRY_MODE_OFFLINE_VOUCHER',
-            $createBody,
-            '录单必须支持关联客户选择线下凭证模式'
-        );
+        $this->assertContains('详细地址最多255个字符', $createBody, '详细地址改为选填仅校验长度上限');
+        $this->assertNotContains('请检查联系人、详细地址和备注长度', $createBody, '录单不得再强制要求详细地址非空');
+        $this->assertContains('不支持随单提交收款凭证', $createBody, '录单必须拒绝随单收款凭证');
+        $this->assertNotContains('临时客户订单仅支持线下凭证模式', $createBody, '录单不得再按客户类型强绑付款模式');
 
         $logicSource = $this->readSource('/app/api/logic/StaffCenterLogic.php');
         $this->assertContains('biz_scope', $this->extractFunctionBody($logicSource, 'orderLists'), '订单列表必须支持业务类型筛选');
@@ -334,10 +431,34 @@ final class OrderEntryCommercialFlowTest
         $source = $this->readSource('/app/adminapi/validate/order/OrderValidate.php');
         $this->assertContains("'commercial_pay_mode' => 'in:pending'", $source, '商单收款模式仅允许待收款');
         $this->assertContains('商单录入仅支持登记为待收款', $source, '商单收款模式需提示仅支持待收款');
+        $this->assertContains(
+            "'payment_entry_mode' => 'require|in:pending_pay,online_pending,offline_voucher'",
+            $source,
+            '付款录入方式必须移除废弃的 offline_paid'
+        );
+        $this->assertNotContains('offline_paid', $source, '验证器不得再接受 offline_paid');
 
         $sceneBody = $this->extractFunctionBody($source, 'sceneAddCommercial');
-        $this->assertContains("'voucher'", $sceneBody, '商单场景支持可选首笔收款凭证');
-        $this->assertContains("'collection_owner'", $sceneBody, '商单场景支持可选收款归属');
+        $this->assertContains("'voucher'", $sceneBody, '商单场景保留 voucher 透传给服务层明确拒绝');
+        $this->assertContains("'receipt'", $sceneBody, '商单场景保留 receipt 透传给服务层明确拒绝');
+        $this->assertNotContains("'collection_owner'", $sceneBody, '商单场景移除废弃的 collection_owner');
+
+        $addOfflineBody = $this->extractFunctionBody($source, 'sceneAddOffline');
+        $this->assertNotContains("'pay_type'", $addOfflineBody, '线下建单场景移除 pay_type');
+        $this->assertNotContains("'collection_owner'", $addOfflineBody, '线下建单场景移除 collection_owner');
+        $this->assertContains("'receipt'", $addOfflineBody, '线下建单场景保留 receipt 透传给服务层拒绝');
+        $this->assertContains("'voucher'", $addOfflineBody, '线下建单场景保留 voucher 透传给服务层拒绝');
+        $this->assertContains("remove('payment_entry_mode', 'require')", $addOfflineBody, '线下建单场景付款录入方式保持选填');
+
+        $commercialLogic = $this->readSource('/app/adminapi/logic/order/OrderLogic.php');
+        $this->assertContains('public static function addCommercial(array $params): array|false', $commercialLogic, '商单逻辑返回订单摘要数组或 false');
+        $commercialBody = $this->extractFunctionBody($commercialLogic, 'addCommercial');
+        $this->assertContains('return \\app\\common\\service\\ManualOrderService::createCommercial(', $commercialBody, '商单逻辑必须返回建单结果数组');
+
+        $controller = $this->readSource('/app/adminapi/controller/order/OrderController.php');
+        $addCommercialBody = $this->extractFunctionBody($controller, 'addCommercial');
+        $this->assertContains("return \$this->success('创建成功', \$result, 1, 1);", $addCommercialBody, '商单创建成功需返回订单号与状态');
+        $this->assertNotContains("'receipt' = [", $addCommercialBody, '商单入口不得再把 voucher 自动拼装成 receipt');
     }
 
     private function testRepairMigrationExists(): void

@@ -31,6 +31,7 @@ class OrderCreationService
 {
     public const PAYMENT_ENTRY_MODE_ONLINE_PENDING = 'online_pending';
     public const PAYMENT_ENTRY_MODE_OFFLINE_VOUCHER = 'offline_voucher';
+    public const PAYMENT_ENTRY_MODE_UNIFIED = 'pending_pay';
 
     /**
      * 解析付款录入模式（严格模式用于建单校验，宽松模式用于试算预览）。
@@ -46,36 +47,25 @@ class OrderCreationService
         }
 
         $requested = trim((string)($params['payment_entry_mode'] ?? ''));
-        $bindMode = trim((string)($params['bind_mode'] ?? ''));
-        $isTemp = $bindMode === 'temp' || ($userId <= 0 && $bindMode !== 'user');
-
-        if (!$isTemp && $userId > 0) {
-            if (
-                $strict
-                && $requested !== ''
-                && !in_array($requested, [
-                    self::PAYMENT_ENTRY_MODE_ONLINE_PENDING,
-                    self::PAYMENT_ENTRY_MODE_OFFLINE_VOUCHER,
-                ], true)
-            ) {
-                throw new \InvalidArgumentException('已关联用户订单仅支持「待线上支付」或「线下收款凭证」模式');
-            }
-
-            return $requested === self::PAYMENT_ENTRY_MODE_OFFLINE_VOUCHER
-                ? self::PAYMENT_ENTRY_MODE_OFFLINE_VOUCHER
-                : self::PAYMENT_ENTRY_MODE_ONLINE_PENDING;
+        if (
+            $strict
+            && $requested !== ''
+            && !in_array($requested, [
+                self::PAYMENT_ENTRY_MODE_UNIFIED,
+                self::PAYMENT_ENTRY_MODE_ONLINE_PENDING,
+                self::PAYMENT_ENTRY_MODE_OFFLINE_VOUCHER,
+            ], true)
+        ) {
+            throw new \InvalidArgumentException('订单录入仅支持创建待付款订单，不支持直接登记已收款');
         }
 
-        if ($strict && $requested !== '' && $requested !== self::PAYMENT_ENTRY_MODE_OFFLINE_VOUCHER) {
-            throw new \InvalidArgumentException('临时客户订单仅支持线下收款凭证模式，建单后请提交收款凭证审核');
-        }
-
-        return self::PAYMENT_ENTRY_MODE_OFFLINE_VOUCHER;
+        return self::PAYMENT_ENTRY_MODE_UNIFIED;
     }
 
     public static function getPaymentEntryModeDesc(string $entryMode): string
     {
         return match ($entryMode) {
+            self::PAYMENT_ENTRY_MODE_UNIFIED => '待付款（未收款）',
             self::PAYMENT_ENTRY_MODE_ONLINE_PENDING => '待线上支付',
             self::PAYMENT_ENTRY_MODE_OFFLINE_VOUCHER => '线下收款（待提审凭证）',
             default => '待支付',
@@ -396,6 +386,7 @@ class OrderCreationService
         return [
             'service_date' => $serviceDate,
             'region_context' => $regionContext,
+            'user_id' => $userId,
             'main_package' => $mainItem['package'],
             'main_item' => $mainItem,
             'related_items' => $relatedItems,
@@ -432,6 +423,9 @@ class OrderCreationService
         $depositModeEnabled = (int)$paymentSplit['deposit_mode_enabled'];
         $initialStatus = self::resolveInitialOrderStatus($selection['selected_items'], $source);
 
+        $isManualSource = $source !== Order::SOURCE_MINIAPP;
+        $quoteEntryMode = $isManualSource ? self::PAYMENT_ENTRY_MODE_UNIFIED : $entryMode;
+
         if ($source === Order::SOURCE_MINIAPP) {
             $policyState = [
                 'source' => $source,
@@ -454,7 +448,7 @@ class OrderCreationService
             );
             $paymentSummary = Order::buildPaymentSummaryFromState($policyState + ['payment_channel' => $paymentChannel]);
         } else {
-            $paymentChannel = $entryMode === self::PAYMENT_ENTRY_MODE_ONLINE_PENDING
+            $paymentChannel = (int)($selection['user_id'] ?? 0) > 0
                 ? Order::PAYMENT_CHANNEL_ONLINE
                 : Order::PAYMENT_CHANNEL_OFFLINE;
             $paymentSummary = Order::buildPaymentSummaryFromState([
@@ -477,13 +471,13 @@ class OrderCreationService
         $paymentMode = $depositModeEnabled === 1 ? 'deposit' : 'full';
         $paymentModeDesc = $depositModeEnabled === 1 ? '定金支付' : '全款支付';
         $depositRemark = (string)$paymentSplit['deposit_remark'];
-        if ($source !== Order::SOURCE_MINIAPP && $entryMode === self::PAYMENT_ENTRY_MODE_OFFLINE_VOUCHER && $depositRemark === '') {
+        if ($isManualSource && $depositRemark === '') {
             $depositRemark = $depositModeEnabled === 1
-                ? '线下收款可先提交定金凭证审核锁档，服务完成后提交尾款凭证，也可首笔直接提交全款凭证'
-                : '建单后进入待支付并预占档期，提交线下收款凭证经后台审核通过后正式锁档';
+                ? '建单后预占档期，未收款；单后可由客户微信支付或补传线下收款凭证，支持先付定金或一次全款'
+                : '建单后预占档期，未收款；单后支持客户微信支付或补传线下收款凭证审核锁档';
         }
 
-        $quoteHash = self::computeQuoteHash($selection, $discountAmount, $entryMode, $payAmount, $depositAmount, $balanceAmount);
+        $quoteHash = self::computeQuoteHash($selection, $discountAmount, $quoteEntryMode, $payAmount, $depositAmount, $balanceAmount);
 
         return array_merge($paymentSummary, [
             'main_amount' => round((float)($summary['main_amount'] ?? 0), 2),
@@ -493,8 +487,8 @@ class OrderCreationService
             'total_amount' => $totalAmount,
             'discount_amount' => $discountAmount,
             'pay_amount' => $payAmount,
-            'payment_entry_mode' => $entryMode,
-            'payment_entry_mode_desc' => self::getPaymentEntryModeDesc($entryMode),
+            'payment_entry_mode' => $quoteEntryMode,
+            'payment_entry_mode_desc' => self::getPaymentEntryModeDesc($quoteEntryMode),
             'payment_channel' => $paymentChannel,
             'payment_channel_desc' => Order::getPaymentChannelText($paymentChannel),
             'payment_mode' => $paymentMode,
@@ -561,12 +555,15 @@ class OrderCreationService
             throw new \InvalidArgumentException('候补预约请先核对最新报价');
         }
         $rawSubmitKey = trim((string)($context['submit_key'] ?? ''));
-        $receiptInput = !empty($context['receipt']) && is_array($context['receipt']) ? $context['receipt'] : null;
+
+        $hasReceiptPayload = (!empty($context['receipt']) && is_array($context['receipt']))
+            || (!empty($params['receipt']) && is_array($params['receipt']))
+            || trim((string)($params['voucher'] ?? '')) !== '';
+        if ($source !== Order::SOURCE_MINIAPP && $hasReceiptPayload) {
+            throw new \InvalidArgumentException('订单录入阶段仅建单预占档期，不支持随单提交收款凭证，请在建单后提交收款');
+        }
 
         $entryMode = self::resolvePaymentEntryMode($params, $userId, $source, true);
-        if ($receiptInput !== null && $entryMode !== self::PAYMENT_ENTRY_MODE_OFFLINE_VOUCHER) {
-            throw new \InvalidArgumentException('仅线下收款模式支持建单时提交收款凭证');
-        }
 
         $submitKeyHash = '';
         $submitContentHash = $legacyHash = '';
@@ -591,7 +588,6 @@ class OrderCreationService
                 (int)($params['main_package_id'] ?? $params['package_id'] ?? 0),
                 BookingFlowService::normalizeAddonIds($params['addon_ids'] ?? []),
                 $context['submit_hash_salt'] ?? null,
-                $receiptInput,
             ], JSON_THROW_ON_ERROR));
             $roles = [];
             if ($allowCollaborators) {
@@ -718,7 +714,9 @@ class OrderCreationService
                 'pay_voucher_status' => null,
                 'pay_voucher_audit_admin_id' => 0,
                 'pay_voucher_audit_time' => 0,
-                'payment_channel' => (int)$quote['payment_channel'],
+                'payment_channel' => $source === Order::SOURCE_MINIAPP
+                    ? (int)$quote['payment_channel']
+                    : ($userId > 0 ? Order::PAYMENT_CHANNEL_ONLINE : Order::PAYMENT_CHANNEL_OFFLINE),
                 'pay_time' => 0,
                 'confirm_deadline_time' => $initialStatus === Order::STATUS_PENDING_CONFIRM
                     ? Order::buildConfirmDeadlineTime($now)
@@ -802,7 +800,7 @@ class OrderCreationService
                 }
             }
 
-            if ($initialStatus === Order::STATUS_PENDING_PAY) {
+            if ($source === Order::SOURCE_MINIAPP && $initialStatus === Order::STATUS_PENDING_PAY) {
                 Order::syncPendingPayDeadline($order, $now);
             }
 
@@ -847,36 +845,6 @@ class OrderCreationService
                 $initialStatus,
                 $logContent
             );
-
-            // 若随单提交首笔线下凭证，纳入同一事务原子落库
-            if ($receiptInput !== null) {
-                $receiptPayload = array_merge($receiptInput, [
-                    'submit_key' => (string)($receiptInput['submit_key'] ?? ($rawSubmitKey !== '' ? $rawSubmitKey : ('init_' . $order->order_sn))),
-                ]);
-                if ($source === Order::SOURCE_STAFF) {
-                    $staffModel = $context['staff_model'] ?? Staff::where('id', (int)$selection['main_item']['staff_id'])->find();
-                    if (!$staffModel) {
-                        throw new \RuntimeException('服务人员档案不存在');
-                    }
-                    OrderReceiptService::submitLocked(
-                        $order,
-                        $receiptPayload,
-                        OrderReceiptService::SUBMIT_ROLE_STAFF,
-                        $creatorUserId,
-                        $adminId,
-                        (int)$staffModel->id
-                    );
-                } else {
-                    OrderReceiptService::submitLocked(
-                        $order,
-                        $receiptPayload,
-                        OrderReceiptService::SUBMIT_ROLE_ADMIN,
-                        $creatorUserId,
-                        $adminId,
-                        (int)$selection['main_item']['staff_id']
-                    );
-                }
-            }
 
             Db::commit();
             $transactionStarted = false;
@@ -1028,20 +996,15 @@ class OrderCreationService
             return [OrderLog::OPERATOR_USER, $userId, 'create', $content];
         }
 
-        $isOnline = $entryMode === self::PAYMENT_ENTRY_MODE_ONLINE_PENDING;
-        $action = $isOnline ? 'create_online_pending' : 'create_offline_voucher';
+        $action = 'create_manual_order';
         if ($source === Order::SOURCE_STAFF) {
-            $content = $isOnline
-                ? '服务人员录入本人订单（已预占档期），待客户线上支付'
-                : '服务人员录入本人订单（已预占档期），待提交线下收款凭证并审核';
+            $content = '服务人员录入本人订单（已预占档期，待付款（未收款））';
             $opType = $creatorUserId > 0 ? OrderLog::OPERATOR_USER : OrderLog::OPERATOR_ADMIN;
             $opId = $creatorUserId > 0 ? $creatorUserId : $adminId;
             return [$opType, $opId, $action, $content];
         }
 
-        $content = $isOnline
-            ? '后台创建订单（已预占档期），待用户线上支付'
-            : '后台创建线下收款订单（已预占档期），待提交收款凭证并审核';
+        $content = '后台创建订单（已预占档期，待付款（未收款））';
         return [OrderLog::OPERATOR_ADMIN, $adminId, $action, $content];
     }
 
@@ -1092,19 +1055,14 @@ class OrderCreationService
                 return;
             }
 
-            $isOnline = $entryMode === self::PAYMENT_ENTRY_MODE_ONLINE_PENDING;
             if ($source === Order::SOURCE_STAFF) {
                 $title = '服务人员已为您录入订单';
-                $statusText = $isOnline ? '已录入订单，待线上支付' : '已录入订单，待线下核验';
-                $template = $isOnline
-                    ? '订单%s已录入，请核对信息后完成线上支付。'
-                    : '订单%s已录入，线下收款凭证待后台核实。';
+                $statusText = '已为您录入订单，请核对信息并安排付款';
+                $template = '订单%s已录入，请核对信息并安排付款。';
             } else {
                 $title = '后台已为您创建订单';
-                $statusText = $isOnline ? '后台已创建订单，待线上支付' : '后台已创建订单，待线下核验';
-                $template = $isOnline
-                    ? '订单%s已创建，请尽快完成线上支付。'
-                    : '订单%s已创建，线下收款凭证待后台核实。';
+                $statusText = '已为您录入订单，请核对信息并安排付款';
+                $template = '订单%s已创建，请核对信息并安排付款。';
             }
 
             OrderNotificationService::notifyUserOnOrderConfirmed(

@@ -43,7 +43,7 @@ class OrderValidate extends BaseValidate
         'switch_to_online_pay' => 'in:0,1',
         'receipt' => 'array',
         'approved' => 'require|integer|in:0,1',
-        'payment_entry_mode' => 'require|in:online_pending,offline_voucher,offline_paid',
+        'payment_entry_mode' => 'require|in:pending_pay,online_pending,offline_voucher',
         'waitlist_id' => 'integer|gt:0',
         'quote_hash' => 'max:64',
         'role_key' => 'require|in:butler,director',
@@ -268,9 +268,7 @@ class OrderValidate extends BaseValidate
             'director_package_id',
             'discount_amount',
             'payment_entry_mode',
-            'pay_type',
             'receipt',
-            'collection_owner',
             'voucher',
             'admin_remark',
         ])->append('service_date', 'require')
@@ -332,7 +330,6 @@ class OrderValidate extends BaseValidate
             'district_code',
             'district_name',
             'voucher',
-            'collection_owner',
             'receipt',
         ])->append('service_date', 'require')
             ->append('commercial_title', 'require')

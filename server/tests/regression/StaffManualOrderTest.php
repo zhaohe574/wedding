@@ -98,6 +98,7 @@ try {
     $check(Db::name('order_item')->where('order_id', $orderId)->count() === 1, '不能添加协作人员');
     $reservedRow = Db::name('schedule')->where('order_id', $orderId)->find();
     $check($reservedRow && (int)$reservedRow['status'] === \app\common\model\schedule\Schedule::STATUS_RESERVED && (float)$order->paid_amount === 0.0, '建单立即预占档期防撞单且不记实收');
+    $check((int)$order->pay_deadline_time === 0 && $order->shouldAutoCancelExpiredUnpaid() === false, '人工录单不设置支付截止时间且不参与超时自动取消');
     $reject(fn () => Manual::create(31001, array_replace($params, ['submit_key' => 'manual_same_day_conflict_001'])), '同日已被预占禁止重复录单撞单');
     $check(\app\api\logic\StaffCenterLogic::manualScheduleAdd(31001, ['request_id' => 'ms-disabled', 'date' => date('Y-m-d', strtotime('+40 days')), 'service_name' => '私单']) === false, '已停用脱离平台的私单线下档期新建入口');
     $again = Manual::create(31001, $params);
@@ -110,7 +111,7 @@ try {
     $changed = Manual::create(31001, array_replace($params, ['service_date' => date('Y-m-d', strtotime('+33 days')), 'submit_key' => 'manual_order_changed_001', 'quote_hash' => 'old']));
     $check(!empty($changed['quote_changed']) && !isset($changed['order_id']), '报价不一致只返回新摘要');
     $reject(fn () => Manual::create(31001, array_replace($params, ['submit_key' => 'manual_bad_customer_001', 'selection_token' => 'expired'])), '失效客户凭据不能建单');
-    $reject(fn () => Manual::create(31001, array_replace($params, ['submit_key' => 'manual_online_temp_001', 'payment_entry_mode' => 'online_pending'])), '临时联系人不能线上支付');
+    $reject(fn () => Manual::create(31001, array_replace($params, ['submit_key' => 'manual_bad_mode_001', 'payment_entry_mode' => 'offline_paid'])), '人工录单拒绝线下已收款模式');
     $customers = Manual::customers(31001, '13800031002');
     $check(count($customers) === 1 && $customers[0]['mobile'] === '138****1002' && !isset($customers[0]['id']), '客户仅展示昵称脱敏手机号和选择凭据');
     $reject(fn () => Manual::customers(31001, '138'), '不能用部分手机号枚举客户');
@@ -129,11 +130,14 @@ try {
     $reject(fn () => Receipt::audit($orderId, $request['id'], $admin->id, true, ''), '不能审核本人收款');
     $check(!\app\common\logic\OrderPayLogic::getPayableOrder(0, $orderId, true), '待审核禁止在线支付');
     $check(!\app\adminapi\logic\order\OrderLogic::confirmOfflinePay(['id' => $orderId, 'admin_id' => $reviewer->id, 'voucher' => 'uploads/test.png', 'collection_owner' => 1]), '待审期间不得后台直接确认收款');
-    $reject(function () use ($orderId) { $order = Order::find($orderId); $order->pay_amount = 999; $order->save(); }, '待审期间不能调整应收');
+    $reject(fn () => \app\adminapi\logic\order\OrderLogic::edit([
+        'id' => $orderId, 'pay_amount' => 999, 'admin_id' => (int)$reviewer->id,
+    ]), '待审核收款申请期间不得调整应收');
     [$cancelled] = Order::cancelOrder($orderId, $reviewer->id);
     $check(!$cancelled, '待审不能取消并遗失已收款事项');
     Receipt::audit($orderId, $request['id'], $reviewer->id, false, '凭证不清晰');
     $check(!Receipt::pending($orderId) && count(Receipt::history($orderId)) === 1, '驳回释放待审限制并保留历史');
+    $check((int)Order::find($orderId)->payment_channel === Order::PAYMENT_CHANNEL_OFFLINE, '临时客户人工单驳回后仍保留线下渠道');
     $request2 = Receipt::submit(31001, array_replace($receiptParams, ['submit_key' => 'receipt_resubmit_002']));
     $approved = Receipt::audit($orderId, $request2['id'], $reviewer->id, true, '核实到账');
     $check((int)$approved['status'] === 1 && (float)Order::find($orderId)->paid_amount === 1000.0, '全款审核通过才到账');
@@ -144,35 +148,39 @@ try {
     $check(count(Receipt::history($orderId)) === 2, '重新提交不覆盖原申请');
     $reject(fn () => Receipt::submit(31001, array_replace($receiptParams, ['submit_key' => 'receipt_overpay_002'])), '已全款不能重复收款');
 
-    $params2 = array_replace($params, ['service_date' => date('Y-m-d', strtotime('+31 days')), 'submit_key' => 'manual_user_online_001', 'selection_token' => $customers[0]['selection_token'], 'payment_entry_mode' => 'online_pending']);
+    $params2 = array_replace($params, [
+        'service_date' => date('Y-m-d', strtotime('+31 days')),
+        'submit_key' => 'manual_user_online_001',
+        'payment_entry_mode' => 'online_pending',
+    ]);
     $quote2 = Manual::preview(31001, $params2);
     $params2['quote_hash'] = $quote2['quote_hash'];
+    $params2['selection_token'] = $customers[0]['selection_token'];
     $reject(fn () => Manual::create(31001, array_replace($params2, [
         'submit_key' => 'manual_user_voucher_001',
         'receipt' => ['pay_type' => 1, 'voucher' => 'uploads/deposit.png', 'collection_owner' => 1],
-    ])), '选择线上用户提交线下收款凭证被拒绝');
+    ])), '人工录单阶段不支持随单提交收款凭证');
     $result2 = Manual::create(31001, $params2);
     $id2 = (int)$result2['order_id'];
     $order2 = Order::find($id2);
     $check((int)$order2->user_id === 31002, '选择凭据明确关联客户');
-    $check((int)$order2->payment_channel === Order::PAYMENT_CHANNEL_ONLINE && (int)$order2->order_status === Order::STATUS_PENDING_PAY, '线上用户强制生成线上待支付订单');
-    $check((float)$order2->paid_amount === 0.0 && !isset($result2['receipt']), '线上待支付订单不生成线下收款申请');
+    $check((int)$order2->payment_channel === Order::PAYMENT_CHANNEL_ONLINE && (int)$order2->order_status === Order::STATUS_PENDING_PAY, '关联用户人工单自动生成线上待支付订单');
+    $check((int)$order2->pay_deadline_time === 0 && $order2->shouldAutoCancelExpiredUnpaid() === false, '人工录单不写支付截止时间');
+    $check((float)$order2->paid_amount === 0.0 && !isset($result2['receipt']) && Db::name('order_receipt_request')->where('order_id', $id2)->count() === 0, '建单阶段不生成收款申请');
 
-    // 关联客户也可选线下凭证：选择线上用户 + offline_voucher 可随单提交首笔定金凭证
-    $voucherParams = array_replace($params, [
-        'service_date' => date('Y-m-d', strtotime('+36 days')),
-        'submit_key' => 'manual_user_voucher_ok_001',
-        'selection_token' => $customers[0]['selection_token'],
-        'payment_entry_mode' => 'offline_voucher',
+    // 关联用户人工单：单后可线上支付或提交线下凭证；提交后严格互斥，驳回恢复线上支付
+    $payable2 = \app\common\logic\OrderPayLogic::getPayableOrder(31002, $id2, true);
+    $check($payable2 && (int)$payable2->id === $id2, '关联用户人工单可直接获取可支付订单');
+    $voucherRequest2 = Receipt::submit(31001, [
+        'order_id' => $id2, 'submit_key' => 'manual_user_post_voucher_001',
+        'pay_type' => 1, 'voucher' => 'uploads/user-deposit.png', 'collection_owner' => 2,
     ]);
-    $voucherParams['quote_hash'] = Manual::preview(31001, $voucherParams)['quote_hash'];
-    $voucherParams['receipt'] = ['pay_type' => 1, 'voucher' => 'uploads/user-deposit.png', 'collection_owner' => 2];
-    $result3 = Manual::create(31001, $voucherParams);
-    $order3 = Order::find((int)$result3['order_id']);
-    $check((int)$order3->user_id === 31002, '关联客户选择线下凭证仍绑定明确客户');
-    $check((int)$order3->payment_channel === Order::PAYMENT_CHANNEL_OFFLINE, '关联客户选择线下凭证保留线下收款渠道');
-    $voucherRequest = Db::name('order_receipt_request')->where('order_id', (int)$order3->id)->where('status', 0)->find();
-    $check($voucherRequest && (int)$voucherRequest['pay_type'] === 1, '关联客户线下凭证支持首笔定金凭证待审');
+    $check(Receipt::pending($id2) && (int)$voucherRequest2['status'] === 0, '关联客户人工单单后支持提交线下凭证');
+    $check(!\app\common\logic\OrderPayLogic::getPayableOrder(31002, $id2, true), '提交线下凭证后禁止线上支付');
+    Receipt::audit($id2, $voucherRequest2['id'], $reviewer->id, false, '凭证不清晰');
+    $order2AfterReject = Order::find($id2);
+    $check(!Receipt::pending($id2) && (int)$order2AfterReject->payment_channel === Order::PAYMENT_CHANNEL_ONLINE && (int)$order2AfterReject->pay_deadline_time === 0, '凭证驳回后人工单恢复线上渠道且不设截止时间');
+    $check((bool)\app\common\logic\OrderPayLogic::getPayableOrder(31002, $id2, true), '凭证驳回后关联用户人工单恢复可支付');
     $parallel = static function (array $payload) use ($database, $check): array {
         $processes = [];
         for ($i = 0; $i < 2; $i++) {
@@ -191,6 +199,29 @@ try {
         }
         return $results;
     };
+    // 临时客户人工单绑定线上用户：自动升级线上渠道且不写支付截止时间，同时仍可提交线下凭证
+    $tempUnbound = Manual::create(31001, array_replace($params, [
+        'service_date' => date('Y-m-d', strtotime('+38 days')),
+        'submit_key' => 'manual_bind_upgrade_001',
+    ]));
+    $tempUnboundId = (int)$tempUnbound['order_id'];
+    $tempOrderBefore = Order::find($tempUnboundId);
+    $check((int)$tempOrderBefore->user_id === 0 && (int)$tempOrderBefore->payment_channel === Order::PAYMENT_CHANNEL_OFFLINE && (int)$tempOrderBefore->pay_deadline_time === 0, '临时客户人工单初始为线下渠道且不设支付截止时间');
+    $bindUpgrade = Manual::bindUser(31001, ['order_id' => $tempUnboundId, 'selection_token' => $customers[0]['selection_token']]);
+    $tempOrderAfter = Order::find($tempUnboundId);
+    $check(!empty($bindUpgrade['switched_to_online_pay']) && (int)$tempOrderAfter->user_id === 31002 && (int)$tempOrderAfter->payment_channel === Order::PAYMENT_CHANNEL_ONLINE && (int)$tempOrderAfter->pay_deadline_time === 0, '临时客户人工单绑定用户自动升级线上支付且不设支付截止时间');
+    $reject(fn () => Manual::bindUser(31001, ['order_id' => $tempUnboundId, 'selection_token' => $customers[0]['selection_token']]), '已绑定用户的订单不得重复绑定');
+    $bindVoucherReq = Receipt::submit(31001, [
+        'order_id' => $tempUnboundId, 'submit_key' => 'manual_bind_voucher_001',
+        'pay_type' => 1, 'voucher' => 'uploads/bind-voucher.png', 'collection_owner' => 2,
+    ]);
+    $check(Receipt::pending($tempUnboundId) && (int)$bindVoucherReq['status'] === 0, '临时客户绑定用户后仍可提交线下凭证');
+    $check(!\app\common\logic\OrderPayLogic::getPayableOrder(31002, $tempUnboundId, true), '待审线下凭证期间禁止线上支付');
+    Receipt::audit($tempUnboundId, $bindVoucherReq['id'], $reviewer->id, false, '绑定凭证驳回');
+    $tempOrderRejected = Order::find($tempUnboundId);
+    $check(!Receipt::pending($tempUnboundId) && (int)$tempOrderRejected->payment_channel === Order::PAYMENT_CHANNEL_ONLINE && (int)$tempOrderRejected->pay_deadline_time === 0, '绑定用户人工单凭证驳回后恢复线上渠道且不设截止时间');
+    $check((bool)\app\common\logic\OrderPayLogic::getPayableOrder(31002, $tempUnboundId, true), '绑定用户人工单驳回凭证后恢复可支付');
+
     $params3 = array_replace($params, ['service_date' => date('Y-m-d', strtotime('+32 days')), 'submit_key' => 'manual_concurrent_001']);
     $params3['quote_hash'] = Manual::preview(31001, $params3)['quote_hash'];
     $parallelOrders = $parallel(['action' => 'create', 'user_id' => 31001, 'params' => $params3]);
@@ -221,17 +252,85 @@ try {
     $reject(fn () => Manual::create(31001, $rollbackParams + ['receipt' => ['pay_type' => 1, 'voucher' => '', 'collection_owner' => 1]]), '建单附带无效凭证整体拒绝');
     $check(Order::count() === $beforeOrders && Db::name('notification_event')->count() === $beforeEvents, '建单失败回滚订单和业务通知事件');
     $check(str_contains(\app\common\service\BindingPrivacyService::redact('{"selection_token":"secret"}'), '[已脱敏]'), '日志脱敏客户选择凭据');
-    $legacyParams = array_replace($params, ['service_date' => date('Y-m-d', strtotime('+35 days')),
-        'main_staff_id' => (int)$staff->id, 'butler_staff_id' => 0, 'bind_mode' => 'temp', 'admin_id' => (int)$reviewer->id,
-        'payment_entry_mode' => 'offline_voucher', 'quote_hash' => '', 'submit_key' => 'admin_review_order_001',
-        'pay_type' => 3, 'discount_amount' => 50, 'collection_owner' => 1, 'voucher' => 'uploads/admin.png']);
+
+    // 详细地址选填：service_address 置空仍可建单
+    $emptyAddressParams = array_replace($params, [
+        'service_date' => date('Y-m-d', strtotime('+39 days')),
+        'submit_key' => 'manual_empty_address_001',
+        'service_address' => '',
+    ]);
+    $emptyAddressParams['quote_hash'] = Manual::preview(31001, $emptyAddressParams)['quote_hash'];
+    $emptyAddressOrder = Manual::create(31001, $emptyAddressParams);
+    $check(!empty($emptyAddressOrder['order_id']) && (string)Order::find((int)$emptyAddressOrder['order_id'])->service_address === '', '详细地址选填置空仍可建单');
+
+    // 随单凭证全入口拒绝：零落库、零占档、零通知
+    $beforeRejectOrderCount = Order::count();
+    $beforeRejectScheduleCount = Db::name('schedule')->where('order_id', '>', 0)->count();
+    $beforeRejectNotificationCount = Db::name('notification_event')->count();
+    $inlineVoucherDate = date('Y-m-d', strtotime('+40 days'));
+    $inlineVoucherParams = array_replace($params, [
+        'service_date' => $inlineVoucherDate,
+        'submit_key' => 'manual_inline_voucher_001',
+        'voucher' => 'uploads/inline.png',
+    ]);
+    $inlineVoucherParams['quote_hash'] = Manual::preview(31001, $inlineVoucherParams)['quote_hash'];
+    $reject(fn () => Manual::create(31001, array_replace($inlineVoucherParams, ['submit_key' => 'manual_inline_receipt_001', 'receipt' => ['pay_type' => 1, 'voucher' => 'uploads/inline.png', 'collection_owner' => 1]])), 'Manual::create 拒绝随单 receipt');
+    $reject(fn () => Manual::create(31001, $inlineVoucherParams), 'Manual::create 拒绝随单 voucher');
+    $reject(fn () => Manual::createCommercial(31001, [
+        'service_date' => $inlineVoucherDate, 'commercial_title' => '随单凭证商单',
+        'contact_name' => '联系人', 'contact_mobile' => '13800031002', 'pay_amount' => 500,
+        'submit_key' => 'manual_inline_commercial_001', 'voucher' => 'uploads/inline-commercial.png',
+    ]), 'Manual::createCommercial 拒绝随单 voucher');
+    $reject(fn () => Manual::createCommercial(31001, [
+        'service_date' => $inlineVoucherDate, 'commercial_title' => '随单凭证商单',
+        'contact_name' => '联系人', 'contact_mobile' => '13800031002', 'pay_amount' => 500,
+        'submit_key' => 'manual_inline_commercial_002',
+        'receipt' => ['pay_type' => 3, 'voucher' => 'uploads/inline-commercial.png', 'collection_owner' => 1],
+    ]), 'Manual::createCommercial 拒绝随单 receipt');
+    $reject(fn () => \app\adminapi\logic\order\OrderLogic::addOffline(array_replace($params, [
+        'service_date' => $inlineVoucherDate, 'main_staff_id' => (int)$staff->id, 'admin_id' => (int)$reviewer->id,
+        'quote_hash' => '', 'submit_key' => 'admin_inline_offline_001', 'voucher' => 'uploads/admin-inline.png',
+    ])), 'OrderLogic::addOffline 拒绝随单 voucher');
+    $reject(fn () => \app\adminapi\logic\order\OrderLogic::addOffline(array_replace($params, [
+        'service_date' => $inlineVoucherDate, 'main_staff_id' => (int)$staff->id, 'admin_id' => (int)$reviewer->id,
+        'quote_hash' => '', 'submit_key' => 'admin_inline_offline_002',
+        'receipt' => ['pay_type' => 1, 'voucher' => 'uploads/admin-inline.png', 'collection_owner' => 1],
+    ])), 'OrderLogic::addOffline 拒绝随单 receipt');
+    $reject(fn () => \app\common\service\ManualOrderService::createCommercial([
+        'staff_id' => (int)$staff->id, 'service_date' => $inlineVoucherDate,
+        'commercial_title' => '随单凭证商单', 'contact_name' => '联系人', 'contact_mobile' => '13800031002',
+        'pay_amount' => 500, 'admin_id' => (int)$reviewer->id, 'voucher' => 'uploads/service-inline.png',
+    ], (int)$reviewer->id, Order::SOURCE_ADMIN, 0), 'ManualOrderService::createCommercial 拒绝随单 voucher');
+    $reject(fn () => \app\common\service\ManualOrderService::createCommercial([
+        'staff_id' => (int)$staff->id, 'service_date' => $inlineVoucherDate,
+        'commercial_title' => '随单凭证商单', 'contact_name' => '联系人', 'contact_mobile' => '13800031002',
+        'pay_amount' => 500, 'admin_id' => (int)$reviewer->id,
+        'receipt' => ['pay_type' => 3, 'voucher' => 'uploads/service-inline.png', 'collection_owner' => 1],
+    ], (int)$reviewer->id, Order::SOURCE_ADMIN, 0), 'ManualOrderService::createCommercial 拒绝随单 receipt');
+    $check(Order::count() === $beforeRejectOrderCount, '随单凭证拒绝后零新订单落库');
+    $check(Db::name('schedule')->where('order_id', '>', 0)->count() === $beforeRejectScheduleCount, '随单凭证拒绝后零档期占用');
+    $check(Db::name('notification_event')->count() === $beforeRejectNotificationCount, '随单凭证拒绝后零业务通知');
+
+    // 后台先建未付款人工单（含改价），断言无收款申请，再单后提交凭证并审核入账
+    $legacyParams = array_replace($params, [
+        'service_date' => date('Y-m-d', strtotime('+35 days')),
+        'main_staff_id' => (int)$staff->id, 'butler_staff_id' => 0, 'bind_mode' => 'temp',
+        'admin_id' => (int)$reviewer->id, 'payment_entry_mode' => 'offline_voucher',
+        'quote_hash' => '', 'submit_key' => 'admin_review_order_001', 'discount_amount' => 50,
+    ]);
     $created = \app\adminapi\logic\order\OrderLogic::addOffline($legacyParams);
     $check(!empty($created['order_id']), '后台手动建单失败：' . \app\adminapi\logic\order\OrderLogic::getError());
     $legacyOrder = Order::where('source', Order::SOURCE_ADMIN)->find($created['order_id']);
     $check((string)$legacyOrder->order_sn === $created['order_sn'], '返回真实订单号');
-    $check($legacyOrder && (float)$legacyOrder->paid_amount === 0.0 && (float)$legacyOrder->pay_amount === 950.0, '后台改价后待审，未记实收');
+    $check($legacyOrder && (float)$legacyOrder->paid_amount === 0.0 && (float)$legacyOrder->pay_amount === 950.0, '后台改价后待付款未收款');
+    $check((int)$legacyOrder->pay_deadline_time === 0 && $legacyOrder->shouldAutoCancelExpiredUnpaid() === false, '后台人工单不写支付截止时间');
+    $check(Db::name('order_receipt_request')->where('order_id', $legacyOrder->id)->count() === 0, '建单阶段不生成收款申请');
+    $adminVoucherRequest = Receipt::submitByAdmin((int)$reviewer->id, [
+        'order_id' => (int)$legacyOrder->id, 'pay_type' => 3,
+        'voucher' => 'uploads/admin.png', 'collection_owner' => 1, 'submit_key' => 'admin_post_voucher_001',
+    ]);
     $requests = Db::name('order_receipt_request')->where('order_id', $legacyOrder->id)->select()->toArray();
-    $check(count($requests) === 1 && (int)$requests[0]['status'] === 0, '仅生成一条待审申请');
+    $check(count($requests) === 1 && (int)$requests[0]['id'] === (int)$adminVoucherRequest['id'] && (int)$requests[0]['status'] === 0, '单后提交生成唯一待审申请');
     Receipt::audit((int)$legacyOrder->id, (int)$requests[0]['id'], (int)$reviewer->id, true, '核实到账');
     $check((float)Order::find($legacyOrder->id)->paid_amount === 950.0, '审核后按折后金额记实收');
     $beforeMigration = Db::name('order')->order('id')->column('source,pay_status,paid_amount', 'id');

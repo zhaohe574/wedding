@@ -16,18 +16,18 @@
 
 ## 统一建单与档期占用
 
-C 端小程序、服务人员双端与管理员后台共用 `OrderCreationService`：选品、地区价、定金拆分与报价指纹同源；主服务与协作服务落 `la_order_item`，附加项统一落 `la_order_item_addon`，不再写 `TYPE_CUSTOM_OPTION`。C 端下单只下发统一 `quote_hash`，建单校验不一致时返回 `quote_changed` 并拒绝落单。
+C 端小程序、服务人员双端与管理员后台共用 `OrderCreationService`：选品、地区价、定金拆分与报价指纹同源；主服务与协作服务落 `la_order_item`，附加项统一落 `la_order_item_addon`，不再写 `TYPE_CUSTOM_OPTION`。C 端下单只下发统一 `quote_hash`，建单校验不一致时返回 `quote_changed` 并拒绝落单。人工录单（`SOURCE_ADMIN = 3` / `SOURCE_STAFF = 4`）的 `quote_hash` 与 `user_id`、`payment_channel` 解耦，支持先选方案核价再匹配客户；录单阶段严禁随单收款，显式拒绝非空 `receipt`、`voucher`、`offline_paid`；`service_address` 全端统一选填。
 
 - C 端免确认：`transaction.c_end_skip_confirm = 1` 且全部订单项无需确认时，订单直接进入待支付（1）；否则先进入待确认（0），确认后再转待支付。
-- 档期占用分入口：C 端确认页只持 15 分钟临时锁，首笔实收到账锁 `BOOKED`；人工建单（管理员/服务人员）建单即预占 `RESERVED`（`lock_reason` 区分 `admin_manual_order` / `staff_manual_order`），首笔实收到账升 `BOOKED`，取消或超时释放。预占前自愈失效订单遗留的 `BOOKED` / `RESERVED` 脏记录，不误删 `order_id = 0` 的手工预留；商单使用独立时段 `time_slot = 9`，不占用正常婚庆档期。
+- 档期占用分入口：C 端确认页只持 15 分钟临时锁，首笔实收到账锁 `BOOKED`；人工建单（管理员/服务人员）统一落 `order_status = 1`（待支付）、`pay_status = 0`（未支付）、`paid_amount = 0`、`pay_deadline_time = 0`，建单即预占 `RESERVED`（`lock_reason` 区分 `admin_manual_order` / `staff_manual_order`），首笔实收到账升 `BOOKED`，取消释放。预占前自愈失效订单遗留的 `BOOKED` / `RESERVED` 脏记录，不误删 `order_id = 0` 的手工预留。**人工录单（来源 3/4）永久豁免未支付自动超时倒计时与定时任务取消**（`CancelUnpaidOrders` 显式排除 `SOURCE_ADMIN` / `SOURCE_STAFF`），由人工管理取消；C 端（`SOURCE_MINIAPP = 1`）维持既有超时取消规则。商单使用独立时段 `time_slot = 9`，同样无随单凭证与超时取消，不占用正常婚庆档期。
 
 ## 客户绑定与收款渠道
 
-客户绑定与收款方式解耦：线上用户可选 `online_pending` 或 `offline_voucher`，临时客户仅允许 `offline_voucher`；线上线下均按平台定金配置拆分定金与尾款，也支持首笔直接全款。临时客户订单绑定线上用户默认保留原线下收款方式，仅显式传入切换开关时才改为线上支付。
+V13 双轨口径：人工录单阶段彻底解耦收款方式（不选线上/线下渠道、不随单传凭证）。建单后按绑定状态开放双轨收款：已绑定线上用户的未付款人工单同时支持「客户微信在线支付」与「服务人员/运营补录线下收款凭证」，二者受订单级在途互斥锁约束（提交线下凭证待审期间挂起微信支付；存在未关闭微信支付流水时禁止提交线下凭证；线下凭证被驳回且仍未收款时自动恢复 `PAYMENT_CHANNEL_ONLINE` 与双轨状态）。临时客户订单建单后仅走线下凭证，后续通过 `bindTempOrderToUser` 绑定线上用户后，若订单仍未付款且无在途线下凭证，自动激活 `PAYMENT_CHANNEL_ONLINE`（保持 `pay_deadline_time = 0`）并同时保留补录线下凭证能力，无需额外切换开关。线上线下均按平台定金配置拆分定金与尾款，也支持首笔直接全款。
 
 ## 线下收款凭证
 
-线下凭证全端收口至 `order_receipt_request`：C 端用户、服务人员小程序/电脑工作台、管理员后台分别以 `submit_role` 标记用户/服务人员/管理员，并记录 `submit_admin_id`，同时同步 `la_order` 的凭证投影字段。提交与审核均按支付渠道守卫，线上支付订单拒绝线下凭证；审核通过才写入实收与锁档，禁止审核本人提交的申请。
+线下凭证全端收口至 `order_receipt_request`：C 端用户、服务人员小程序/电脑工作台、管理员后台分别以 `submit_role` 标记用户/服务人员/管理员，并记录 `submit_admin_id`，同时同步 `la_order` 的凭证投影字段。提交与审核统一通过 `Order::canAcceptOfflineReceipt()` 守卫：C 端线上订单仍按支付渠道严格隔离；人工录单（来源 3/4）在未结清且无未关闭在线支付流水时允许补录线下收款凭证，提交后锁定订单为线下待审态以互斥在线支付，审核通过写入实收并锁档 `BOOKED`，驳回且未付款的已绑用户人工单自动恢复线上支付能力；禁止审核本人提交的申请。
 
 ## 服务号绑定与接收资格
 

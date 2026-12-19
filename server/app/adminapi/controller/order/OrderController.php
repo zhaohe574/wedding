@@ -625,9 +625,11 @@ class OrderController extends BaseAdminController
                     return $this->fail($e->getMessage());
                 }
             }
-            if (trim((string)($params['payment_entry_mode'] ?? '')) === 'offline_paid') {
-                return $this->fail('服务人员不可直接登记为线下已收款，请选择待上传凭证或待线上支付');
-            }
+        }
+        if (trim((string)($params['payment_entry_mode'] ?? '')) === 'offline_paid') {
+            return $this->fail($isStaffRole
+                ? '服务人员不可直接登记为线下已收款，请选择待上传凭证或待线上支付'
+                : '订单录入仅支持创建待付款订单，不可直接登记为线下已收款');
         }
         $params['main_staff_id'] = $this->applyOfflineMainStaffScope((int) ($params['main_staff_id'] ?? 0));
         if ((int) $params['main_staff_id'] <= 0) {
@@ -661,16 +663,10 @@ class OrderController extends BaseAdminController
             $params['source'] = Order::SOURCE_ADMIN;
             $params['creator_user_id'] = 0;
         }
-        if (empty($params['receipt']) && !empty($params['voucher'])) {
-            $params['receipt'] = [
-                'voucher' => (string)$params['voucher'],
-                'collection_owner' => isset($params['collection_owner']) && $params['collection_owner'] !== '' ? (int)$params['collection_owner'] : null,
-            ];
-        }
         $params['admin_id'] = $this->adminId;
         $result = OrderLogic::addCommercial($params);
-        if (true === $result) {
-            return $this->success('创建成功');
+        if (is_array($result)) {
+            return $this->success('创建成功', $result, 1, 1);
         }
         return $this->fail(OrderLogic::getError());
     }

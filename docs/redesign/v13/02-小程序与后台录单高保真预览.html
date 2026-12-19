@@ -1,0 +1,1905 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>V13 · 订单录入重设计高保真预览（小程序 + 运营后台）</title>
+<style>
+/* ============================================================
+ * 0. 预览外壳（不属于业务界面，仅用于承载四个视角）
+ * ============================================================ */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+body {
+    background: #e8ecf1;
+    color: #1f2937;
+    font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", "PingFang SC", "Microsoft YaHei", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+}
+button { font-family: inherit; }
+.t-num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
+
+.pv-top {
+    position: sticky; top: 0; z-index: 100;
+    background: rgba(255, 255, 255, 0.92);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-bottom: 1px solid #dbe2ea;
+}
+.pv-top__inner {
+    max-width: 1400px; margin: 0 auto; padding: 12px 24px;
+    display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+}
+.pv-brand { font-size: 14px; font-weight: 600; color: #1F4D7A; line-height: 1.35; }
+.pv-brand small { display: block; font-weight: 400; font-size: 11px; color: #667085; }
+.pv-views { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+.pv-view-btn {
+    height: 36px; padding: 0 14px; border-radius: 999px;
+    border: 1px solid #d5dde8; background: #fff; color: #344054;
+    font-size: 13px; cursor: pointer; transition: background .15s, color .15s, border-color .15s;
+}
+.pv-view-btn:hover { border-color: #1F4D7A; color: #1F4D7A; }
+.pv-view-btn.is-on { background: #1F4D7A; border-color: #1F4D7A; color: #fff; }
+
+.pv-stage { padding: 28px 24px 72px; display: flex; overflow-x: auto; }
+.stage { display: none; flex-direction: column; align-items: center; gap: 16px; margin: 0 auto; flex: none; }
+.stage.is-on { display: flex; }
+.stage-bar {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    font-size: 12px; color: #667085; min-height: 30px;
+}
+.stage-tag {
+    display: inline-flex; align-items: center; height: 22px; padding: 0 9px;
+    border-radius: 999px; background: #1F4D7A; color: #fff; font-size: 11px; font-weight: 600;
+}
+.pv-toggle {
+    display: inline-flex; padding: 2px; background: #fff; border: 1px solid #d5dde8; border-radius: 999px; gap: 2px;
+}
+.pv-toggle button {
+    height: 26px; padding: 0 12px; border: none; border-radius: 999px; background: transparent;
+    font-size: 12px; color: #475467; cursor: pointer;
+}
+.pv-toggle button.is-on { background: #1F4D7A; color: #fff; }
+
+.pv-toast {
+    position: fixed; left: 50%; bottom: 32px; transform: translate(-50%, 12px);
+    padding: 10px 18px; border-radius: 999px; background: rgba(24, 22, 20, 0.92); color: #fff;
+    font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 300;
+    white-space: nowrap;
+}
+.pv-toast.is-on { opacity: 1; transform: translate(-50%, 0); }
+
+/* ============================================================
+ * 1. 小程序设计令牌（100% 复用 newuniapp/src/styles/tokens.css）
+ *    预览以 1rpx ≈ 0.5px 换算；色值、圆角档位、阴影层保持原值
+ * ============================================================ */
+.mp-shell {
+    --font-sans: -apple-system, BlinkMacSystemFont, "Helvetica Neue", "PingFang SC", "Microsoft YaHei", Arial, sans-serif;
+    --font-serif: Georgia, "Times New Roman", "Songti SC", STSong, "Noto Serif CJK SC", serif;
+
+    --r-xs: 4px;
+    --r-sm: 6px;
+    --r-md: 16px;
+    --r-lg: 20px;
+    --r-xl: 28px;
+    --r-pill: 999px;
+
+    --sp-1: 4px;
+    --sp-2: 8px;
+    --sp-3: 12px;
+    --sp-4: 16px;
+    --sp-5: 24px;
+    --sp-6: 32px;
+    --sp-7: 48px;
+    --page-gutter: 21px;
+    --bottom-bar-h: 64px;
+
+    --fs-xs: 12px;
+    --fs-md: 14px;
+    --fs-lg: 16px;
+    --fs-xl: 19px;
+    --fs-2xl: 24px;
+    --fs-number: 32px;
+
+    --fw-regular: 400;
+    --fw-medium: 500;
+    --fw-semibold: 600;
+    --lh-none: 1;
+    --lh-tight: 1.25;
+    --lh-body: 1.55;
+    --lh-loose: 1.7;
+
+    --dur-fast: 150ms;
+    --dur-base: 240ms;
+    --dur-slow: 360ms;
+    --ease-out: cubic-bezier(0.2, 0, 0, 1);
+
+    width: 390px; flex: none;
+    padding: 6px;
+    border-radius: 46px;
+    background: linear-gradient(160deg, #2b2b30 0%, #151518 100%);
+    box-shadow: 0 34px 64px -24px rgba(16, 24, 40, 0.42), 0 0 0 1px rgba(255, 255, 255, 0.08) inset;
+}
+.mp-shell.scheme-light {
+    color-scheme: light;
+    background: var(--c-bg);
+    color: var(--c-ink);
+
+    --c-bg: #faf6ee;
+    --c-bg-rgb: 250, 246, 238;
+    --c-surface: #fffdf8;
+    --c-surface-rgb: 255, 253, 248;
+    --c-surface-2: #f3ede1;
+    --c-surface-float: #fffdf8;
+    --c-surface-float-rgb: 255, 253, 248;
+    --c-mask: rgba(24, 22, 20, 0.45);
+
+    --c-ink: #181614;
+    --c-ink-rgb: 24, 22, 20;
+    --c-ink-2: #5a554e;
+    --c-ink-3: #6b655c;
+    --c-ink-inverse: #ffffff;
+
+    --c-line: #e7e0d3;
+    --c-line-strong: #d8c9ad;
+    --c-card-border: transparent;
+    --c-control-border: #8a8175;
+
+    --c-brand: #c6a15b;
+    --c-brand-text: #8a6424;
+    --c-brand-soft: #d9be82;
+    --c-brand-bg: #f5eddd;
+    --c-hero-bg: #f3ecdd;
+
+    --c-action-bg: #181614;
+    --c-action-fg: #ffffff;
+    --c-action-border: #181614;
+
+    --c-active-bg: #181614;
+    --c-active-fg: #ffffff;
+    --c-active-border: #181614;
+
+    --c-success: #48644b;
+    --c-success-bg: #eaf0ea;
+    --c-success-border: #b9c6ba;
+    --c-warning: #8a5a16;
+    --c-warning-bg: #faf0dc;
+    --c-warning-border: #d8c3a1;
+    --c-danger: #a33b2c;
+    --c-danger-bg: #fbeae7;
+    --c-danger-border: #e1b5af;
+    --c-info: #465f7a;
+    --c-info-bg: #e9eef4;
+    --c-info-border: #b8c3cf;
+    --c-neutral: #605a51;
+    --c-neutral-bg: #f0ece4;
+    --c-neutral-border: #c5c0b8;
+    --c-primary-border: #d5c4a6;
+
+    --shadow-card: 0 0 0 0.5px rgba(64, 48, 28, 0.055), 0 1px 2.5px -0.5px rgba(64, 48, 28, 0.07), 0 6px 14px -7px rgba(64, 48, 28, 0.12);
+    --shadow-card-hover: 0 0 0 0.5px rgba(64, 48, 28, 0.07), 0 5px 13px -5px rgba(64, 48, 28, 0.14), 0 13px 28px -14px rgba(64, 48, 28, 0.18);
+    --shadow-glass: inset 0 0.5px 0 rgba(255, 255, 255, 0.55), 0 0 0 0.5px rgba(64, 48, 28, 0.05), 0 4px 12px -5px rgba(64, 48, 28, 0.12), 0 1px 3px rgba(64, 48, 28, 0.05);
+    --shadow-float: 0 0 0 0.5px rgba(64, 48, 28, 0.06), 0 8px 20px -6px rgba(64, 48, 28, 0.18), 0 2px 5px rgba(64, 48, 28, 0.06);
+}
+.mp-shell.scheme-dark {
+    color-scheme: only dark;
+    background: var(--c-bg);
+    color: var(--c-ink);
+
+    --c-bg: #141210;
+    --c-bg-rgb: 20, 18, 16;
+    --c-surface: #1e1b18;
+    --c-surface-rgb: 30, 27, 24;
+    --c-surface-2: #282420;
+    --c-surface-float: #282420;
+    --c-surface-float-rgb: 40, 36, 32;
+    --c-mask: rgba(0, 0, 0, 0.68);
+
+    --c-ink: #f3ede3;
+    --c-ink-rgb: 243, 237, 227;
+    --c-ink-2: #c9c0b2;
+    --c-ink-3: #9e9485;
+    --c-ink-inverse: #181614;
+
+    --c-line: #312c26;
+    --c-line-strong: #473f35;
+    --c-card-border: var(--c-line);
+    --c-control-border: #7c7265;
+
+    --c-brand: #d4b16a;
+    --c-brand-text: #e0c180;
+    --c-brand-soft: #e5cca0;
+    --c-brand-bg: #2d2518;
+    --c-hero-bg: #24201b;
+
+    --c-action-bg: #c6a15b;
+    --c-action-fg: #181614;
+    --c-action-border: #c6a15b;
+
+    --c-active-bg: #322a20;
+    --c-active-fg: #f3ede3;
+    --c-active-border: #c6a15b;
+
+    --c-success: #8fc294;
+    --c-success-bg: #1b291d;
+    --c-success-border: #37543b;
+    --c-warning: #e5b96c;
+    --c-warning-bg: #2e2415;
+    --c-warning-border: #614b27;
+    --c-danger: #f08b7d;
+    --c-danger-bg: #311c19;
+    --c-danger-border: #6b3932;
+    --c-info: #93b6db;
+    --c-info-bg: #1a2531;
+    --c-info-border: #364d66;
+    --c-neutral: #b5aca0;
+    --c-neutral-bg: #272420;
+    --c-neutral-border: #48423a;
+    --c-primary-border: #614e2e;
+
+    --shadow-card: 0 0 0 0.5px var(--c-line), 0 2px 7px rgba(0, 0, 0, 0.32);
+    --shadow-card-hover: 0 0 0 0.5px var(--c-line-strong), 0 5px 14px rgba(0, 0, 0, 0.42);
+    --shadow-glass: inset 0 0.5px 0 rgba(255, 255, 255, 0.06), 0 0 0 0.5px var(--c-line), 0 4px 14px rgba(0, 0, 0, 0.36);
+    --shadow-float: 0 10px 24px rgba(0, 0, 0, 0.5), 0 0 0 0.5px var(--c-line-strong);
+}
+
+/* ---- 手机壳与屏内结构 ---- */
+.mp-screen {
+    position: relative;
+    width: 378px; height: 812px;
+    border-radius: 40px; overflow: hidden;
+    background: var(--c-bg); color: var(--c-ink);
+    display: flex; flex-direction: column;
+    font-family: var(--font-sans); font-size: var(--fs-md);
+    line-height: var(--lh-body);
+}
+.mp-status {
+    height: 42px; padding: 4px 24px 0; flex: none;
+    display: flex; align-items: center; justify-content: space-between;
+    color: var(--c-ink);
+}
+.mp-status__time { font-size: 13px; font-weight: 600; letter-spacing: 0.02em; }
+.mp-status__icons { display: inline-flex; align-items: center; gap: 5px; }
+
+.mp-nav {
+    height: 44px; padding: 0 10px; flex: none;
+    display: flex; align-items: center; gap: 4px;
+}
+.mp-back {
+    width: 40px; height: 40px; padding: 0; border: none; border-radius: var(--r-pill);
+    background: transparent; color: var(--c-ink);
+    display: grid; place-items: center; cursor: pointer;
+    transition: background var(--dur-fast) var(--ease-out);
+}
+.mp-back:active { background: var(--c-surface-2); }
+.mp-title { flex: 1; text-align: center; font-size: var(--fs-lg); font-weight: var(--fw-semibold); color: var(--c-ink); }
+.mp-nav__space { width: 40px; height: 40px; flex: none; }
+
+.mp-scroll {
+    flex: 1; min-height: 0; overflow-y: auto;
+    padding: 2px 18px 112px;
+    scrollbar-width: none;
+}
+.mp-scroll::-webkit-scrollbar { display: none; }
+
+/* 顶部双模式切换 */
+.mp-mode {
+    display: flex; gap: 4px; padding: 4px;
+    background: var(--c-surface-2);
+    border-radius: var(--r-pill);
+    margin: 6px 0 14px;
+}
+.mp-mode button {
+    flex: 1; height: 44px; border: 1px solid transparent; border-radius: var(--r-pill);
+    background: transparent; color: var(--c-ink-2);
+    font-size: var(--fs-md); font-weight: var(--fw-medium); cursor: pointer;
+    transition: background var(--dur-base) var(--ease-out), color var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out);
+}
+.mp-mode button.is-on {
+    background: var(--c-active-bg); color: var(--c-active-fg);
+    border-color: var(--c-active-border); font-weight: var(--fw-semibold);
+}
+
+/* 四段卡片 */
+.mp-card {
+    background: var(--c-surface);
+    border: 1px solid var(--c-card-border);
+    border-radius: var(--r-lg);
+    padding: var(--sp-4);
+    box-shadow: var(--shadow-card);
+    margin-bottom: 14px;
+}
+.mp-card__head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.mp-step {
+    width: 24px; height: 24px; flex: none; border-radius: var(--r-pill);
+    background: var(--c-brand-bg); color: var(--c-brand-text);
+    display: grid; place-items: center; font-size: 12px; font-weight: var(--fw-semibold);
+    border: 1px solid var(--c-primary-border);
+}
+.mp-card__title { margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-semibold); color: var(--c-ink); line-height: var(--lh-tight); }
+
+/* 吸底毛玻璃实时报价栏 */
+.bottom-bar {
+    position: absolute; left: 0; right: 0; bottom: 0; z-index: 20;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 10px 18px calc(12px + env(safe-area-inset-bottom, 0px));
+    min-height: var(--bottom-bar-h);
+    background: rgba(var(--c-surface-float-rgb), 0.82);
+    backdrop-filter: blur(20px) saturate(1.5);
+    -webkit-backdrop-filter: blur(20px) saturate(1.5);
+    border-top: 0.5px solid var(--c-line);
+    box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.5), 0 -8px 24px -12px rgba(64, 48, 28, 0.18);
+}
+.mp-shell.scheme-dark .bottom-bar {
+    box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.06), 0 -10px 26px rgba(0, 0, 0, 0.4);
+}
+.bottom-bar__quote { display: flex; flex-direction: column; min-width: 0; gap: 0; }
+.bottom-bar__label { font-size: 11px; color: var(--c-ink-3); line-height: 1.2; }
+.bottom-bar__quote price {
+    font-family: var(--font-serif);
+    font-size: 24px; font-weight: var(--fw-semibold); line-height: 1.15;
+    letter-spacing: 0.01em; color: var(--c-ink);
+    display: inline-block;
+}
+.bottom-bar__sub { font-size: 11px; color: var(--c-ink-3); line-height: 1.3; white-space: nowrap; }
+.bottom-bar__submit {
+    flex: none; min-width: 112px; height: 46px; padding: 0 20px;
+    border-radius: var(--r-pill); border: 1px solid var(--c-action-border);
+    background: var(--c-action-bg); color: var(--c-action-fg);
+    font-size: var(--fs-md); font-weight: var(--fw-semibold); cursor: pointer;
+    transition: transform var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out);
+}
+.bottom-bar__submit:active { transform: scale(0.97); }
+.bottom-bar__submit:disabled { opacity: 0.6; cursor: default; }
+
+/* 手机内成功态 */
+.mp-success {
+    position: absolute; inset: 0; z-index: 40; overflow-y: auto;
+    background: var(--c-bg); color: var(--c-ink);
+    display: flex; align-items: center; justify-content: center; padding: 28px 22px;
+}
+.mp-success__inner { width: 100%; text-align: center; }
+.mp-success__icon {
+    width: 64px; height: 64px; margin: 0 auto 14px; border-radius: 50%;
+    background: var(--c-success-bg); color: var(--c-success);
+    border: 1px solid var(--c-success-border);
+    display: grid; place-items: center;
+}
+.mp-success h2 { margin: 0 0 4px; font-size: var(--fs-xl); font-weight: var(--fw-semibold); }
+.mp-success__no { margin: 0 0 18px; font-size: var(--fs-xs); color: var(--c-ink-3); }
+.mp-success__card {
+    background: var(--c-surface); border: 1px solid var(--c-card-border); border-radius: var(--r-lg);
+    padding: 14px 16px; box-shadow: var(--shadow-card); text-align: left;
+}
+.mp-success__row {
+    display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    padding: 8px 0; font-size: 13px; color: var(--c-ink-2);
+    border-bottom: 1px solid var(--c-line);
+}
+.mp-success__row:last-child { border-bottom: none; }
+.mp-success__row span:last-child, .mp-success__row em { color: var(--c-ink); font-style: normal; font-weight: var(--fw-medium); }
+.mp-tag {
+    font-style: normal; font-size: 11px; padding: 2px 8px; border-radius: var(--r-pill);
+    background: var(--c-warning-bg); color: var(--c-warning); border: 1px solid var(--c-warning-border);
+}
+.mp-success__hint { margin: 14px 0 16px; font-size: var(--fs-xs); color: var(--c-ink-3); line-height: 1.5; }
+.mp-success__actions { display: flex; gap: 10px; }
+.mp-btn {
+    flex: 1; height: 46px; border-radius: var(--r-pill);
+    border: 1px solid var(--c-control-border); background: var(--c-surface); color: var(--c-ink);
+    font-size: var(--fs-md); font-weight: var(--fw-medium); cursor: pointer;
+}
+.mp-btn--primary { background: var(--c-action-bg); color: var(--c-action-fg); border-color: var(--c-action-border); font-weight: var(--fw-semibold); }
+
+/* ============================================================
+ * 2. 运营后台令牌（admin/src/styles/var.css + 深海蓝 #1F4D7A）
+ * ============================================================ */
+.adm-window {
+    width: 1280px; max-width: none; height: 860px;
+    display: flex; overflow: hidden;
+    background: #f2f5fa;
+    border-radius: 16px;
+    box-shadow: 0 34px 64px -26px rgba(16, 24, 40, 0.4), 0 0 0 1px rgba(16, 24, 40, 0.06);
+}
+.adm-app {
+    --font-sans: -apple-system, BlinkMacSystemFont, "Helvetica Neue", "PingFang SC", "Microsoft YaHei", Arial, sans-serif;
+    --font-serif: Georgia, "Times New Roman", "Songti SC", STSong, "Noto Serif CJK SC", serif;
+
+    --r-xs: 4px;
+    --r-sm: 8px;
+    --r-md: 10px;
+    --r-lg: 14px;
+    --r-xl: 18px;
+    --r-pill: 999px;
+
+    --fs-xs: 12px;
+    --fs-md: 13px;
+    --fs-lg: 15px;
+    --fs-xl: 16px;
+    --fs-2xl: 22px;
+
+    --dur-fast: 150ms;
+    --dur-base: 200ms;
+    --ease-out: cubic-bezier(0.2, 0, 0, 1);
+
+    --c-bg: #f2f5fa;
+    --c-surface: #ffffff;
+    --c-surface-2: #f8fafc;
+    --c-ink: #1f2937;
+    --c-ink-2: #667085;
+    --c-ink-3: #98a2b3;
+    --c-line: #e6ebf2;
+    --c-line-strong: #d5dde8;
+    --c-card-border: #e6ebf2;
+    --c-control-border: #cfd8e3;
+
+    --c-brand: #1F4D7A;
+    --c-brand-text: #1F4D7A;
+    --c-brand-bg: #edf3f9;
+    --c-primary-border: #cfe0ee;
+
+    --c-action-bg: #1F4D7A;
+    --c-action-fg: #ffffff;
+    --c-action-border: #1F4D7A;
+
+    --c-active-bg: #1F4D7A;
+    --c-active-fg: #ffffff;
+    --c-active-border: #1F4D7A;
+
+    --c-success: #2f7a4f;
+    --c-success-bg: #e9f5ee;
+    --c-success-border: #bfe0cc;
+    --c-warning: #a15c07;
+    --c-warning-bg: #fdf3e2;
+    --c-warning-border: #f0d7ad;
+    --c-danger: #c43c3c;
+    --c-danger-bg: #fdecec;
+    --c-danger-border: #f2c4c4;
+    --c-info: #1F4D7A;
+    --c-info-bg: #edf3f9;
+    --c-info-border: #cfe0ee;
+    --c-neutral: #667085;
+    --c-neutral-bg: #f2f4f7;
+    --c-neutral-border: #e1e6ee;
+
+    --shadow-card: 0 8px 24px rgba(16, 24, 40, 0.06);
+    --shadow-glass: 0 8px 24px rgba(16, 24, 40, 0.06);
+    --shadow-float: 0 16px 40px rgba(16, 24, 40, 0.12);
+
+    color: var(--c-ink);
+    font-family: var(--font-sans);
+    font-size: 13px;
+}
+.adm-side {
+    width: 196px; flex: none;
+    background: #fff; border-right: 1px solid #e6ebf2;
+    display: flex; flex-direction: column; padding: 16px 12px;
+}
+.adm-logo { display: flex; align-items: center; gap: 8px; padding: 4px 8px 18px; font-weight: 600; font-size: 15px; color: #1F4D7A; }
+.adm-logo__mark {
+    width: 28px; height: 28px; border-radius: 8px; background: #1F4D7A; color: #fff;
+    display: grid; place-items: center; font-size: 13px; font-weight: 600;
+}
+.adm-menu { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.adm-menu li {
+    position: relative; height: 38px; padding: 0 10px; border-radius: 8px;
+    display: flex; align-items: center; font-size: 13px; color: #4b5c72;
+}
+.adm-menu li.is-active { background: #edf3f9; color: #1F4D7A; font-weight: 600; }
+.adm-menu li.is-active::before {
+    content: ""; position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px;
+    border-radius: 2px; background: #1F4D7A;
+}
+.adm-side__foot { margin-top: auto; padding: 10px 10px 2px; border-top: 1px solid #eef2f7; font-size: 11px; color: #98a2b3; }
+
+.adm-main { flex: 1; min-width: 0; overflow-y: auto; scrollbar-width: thin; }
+.adm-top {
+    position: sticky; top: 0; z-index: 10; height: 56px;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 24px; background: rgba(255, 255, 255, 0.92);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    border-bottom: 1px solid #e6ebf2;
+}
+.adm-top__crumb { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #667085; }
+.adm-top__crumb i { font-style: normal; color: #c3ccd8; }
+.adm-top__crumb strong { color: #1f2937; font-weight: 600; }
+.adm-top__user { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #4b5c72; }
+.adm-avatar {
+    width: 28px; height: 28px; border-radius: 50%; background: #edf3f9; color: #1F4D7A;
+    display: grid; place-items: center; font-size: 12px; font-weight: 600;
+}
+.adm-content { padding: 20px 24px 36px; }
+.adm-pagehead { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 16px; flex-wrap: wrap; }
+.adm-pagehead h1 { margin: 0 0 4px; font-size: 20px; font-weight: 600; color: #1f2937; letter-spacing: -0.01em; }
+.adm-sub { margin: 0; font-size: 12px; color: #667085; }
+.adm-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.adm-mode {
+    display: inline-flex; gap: 2px; padding: 3px;
+    background: #fff; border: 1px solid #e6ebf2; border-radius: 10px;
+}
+.adm-mode button {
+    height: 32px; padding: 0 16px; border: none; border-radius: 8px;
+    background: transparent; color: #4b5c72; font-size: 13px; cursor: pointer;
+    transition: background var(--dur-fast), color var(--dur-fast);
+}
+.adm-mode button.is-on { background: #1F4D7A; color: #fff; font-weight: 500; }
+.adm-ghost {
+    height: 38px; padding: 0 14px; border-radius: 9px;
+    border: 1px solid #cfdbe8; background: #fff; color: #1F4D7A;
+    font-size: 13px; cursor: pointer; transition: background var(--dur-fast), border-color var(--dur-fast);
+}
+.adm-ghost:hover { background: #f4f8fc; border-color: #b7cde2; }
+
+.adm-cols { display: flex; align-items: flex-start; gap: 20px; }
+.adm-cols > .oe-form { flex: 1; min-width: 0; }
+
+.adm-card {
+    background: #fff; border: 1px solid #e6ebf2; border-radius: 14px;
+    padding: 20px; margin-bottom: 16px;
+    box-shadow: 0 8px 24px rgba(16, 24, 40, 0.05);
+}
+.adm-card__head { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+.adm-step {
+    width: 26px; height: 26px; flex: none; border-radius: 8px;
+    background: #edf3f9; color: #1F4D7A; border: 1px solid #cfe0ee;
+    display: grid; place-items: center; font-size: 13px; font-weight: 600;
+}
+.adm-card__title { margin: 0; font-size: 16px; font-weight: 600; color: #1f2937; }
+
+/* 右侧 360px 吸顶实时报价与预占摘要卡 */
+.adm-summary { position: sticky; top: 16px; width: 360px; flex: none; align-self: flex-start; }
+.adm-summary__card {
+    background: #fff; border: 1px solid #e6ebf2; border-radius: 16px;
+    padding: 20px; box-shadow: 0 12px 30px rgba(16, 24, 40, 0.08);
+}
+.adm-summary__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.adm-summary__head h3 { margin: 0; font-size: 16px; font-weight: 600; color: #1f2937; }
+.adm-chip {
+    display: inline-flex; align-items: center; height: 22px; padding: 0 10px;
+    border-radius: 999px; background: #fdf3e2; color: #a15c07; border: 1px solid #f0d7ad;
+    font-size: 12px; font-weight: 500;
+}
+.adm-sum { margin: 0; padding: 0; }
+.adm-sum__row {
+    display: flex; justify-content: space-between; align-items: flex-start; gap: 14px;
+    padding: 6px 0; font-size: 13px;
+}
+.adm-sum__row dt { color: #667085; flex: none; }
+.adm-sum__row dd { margin: 0; color: #1f2937; font-weight: 500; text-align: right; word-break: break-all; }
+.adm-bind {
+    display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 999px;
+    background: var(--c-brand-bg); color: var(--c-brand-text); border: 1px solid var(--c-primary-border);
+    font-size: 11px; font-weight: 500; line-height: 18px; vertical-align: 1px;
+}
+.adm-sum__divider { border-top: 1px dashed #e6ebf2; margin: 10px 0 12px; }
+.adm-quote__top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+.adm-quote__top span { font-size: 13px; color: #4b5c72; font-weight: 500; }
+.adm-quote__top strong { font-size: 26px; font-weight: 600; color: #1F4D7A; letter-spacing: -0.01em; line-height: 1.1; }
+.adm-quote__row { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; font-size: 13px; color: #667085; }
+.adm-quote__row span:last-child { color: #1f2937; font-weight: 500; }
+.adm-notice {
+    display: flex; align-items: flex-start; gap: 8px;
+    margin-top: 12px; padding: 10px 12px; border-radius: 10px;
+    background: #f5f8fb; border: 1px solid #e3ecf5; color: #4b5c72;
+    font-size: 12px; line-height: 1.5;
+}
+.adm-notice svg { flex: none; margin-top: 2px; color: #1F4D7A; }
+.adm-submit {
+    width: 100%; height: 44px; margin-top: 14px;
+    border: none; border-radius: 10px;
+    background: #1F4D7A; color: #fff;
+    font-size: 15px; font-weight: 500; cursor: pointer;
+    transition: background var(--dur-fast), transform var(--dur-fast), opacity var(--dur-fast);
+}
+.adm-submit:hover { background: #173d61; }
+.adm-submit:active { transform: scale(0.99); }
+.adm-submit:disabled { opacity: 0.65; cursor: default; }
+
+/* 后台建单成功引导页 */
+.adm-success { padding: 8px 0 24px; }
+.adm-success__card {
+    max-width: 720px; margin: 12px auto 0; padding: 36px 40px 32px;
+    background: #fff; border: 1px solid #e6ebf2; border-radius: 18px;
+    box-shadow: 0 16px 40px rgba(16, 24, 40, 0.08); text-align: center;
+}
+.adm-success__icon {
+    width: 64px; height: 64px; margin: 0 auto 14px; border-radius: 50%;
+    background: #e9f5ee; color: #2f7a4f; border: 1px solid #bfe0cc;
+    display: grid; place-items: center;
+}
+.adm-success__card h2 { margin: 0 0 6px; font-size: 20px; font-weight: 600; color: #1f2937; }
+.adm-success__no { margin: 0 0 22px; font-size: 13px; color: #667085; }
+.adm-success__no span { color: #1F4D7A; font-weight: 600; }
+.adm-success__grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; text-align: left; }
+.adm-success__item {
+    display: flex; flex-direction: column; gap: 4px; padding: 12px 14px;
+    background: #f8fafc; border: 1px solid #e9eef4; border-radius: 12px;
+}
+.adm-success__item .k { font-size: 12px; color: #667085; }
+.adm-success__item .v { font-size: 14px; color: #1f2937; font-weight: 500; }
+.adm-tag {
+    font-style: normal; display: inline-block; padding: 1px 8px; border-radius: 999px;
+    background: #fdf3e2; color: #a15c07; border: 1px solid #f0d7ad; font-size: 12px; font-weight: 500;
+}
+.adm-success__note {
+    display: flex; align-items: flex-start; gap: 8px; text-align: left;
+    padding: 12px 14px; border-radius: 10px;
+    background: #f5f8fb; border: 1px solid #e3ecf5; color: #4b5c72; font-size: 12px; line-height: 1.6;
+}
+.adm-success__note svg { flex: none; margin-top: 3px; color: #1F4D7A; }
+.adm-success__actions { display: flex; justify-content: center; gap: 10px; margin-top: 22px; flex-wrap: wrap; }
+.adm-btn {
+    height: 40px; padding: 0 20px; border-radius: 10px;
+    border: 1px solid #cfd8e3; background: #fff; color: #344054;
+    font-size: 14px; cursor: pointer; transition: background var(--dur-fast), border-color var(--dur-fast);
+}
+.adm-btn:hover { background: #f8fafc; border-color: #b7c5d6; }
+.adm-btn--primary { background: #1F4D7A; border-color: #1F4D7A; color: #fff; font-weight: 500; }
+.adm-btn--primary:hover { background: #173d61; border-color: #173d61; }
+.adm-btn--text { border-color: transparent; background: transparent; color: #1F4D7A; }
+.adm-btn--text:hover { background: #edf3f9; border-color: transparent; }
+
+/* ============================================================
+ * 3. 共享录单核心组件（OrderEntryForm.vue 的预览形态）
+ *    两套皮肤共用同一套语义变量，仅通过作用域覆盖尺寸
+ * ============================================================ */
+.oe-form { margin: 0; }
+.oe-root[data-mode="normal"] .oe-only-commercial { display: none !important; }
+.oe-root[data-mode="commercial"] .oe-only-normal { display: none !important; }
+.adm-app [data-only="mp"] { display: none !important; }
+
+.oe-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.adm-app .oe-grid { gap: 14px 16px; }
+.oe-field { min-width: 0; }
+.oe-field--full { grid-column: 1 / -1; }
+
+.oe-label {
+    display: flex; align-items: center; gap: 4px; flex-wrap: wrap;
+    margin-bottom: 6px; font-size: 12px; font-weight: var(--fw-medium, 500); color: var(--c-ink-2);
+    line-height: 1.3;
+}
+.adm-app .oe-label { font-size: 13px; font-weight: 500; }
+.oe-req { color: var(--c-danger); font-style: normal; font-weight: 600; }
+.oe-opt {
+    display: inline-flex; align-items: center; height: 17px; padding: 0 6px; margin-left: 2px;
+    border-radius: var(--r-pill); background: var(--c-neutral-bg); color: var(--c-ink-3);
+    font-size: 10px; font-weight: 400; line-height: 1;
+}
+.oe-sublabel {
+    display: flex; align-items: center; gap: 6px;
+    margin-bottom: 8px; font-size: 12px; font-weight: var(--fw-medium, 500); color: var(--c-ink-2);
+}
+
+.oe-input, .oe-select, .oe-textarea {
+    width: 100%; min-width: 0;
+    background: var(--c-surface);
+    border: 1px solid var(--c-control-border);
+    border-radius: var(--r-sm);
+    color: var(--c-ink);
+    font-family: inherit;
+    font-size: var(--fs-md);
+    line-height: 1.4;
+    transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+.oe-input, .oe-select { height: 46px; padding: 0 12px; }
+.oe-textarea { min-height: 72px; padding: 10px 12px; resize: vertical; display: block; }
+.adm-app .oe-input, .adm-app .oe-select { height: 38px; padding: 0 12px; font-size: 13px; border-radius: 8px; }
+.adm-app .oe-textarea { min-height: 72px; padding: 10px 12px; font-size: 13px; border-radius: 8px; }
+
+.oe-input::placeholder, .oe-textarea::placeholder { color: var(--c-ink-3); opacity: 1; }
+.oe-select:disabled { opacity: 0.55; cursor: not-allowed; }
+
+.oe-input:focus, .oe-select:focus, .oe-textarea:focus {
+    outline: none;
+    border-color: var(--c-brand);
+    box-shadow: 0 0 0 3px var(--c-brand-bg);
+}
+/* 校验样式：原生 :user-invalid + 跨端兜底类 .user-invalid-fallback */
+.oe-input:is(:user-invalid, .user-invalid-fallback),
+.oe-select:is(:user-invalid, .user-invalid-fallback),
+.oe-textarea:is(:user-invalid, .user-invalid-fallback) {
+    border-color: var(--c-danger);
+    box-shadow: 0 0 0 3px var(--c-danger-bg);
+}
+.oe-err {
+    display: none; align-items: center; gap: 4px;
+    margin: 6px 0 0; font-size: 12px; line-height: 1.4; color: var(--c-danger);
+}
+.oe-field.is-invalid .oe-err { display: flex; }
+
+/* 套餐选择 */
+.oe-pkg-card { position: relative; }
+.oe-lock {
+    display: none; align-items: center; gap: 8px;
+    margin-bottom: 10px; padding: 10px 12px;
+    border-radius: var(--r-sm);
+    background: var(--c-brand-bg); color: var(--c-brand-text);
+    font-size: 12px; font-weight: 500; line-height: 1.4;
+    border: 1px solid var(--c-primary-border);
+}
+.oe-lock svg { flex: none; }
+.oe-pkg-card.is-locked .oe-lock { display: flex; }
+.oe-pkg-body { transition: opacity var(--dur-base) var(--ease-out); }
+.oe-pkg-card.is-locked .oe-pkg-body { opacity: 0.48; pointer-events: none; }
+
+.oe-pkgs { display: flex; flex-direction: column; gap: 8px; }
+.oe-pkg {
+    position: relative; display: flex; align-items: center; gap: 10px;
+    padding: 11px 12px; min-height: 56px;
+    border: 1.5px solid var(--c-line); border-radius: var(--r-md);
+    background: var(--c-surface); cursor: pointer;
+    transition: border-color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+.adm-app .oe-pkg { padding: 12px 14px; border-radius: 10px; min-height: 54px; }
+.oe-pkg:hover { border-color: var(--c-line-strong); }
+.oe-pkg input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.oe-pkg:has(input:focus-visible) { box-shadow: 0 0 0 3px var(--c-brand-bg); }
+.oe-pkg:has(input:checked) {
+    border-color: var(--c-active-border);
+    background: var(--c-brand-bg);
+}
+.oe-pkgs.user-invalid-fallback .oe-pkg { border-color: var(--c-danger); }
+.oe-pkg__body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.oe-pkg__name { font-size: 14px; font-weight: 600; color: var(--c-ink); line-height: 1.35; }
+.adm-app .oe-pkg__name { font-size: 13px; font-weight: 600; }
+.oe-pkg__desc { font-size: 11px; color: var(--c-ink-3); line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oe-pkg__price { flex: none; font-size: 14px; font-weight: 600; color: var(--c-ink); }
+.adm-app .oe-pkg__price { font-size: 14px; color: #1F4D7A; }
+.oe-pkg__tick {
+    flex: none; width: 20px; height: 20px; border-radius: 50%;
+    border: 1.5px solid var(--c-line-strong); background: var(--c-surface);
+    display: grid; place-items: center; color: transparent;
+    transition: background var(--dur-fast), border-color var(--dur-fast), color var(--dur-fast);
+}
+.oe-pkg__tick svg { opacity: 0; transition: opacity var(--dur-fast); }
+.oe-pkg:has(input:checked) .oe-pkg__tick {
+    background: var(--c-active-bg); border-color: var(--c-active-border); color: var(--c-active-fg);
+}
+.oe-pkg:has(input:checked) .oe-pkg__tick svg { opacity: 1; }
+
+/* 附加服务 */
+.oe-addons { display: flex; flex-direction: column; gap: 8px; }
+.adm-app .oe-addons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.oe-addon {
+    position: relative; display: flex; align-items: center; gap: 9px;
+    min-height: 46px; padding: 8px 12px;
+    border: 1px solid var(--c-line); border-radius: var(--r-sm);
+    background: var(--c-surface); cursor: pointer;
+    transition: border-color var(--dur-fast), background var(--dur-fast);
+}
+.adm-app .oe-addon { min-height: 42px; padding: 8px 10px; border-radius: 8px; }
+.oe-addon:hover { border-color: var(--c-line-strong); }
+.oe-addon input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.oe-addon:has(input:focus-visible) { box-shadow: 0 0 0 3px var(--c-brand-bg); }
+.oe-addon:has(input:checked) { border-color: var(--c-active-border); background: var(--c-brand-bg); }
+.oe-addon__box {
+    flex: none; width: 18px; height: 18px; border-radius: var(--r-xs);
+    border: 1.5px solid var(--c-line-strong); background: var(--c-surface);
+    display: grid; place-items: center; color: transparent;
+    transition: background var(--dur-fast), border-color var(--dur-fast), color var(--dur-fast);
+}
+.oe-addon__box svg { width: 11px; height: 11px; opacity: 0; }
+.oe-addon:has(input:checked) .oe-addon__box {
+    background: var(--c-active-bg); border-color: var(--c-active-border); color: var(--c-active-fg);
+}
+.oe-addon:has(input:checked) .oe-addon__box svg { opacity: 1; }
+.oe-addon__name { flex: 1; min-width: 0; font-size: 13px; color: var(--c-ink); line-height: 1.35; }
+.oe-addon__price { flex: none; font-size: 12px; color: var(--c-ink-2); }
+
+/* 费用摘要（小程序内嵌） */
+.oe-fee {
+    margin-top: 12px; padding-top: 12px;
+    border-top: 1px dashed var(--c-line);
+    display: flex; flex-direction: column; gap: 6px;
+}
+.oe-fee__row { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 12px; color: var(--c-ink-2); }
+.oe-fee__row span:last-child { color: var(--c-ink); font-weight: 500; }
+
+/* 提示条 */
+.oe-notice {
+    display: flex; align-items: flex-start; gap: 8px;
+    margin-top: 12px; padding: 10px 12px;
+    border-radius: var(--r-sm);
+    background: var(--c-neutral-bg); color: var(--c-ink-2);
+    font-size: 12px; line-height: 1.5;
+}
+.oe-notice svg { flex: none; margin-top: 2px; color: var(--c-info); }
+
+/* 平台账号识别卡（暖金 / 深海蓝随作用域变量切换） */
+.oe-recog { grid-column: 1 / -1; margin-top: -2px; }
+.oe-recog__card {
+    display: flex; flex-direction: column; gap: 10px;
+    padding: 12px;
+    border-radius: var(--r-md);
+    border: 1px solid var(--c-primary-border);
+    background: var(--c-brand-bg);
+    animation: recogIn var(--dur-base, 200ms) var(--ease-out);
+}
+.oe-recog__card.is-unmatched { border-color: var(--c-neutral-border); background: var(--c-neutral-bg); }
+.oe-recog__card.is-linked { border-color: var(--c-active-border); }
+.oe-recog__top { display: flex; align-items: center; gap: 10px; }
+.oe-recog__avatar {
+    flex: none; width: 34px; height: 34px; border-radius: 50%;
+    background: var(--c-active-bg); color: var(--c-active-fg);
+    display: grid; place-items: center; font-size: 14px; font-weight: 600;
+}
+.oe-recog__card.is-unmatched .oe-recog__avatar {
+    background: var(--c-surface); color: var(--c-neutral);
+    border: 1px solid var(--c-neutral-border);
+}
+.oe-recog__info { flex: 1; min-width: 0; }
+.oe-recog__name { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 14px; font-weight: 600; color: var(--c-ink); line-height: 1.35; }
+.adm-app .oe-recog__name { font-size: 13px; }
+.oe-recog__badge {
+    display: inline-flex; align-items: center; height: 18px; padding: 0 6px;
+    border-radius: var(--r-pill); border: 1px solid var(--c-primary-border);
+    background: var(--c-surface); color: var(--c-brand-text);
+    font-size: 10px; font-weight: 500; white-space: nowrap;
+}
+.oe-recog__mobile { font-size: 12px; color: var(--c-ink-2); line-height: 1.4; margin-top: 1px; }
+.oe-recog__state { flex: none; font-size: 11px; font-weight: 600; color: var(--c-brand-text); white-space: nowrap; }
+.oe-recog__card.is-unmatched .oe-recog__state { color: var(--c-neutral); }
+.oe-recog__actions { display: flex; gap: 8px; }
+.oe-recog__btn {
+    flex: 1; min-height: 44px; padding: 0 10px;
+    border-radius: var(--r-pill);
+    border: 1px solid var(--c-control-border);
+    background: var(--c-surface); color: var(--c-ink);
+    font-size: 13px; font-weight: 500; cursor: pointer;
+    transition: background var(--dur-fast), color var(--dur-fast), border-color var(--dur-fast), transform var(--dur-fast);
+}
+.adm-app .oe-recog__btn { min-height: 34px; font-size: 12px; border-radius: 8px; }
+.oe-recog__btn:active { transform: scale(0.98); }
+.oe-recog__btn.is-primary {
+    background: var(--c-action-bg); color: var(--c-action-fg); border-color: var(--c-action-border);
+}
+@keyframes recogIn {
+    from { opacity: 0; transform: translateY(-4px); }
+    to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+</style>
+</head>
+<body>
+
+<header class="pv-top">
+    <div class="pv-top__inner">
+        <div class="pv-brand">
+            V13 · 订单录入重设计高保真预览
+            <small>暖象牙 / 暖曜石小程序 · 深海蓝运营后台 · 未服务 · 未付款 · 录单不收款</small>
+        </div>
+        <nav class="pv-views" aria-label="预览视角切换">
+            <button type="button" class="pv-view-btn is-on" data-view="a">A · 小程序婚庆录单（浅色）</button>
+            <button type="button" class="pv-view-btn" data-view="b">B · 小程序婚庆录单（暗色）</button>
+            <button type="button" class="pv-view-btn" data-view="c">C · 小程序商单录入</button>
+            <button type="button" class="pv-view-btn" data-view="d">D · 后台新建订单工作页</button>
+        </nav>
+    </div>
+</header>
+
+<main class="pv-stage">
+    <section class="stage is-on" data-view="a">
+        <div class="stage-bar">
+            <span class="stage-tag">视图 A</span>
+            <span>小程序 · 婚庆录单（浅色暖象牙）· 390px 手机壳 · 四段卡片 + 吸底毛玻璃报价栏</span>
+        </div>
+        <div id="mount-a"></div>
+    </section>
+
+    <section class="stage" data-view="b">
+        <div class="stage-bar">
+            <span class="stage-tag">视图 B</span>
+            <span>小程序 · 婚庆录单（暗色暖曜石）· 容器显式 color-scheme: only dark</span>
+        </div>
+        <div id="mount-b"></div>
+    </section>
+
+    <section class="stage" data-view="c">
+        <div class="stage-bar">
+            <span class="stage-tag">视图 C</span>
+            <span>小程序 · 商单录入（单页直填，无收款凭证区）</span>
+            <span class="pv-toggle" role="group" aria-label="视图 C 明暗切换">
+                <button type="button" class="is-on" data-theme-btn="light">浅色</button>
+                <button type="button" data-theme-btn="dark">暗色</button>
+            </span>
+        </div>
+        <div id="mount-c"></div>
+    </section>
+
+    <section class="stage" data-view="d">
+        <div class="stage-bar">
+            <span class="stage-tag">视图 D</span>
+            <span>运营后台 · 新建订单独立工作页 /order/create · 1280px 双栏 · 左 1fr 表单 + 右 360px 吸顶摘要</span>
+        </div>
+        <div id="mount-d"></div>
+    </section>
+</main>
+
+<div class="pv-toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+    'use strict';
+
+    /* ---------- 基础数据 ---------- */
+    var CITY_DISTRICTS = {
+        '上海市': ['黄浦区', '徐汇区', '长宁区', '静安区', '浦东新区'],
+        '杭州市': ['上城区', '拱墅区', '西湖区', '滨江区', '余杭区'],
+        '苏州市': ['姑苏区', '虎丘区', '吴中区', '相城区', '工业园区'],
+        '南京市': ['玄武区', '秦淮区', '建邺区', '鼓楼区', '江宁区']
+    };
+    var PACKAGES = [
+        { id: 'basic', name: '执礼基础套餐', desc: '策划 + 司仪 + 基础布置', price: 6800 },
+        { id: 'select', name: '臻选婚礼套餐', desc: '全流程策划 + 双机位跟拍', price: 9800 },
+        { id: 'premium', name: '高定全案套餐', desc: '定制舞美 + 督导 + 全程执行', price: 15800 }
+    ];
+    var ADDONS = [
+        { id: 'photo', name: '双机位跟拍', price: 1800 },
+        { id: 'mc', name: '司仪升级', price: 800 },
+        { id: 'floral', name: '花艺布置', price: 2200 },
+        { id: 'host', name: '全程督导', price: 600 }
+    ];
+    var ACCOUNTS = {
+        '13800138000': { name: '林清妍', mobile: '138****8000' }
+    };
+    var STAFF = [
+        { id: '11', name: '陈亦舟' },
+        { id: '12', name: '苏念' },
+        { id: '13', name: '沈知遥' }
+    ];
+
+    var ICONS = {
+        back: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>',
+        check: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>',
+        checkLg: '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>',
+        lock: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
+        info: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="8" r="0.8" fill="currentColor" stroke="none"/></svg>'
+    };
+
+    function fmtMoney(n) {
+        var num = Number(n) || 0;
+        return '¥' + num.toLocaleString('zh-CN', { maximumFractionDigits: 2 });
+    }
+
+    /* ---------- 模板：卡片外壳 ---------- */
+    function cardOpen(scope, step, title, extraClass) {
+        var isMp = scope === 'mp';
+        return '<section class="' + (isMp ? 'mp-card' : 'adm-card') + ' ' + (extraClass || '') + '">' +
+            '<header class="' + (isMp ? 'mp-card__head' : 'adm-card__head') + '">' +
+            '<span class="' + (isMp ? 'mp-step' : 'adm-step') + '">' + step + '</span>' +
+            '<h2 class="' + (isMp ? 'mp-card__title' : 'adm-card__title') + '">' + title + '</h2>' +
+            '</header>';
+    }
+
+    function cityOptions() {
+        return Object.keys(CITY_DISTRICTS).map(function (c) {
+            return '<option value="' + c + '">' + c + '</option>';
+        }).join('');
+    }
+
+    function feeBlock() {
+        return '<div class="oe-fee" data-only="mp">' +
+            '<div class="oe-fee__row"><span>总价</span><span class="t-num" data-quote="total">¥0</span></div>' +
+            '<div class="oe-fee__row"><span>定金（30%）</span><span class="t-num" data-quote="deposit">¥0</span></div>' +
+            '<div class="oe-fee__row"><span>尾款（70%）</span><span class="t-num" data-quote="balance">¥0</span></div>' +
+            '</div>';
+    }
+
+    /* ---------- 模板：婚庆订单四段卡片 ---------- */
+    function normalCards(uid, scope) {
+        var pkgs = PACKAGES.map(function (p) {
+            return '<label class="oe-pkg">' +
+                '<input type="radio" name="' + uid + '-pkg" value="' + p.id + '" disabled>' +
+                '<span class="oe-pkg__body">' +
+                '<span class="oe-pkg__name">' + p.name + '</span>' +
+                '<span class="oe-pkg__desc">' + p.desc + '</span>' +
+                '</span>' +
+                '<span class="oe-pkg__price t-num">' + fmtMoney(p.price) + '</span>' +
+                '<span class="oe-pkg__tick">' + ICONS.check + '</span>' +
+                '</label>';
+        }).join('');
+
+        var addons = ADDONS.map(function (a) {
+            return '<label class="oe-addon">' +
+                '<input type="checkbox" name="' + uid + '-addon" value="' + a.id + '" disabled>' +
+                '<span class="oe-addon__box">' + ICONS.check + '</span>' +
+                '<span class="oe-addon__name">' + a.name + '</span>' +
+                '<span class="oe-addon__price t-num">+' + fmtMoney(a.price) + '</span>' +
+                '</label>';
+        }).join('');
+
+        return '' +
+            /* 1. 档期与地区 */
+            cardOpen(scope, 1, '档期与地区') +
+                '<div class="oe-grid">' +
+                    '<div class="oe-field oe-field--full" data-field="service_date">' +
+                        '<label class="oe-label" for="' + uid + '-n-date">服务日期 <i class="oe-req">*</i></label>' +
+                        '<input class="oe-input" id="' + uid + '-n-date" name="service_date" type="date" required>' +
+                        '<p class="oe-err">请选择服务日期</p>' +
+                    '</div>' +
+                    '<div class="oe-field" data-field="city">' +
+                        '<label class="oe-label" for="' + uid + '-n-city">服务城市 <i class="oe-req">*</i></label>' +
+                        '<select class="oe-select" id="' + uid + '-n-city" name="city_code" required>' +
+                            '<option value="">请选择</option>' + cityOptions() +
+                        '</select>' +
+                        '<p class="oe-err">请选择服务城市</p>' +
+                    '</div>' +
+                    '<div class="oe-field" data-field="district">' +
+                        '<label class="oe-label" for="' + uid + '-n-district">服务区县 <i class="oe-req">*</i></label>' +
+                        '<select class="oe-select" id="' + uid + '-n-district" name="district_code" required disabled>' +
+                            '<option value="">请先选择城市</option>' +
+                        '</select>' +
+                        '<p class="oe-err">请选择服务区县</p>' +
+                    '</div>' +
+                '</div>' +
+            '</section>' +
+
+            /* 2. 服务方案与实时报价 */
+            cardOpen(scope, 2, '服务方案与实时报价', 'oe-pkg-card is-locked') +
+                '<div class="oe-lock" data-role="lock">' + ICONS.lock + '<span>选好日期与地区后解锁套餐</span></div>' +
+                '<div class="oe-pkg-body" data-role="pkg-body">' +
+                    '<div class="oe-field" data-field="package">' +
+                        '<div class="oe-sublabel">主套餐 <i class="oe-req">*</i></div>' +
+                        '<div class="oe-pkgs" data-role="pkgs">' + pkgs +
+                            '<p class="oe-err">请选择主套餐</p>' +
+                        '</div>' +
+                    '</div>' +
+                    '<div class="oe-field" data-field="addons" style="margin-top:12px">' +
+                        '<div class="oe-sublabel">附加服务 <span class="oe-opt">选填</span></div>' +
+                        '<div class="oe-addons">' + addons + '</div>' +
+                    '</div>' +
+                    feeBlock() +
+                '</div>' +
+            '</section>' +
+
+            /* 3. 客户与场地 */
+            cardOpen(scope, 3, '客户与场地') +
+                '<div class="oe-grid">' +
+                    '<div class="oe-field oe-field--full" data-field="contact_mobile">' +
+                        '<label class="oe-label" for="' + uid + '-n-mobile">联系电话 <i class="oe-req">*</i></label>' +
+                        '<input class="oe-input" id="' + uid + '-n-mobile" name="contact_mobile" type="tel" inputmode="numeric" autocomplete="tel" maxlength="11" pattern="[0-9]{11}" required placeholder="输入 11 位手机号">' +
+                        '<p class="oe-err">请输入 11 位手机号</p>' +
+                    '</div>' +
+                    '<div class="oe-recog" data-role="recog" hidden></div>' +
+                    '<div class="oe-field" data-field="contact_name">' +
+                        '<label class="oe-label" for="' + uid + '-n-name">联系人 <i class="oe-req">*</i></label>' +
+                        '<input class="oe-input" id="' + uid + '-n-name" name="contact_name" type="text" autocomplete="name" required placeholder="请输入联系人">' +
+                        '<p class="oe-err">请输入联系人</p>' +
+                    '</div>' +
+                    '<div class="oe-field" data-field="venue_name">' +
+                        '<label class="oe-label" for="' + uid + '-n-venue">场地名称 <span class="oe-opt">选填</span></label>' +
+                        '<input class="oe-input" id="' + uid + '-n-venue" name="venue_name" type="text" placeholder="如：外滩华尔道夫">' +
+                    '</div>' +
+                    '<div class="oe-field oe-field--full" data-field="service_address">' +
+                        '<label class="oe-label" for="' + uid + '-n-addr">详细地址 <span class="oe-opt">选填</span></label>' +
+                        '<input class="oe-input" id="' + uid + '-n-addr" name="service_address" type="text" placeholder="街道、门牌号（选填）">' +
+                    '</div>' +
+                '</div>' +
+            '</section>' +
+
+            /* 4. 备注确认 */
+            cardOpen(scope, 4, '备注确认') +
+                '<div class="oe-field" data-field="remark">' +
+                    '<label class="oe-label" for="' + uid + '-n-remark">订单备注 <span class="oe-opt">选填</span></label>' +
+                    '<textarea class="oe-textarea" id="' + uid + '-n-remark" name="admin_remark" rows="2" placeholder="选填，如场地对接说明"></textarea>' +
+                '</div>' +
+                '<div class="oe-notice">' + ICONS.info + '<span>建单即预占档期 · 待支付 / 未支付 · 录单不收款</span></div>' +
+            '</section>';
+    }
+
+    /* ---------- 模板：商单（单页直填，无收款凭证区） ---------- */
+    function commercialCards(uid, scope) {
+        var staffOpts = STAFF.map(function (s) {
+            return '<option value="' + s.id + '">' + s.name + '</option>';
+        }).join('');
+        return '' +
+            cardOpen(scope, 1, '商单信息') +
+                '<div class="oe-grid">' +
+                    '<div class="oe-field oe-field--full" data-field="commercial_title">' +
+                        '<label class="oe-label" for="' + uid + '-c-title">商单名称 <i class="oe-req">*</i></label>' +
+                        '<input class="oe-input" id="' + uid + '-c-title" name="commercial_title" type="text" required placeholder="如：品牌开业庆典主持">' +
+                        '<p class="oe-err">请输入商单名称</p>' +
+                    '</div>' +
+                    '<div class="oe-field" data-field="staff">' +
+                        '<label class="oe-label" for="' + uid + '-c-staff">服务人员 <i class="oe-req">*</i></label>' +
+                        '<select class="oe-select" id="' + uid + '-c-staff" name="staff_id" required>' +
+                            '<option value="">请选择</option>' + staffOpts +
+                        '</select>' +
+                        '<p class="oe-err">请选择服务人员</p>' +
+                    '</div>' +
+                    '<div class="oe-field" data-field="service_date">' +
+                        '<label class="oe-label" for="' + uid + '-c-date">服务日期 <i class="oe-req">*</i></label>' +
+                        '<input class="oe-input" id="' + uid + '-c-date" name="service_date" type="date" required>' +
+                        '<p class="oe-err">请选择服务日期</p>' +
+                    '</div>' +
+                    '<div class="oe-field" data-field="city">' +
+                        '<label class="oe-label" for="' + uid + '-c-city">服务城市 <i class="oe-req">*</i></label>' +
+                        '<select class="oe-select" id="' + uid + '-c-city" name="city_code" required>' +
+                            '<option value="">请选择</option>' + cityOptions() +
+                        '</select>' +
+                        '<p class="oe-err">请选择服务城市</p>' +
+                    '</div>' +
+                    '<div class="oe-field" data-field="district">' +
+                        '<label class="oe-label" for="' + uid + '-c-district">服务区县 <i class="oe-req">*</i></label>' +
+                        '<select class="oe-select" id="' + uid + '-c-district" name="district_code" required disabled>' +
+                            '<option value="">请先选择城市</option>' +
+                        '</select>' +
+                        '<p class="oe-err">请选择服务区县</p>' +
+                    '</div>' +
+                    '<div class="oe-field oe-field--full" data-field="service_address">' +
+                        '<label class="oe-label" for="' + uid + '-c-addr">详细地址 <span class="oe-opt">选填</span></label>' +
+                        '<input class="oe-input" id="' + uid + '-c-addr" name="service_address" type="text" placeholder="街道、门牌号（选填）">' +
+                    '</div>' +
+                    '<div class="oe-field" data-field="contact_name">' +
+                        '<label class="oe-label" for="' + uid + '-c-name">联系人 <i class="oe-req">*</i></label>' +
+                        '<input class="oe-input" id="' + uid + '-c-name" name="contact_name" type="text" required placeholder="请输入合作方联系人">' +
+                        '<p class="oe-err">请输入联系人</p>' +
+                    '</div>' +
+                    '<div class="oe-field" data-field="contact_mobile">' +
+                        '<label class="oe-label" for="' + uid + '-c-mobile">联系电话 <i class="oe-req">*</i></label>' +
+                        '<input class="oe-input" id="' + uid + '-c-mobile" name="contact_mobile" type="tel" inputmode="numeric" autocomplete="tel" maxlength="11" pattern="[0-9]{11}" required placeholder="11 位手机号">' +
+                        '<p class="oe-err">请输入 11 位手机号</p>' +
+                    '</div>' +
+                    '<div class="oe-field oe-field--full" data-field="amount">' +
+                        '<label class="oe-label" for="' + uid + '-c-amount">商单金额 <i class="oe-req">*</i></label>' +
+                        '<input class="oe-input" id="' + uid + '-c-amount" name="pay_amount" type="number" inputmode="decimal" min="1" step="1" required placeholder="0">' +
+                        '<p class="oe-err">请输入商单金额</p>' +
+                    '</div>' +
+                '</div>' +
+                feeBlock() +
+            '</section>' +
+            cardOpen(scope, 2, '备注确认') +
+                '<div class="oe-field" data-field="remark">' +
+                    '<label class="oe-label" for="' + uid + '-c-remark">备注 <span class="oe-opt">选填</span></label>' +
+                    '<textarea class="oe-textarea" id="' + uid + '-c-remark" name="admin_remark" rows="2" placeholder="选填"></textarea>' +
+                '</div>' +
+                '<div class="oe-notice">' + ICONS.info + '<span>建单即预占档期 · 待支付 / 未支付 · 录单不收款</span></div>' +
+            '</section>';
+    }
+
+    /* ---------- 模板：小程序成功态 ---------- */
+    function miniSuccess() {
+        return '' +
+            '<div class="mp-success" data-role="success" hidden>' +
+                '<div class="mp-success__inner">' +
+                    '<div class="mp-success__icon">' + ICONS.checkLg + '</div>' +
+                    '<h2>订单已创建</h2>' +
+                    '<p class="mp-success__no">订单号 <span class="t-num" data-success="order_no">WF20261218-0001</span></p>' +
+                    '<div class="mp-success__card">' +
+                        '<div class="mp-success__row"><span>状态</span><em class="mp-tag">待支付 · 未支付</em></div>' +
+                        '<div class="mp-success__row"><span>预占档期</span><span data-success="date">—</span></div>' +
+                        '<div class="mp-success__row"><span>服务地区</span><span data-success="region">—</span></div>' +
+                        '<div class="mp-success__row"><span>客户</span><span data-success="customer">—</span></div>' +
+                        '<div class="mp-success__row"><span>应收总价</span><span class="t-num" data-success="total">¥0</span></div>' +
+                    '</div>' +
+                    '<p class="mp-success__hint">后续在订单详情发起线上支付或补录线下凭证</p>' +
+                    '<div class="mp-success__actions">' +
+                        '<button type="button" class="mp-btn mp-btn--primary" data-success-action="detail">查看订单</button>' +
+                        '<button type="button" class="mp-btn" data-success-action="again">继续录单</button>' +
+                    '</div>' +
+                '</div>' +
+            '</div>';
+    }
+
+    /* ---------- 模板：小程序壳 ---------- */
+    function miniShell(uid, theme, mode) {
+        var isCommercial = mode === 'commercial';
+        return '' +
+        '<div class="mp-shell scheme-' + theme + ' oe-root" data-uid="' + uid + '" data-mode="' + mode + '">' +
+            '<div class="mp-screen">' +
+                '<div class="mp-status">' +
+                    '<span class="mp-status__time">9:41</span>' +
+                    '<span class="mp-status__icons">' +
+                        '<svg width="17" height="11" viewBox="0 0 17 11" fill="currentColor"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4.5" y="5" width="3" height="6" rx="1"/><rect x="9" y="2.5" width="3" height="8.5" rx="1"/><rect x="13.5" y="0" width="3" height="11" rx="1"/></svg>' +
+                        '<svg width="16" height="11" viewBox="0 0 16 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1.5 4.2a9.2 9.2 0 0 1 13 0"/><path d="M4 6.6a5.7 5.7 0 0 1 8 0"/><circle cx="8" cy="9.2" r="1.2" fill="currentColor" stroke="none"/></svg>' +
+                        '<svg width="24" height="12" viewBox="0 0 24 12" fill="none"><rect x="0.7" y="0.7" width="20" height="10.6" rx="3" stroke="currentColor" stroke-width="1.1" opacity=".5"/><rect x="2.4" y="2.4" width="14.5" height="7.2" rx="1.6" fill="currentColor"/><rect x="22" y="4" width="1.6" height="4" rx="0.8" fill="currentColor" opacity=".5"/></svg>' +
+                    '</span>' +
+                '</div>' +
+                '<div class="mp-nav">' +
+                    '<button type="button" class="mp-back" aria-label="返回">' + ICONS.back + '</button>' +
+                    '<div class="mp-title" data-role="title">' + (isCommercial ? '录入商单' : '录入订单') + '</div>' +
+                    '<span class="mp-nav__space" aria-hidden="true"></span>' +
+                '</div>' +
+                '<div class="mp-scroll">' +
+                    '<div class="mp-mode" role="tablist" aria-label="录入模式">' +
+                        '<button type="button" role="tab" data-mode-btn="normal" class="' + (isCommercial ? '' : 'is-on') + '" aria-selected="' + (!isCommercial) + '">婚庆订单</button>' +
+                        '<button type="button" role="tab" data-mode-btn="commercial" class="' + (isCommercial ? 'is-on' : '') + '" aria-selected="' + isCommercial + '">商单</button>' +
+                    '</div>' +
+                    '<form class="oe-form" id="oe-' + uid + '" novalidate autocomplete="off">' +
+                        '<div class="oe-only-normal">' + normalCards(uid, 'mp') + '</div>' +
+                        '<div class="oe-only-commercial">' + commercialCards(uid, 'mp') + '</div>' +
+                    '</form>' +
+                '</div>' +
+                '<div class="bottom-bar">' +
+                    '<div class="bottom-bar__quote">' +
+                        '<span class="bottom-bar__label">总价</span>' +
+                        '<price class="price t-num" data-quote="total">¥0</price>' +
+                        '<span class="bottom-bar__sub">定金 30% <span class="t-num" data-quote="deposit">¥0</span></span>' +
+                    '</div>' +
+                    '<button type="submit" form="oe-' + uid + '" class="bottom-bar__submit" data-role="submit" data-label-normal="创建订单" data-label-commercial="创建商单">' + (isCommercial ? '创建商单' : '创建订单') + '</button>' +
+                '</div>' +
+                miniSuccess() +
+            '</div>' +
+        '</div>';
+    }
+
+    /* ---------- 模板：后台右侧摘要卡 ---------- */
+    function adminSummary(uid) {
+        return '' +
+        '<aside class="adm-summary" data-only="adm">' +
+            '<div class="adm-summary__card">' +
+                '<div class="adm-summary__head">' +
+                    '<h3>实时报价与预占</h3>' +
+                    '<span class="adm-chip">未支付</span>' +
+                '</div>' +
+                '<dl class="adm-sum">' +
+                    '<div class="adm-sum__row oe-only-normal"><dt>服务档期</dt><dd data-sum="date">—</dd></div>' +
+                    '<div class="adm-sum__row oe-only-normal"><dt>服务地区</dt><dd data-sum="region">—</dd></div>' +
+                    '<div class="adm-sum__row oe-only-normal"><dt>主套餐</dt><dd data-sum="pkg">—</dd></div>' +
+                    '<div class="adm-sum__row oe-only-normal"><dt>附加服务</dt><dd data-sum="addons">—</dd></div>' +
+                    '<div class="adm-sum__row oe-only-commercial"><dt>商单名称</dt><dd data-sum="ctitle">—</dd></div>' +
+                    '<div class="adm-sum__row oe-only-commercial"><dt>服务人员</dt><dd data-sum="staff">—</dd></div>' +
+                    '<div class="adm-sum__row"><dt>客户</dt><dd><span data-sum="customer">—</span><span class="adm-bind" data-sum="bind" hidden></span></dd></div>' +
+                '</dl>' +
+                '<div class="adm-sum__divider"></div>' +
+                '<div class="adm-quote">' +
+                    '<div class="adm-quote__top"><span>应收总价</span><strong class="t-num" data-quote="total">¥0</strong></div>' +
+                    '<div class="adm-quote__row"><span>定金（30%）</span><span class="t-num" data-quote="deposit">¥0</span></div>' +
+                    '<div class="adm-quote__row"><span>尾款（70%）</span><span class="t-num" data-quote="balance">¥0</span></div>' +
+                '</div>' +
+                '<div class="adm-notice">' + ICONS.info + '<span>建单即预占档期 · 待支付 · 未支付 · 录单不收款</span></div>' +
+                '<button type="submit" form="oe-' + uid + '" class="adm-submit" data-role="submit" data-label-normal="创建订单 · 预占档期" data-label-commercial="创建商单 · 预占档期">创建订单 · 预占档期</button>' +
+            '</div>' +
+        '</aside>';
+    }
+
+    /* ---------- 模板：后台成功引导页 ---------- */
+    function adminSuccess() {
+        return '' +
+        '<div class="adm-success" data-role="success" hidden>' +
+            '<div class="adm-success__card">' +
+                '<div class="adm-success__icon">' + ICONS.checkLg + '</div>' +
+                '<h2>订单已创建 · 档期已预占</h2>' +
+                '<p class="adm-success__no">订单号 <span class="t-num" data-success="order_no">WF20261218-0001</span></p>' +
+                '<div class="adm-success__grid">' +
+                    '<div class="adm-success__item"><span class="k">订单状态</span><span class="v"><em class="adm-tag">待支付 · 未支付</em></span></div>' +
+                    '<div class="adm-success__item"><span class="k">预占档期</span><span class="v" data-success="date">—</span></div>' +
+                    '<div class="adm-success__item"><span class="k">服务地区</span><span class="v" data-success="region">—</span></div>' +
+                    '<div class="adm-success__item"><span class="k">客户</span><span class="v" data-success="customer">—</span></div>' +
+                    '<div class="adm-success__item"><span class="k">应收总价</span><span class="v t-num" data-success="total">¥0</span></div>' +
+                    '<div class="adm-success__item"><span class="k">定金 / 尾款</span><span class="v t-num" data-success="split">¥0 / ¥0</span></div>' +
+                '</div>' +
+                '<div class="adm-success__note">' + ICONS.info + '<span>录单不收款。后续收款在订单详情操作：客户微信在线支付，或由运营 / 服务人员补录线下凭证提审；提交线下凭证将挂起线上支付。</span></div>' +
+                '<div class="adm-success__actions">' +
+                    '<button type="button" class="adm-btn adm-btn--primary" data-success-action="detail">查看订单详情</button>' +
+                    '<button type="button" class="adm-btn" data-success-action="again">继续录单</button>' +
+                    '<button type="button" class="adm-btn adm-btn--text" data-success-action="list">返回订单列表</button>' +
+                '</div>' +
+            '</div>' +
+        '</div>';
+    }
+
+    /* ---------- 模板：后台壳 ---------- */
+    function adminShell(uid, mode) {
+        var isCommercial = mode === 'commercial';
+        return '' +
+        '<div class="adm-window adm-app oe-root" data-uid="' + uid + '" data-mode="' + mode + '">' +
+            '<aside class="adm-side">' +
+                '<div class="adm-logo"><span class="adm-logo__mark">礼</span><span>婚礼运营台</span></div>' +
+                '<ul class="adm-menu">' +
+                    '<li>工作台</li>' +
+                    '<li class="is-active">订单管理</li>' +
+                    '<li>档期与候补</li>' +
+                    '<li>服务人员</li>' +
+                    '<li>客户管理</li>' +
+                    '<li>数据统计</li>' +
+                    '<li>系统设置</li>' +
+                '</ul>' +
+                '<div class="adm-side__foot">运营后台 · 浅色侧栏</div>' +
+            '</aside>' +
+            '<div class="adm-main">' +
+                '<header class="adm-top">' +
+                    '<div class="adm-top__crumb"><span>订单管理</span><i>/</i><strong>新建订单</strong></div>' +
+                    '<div class="adm-top__user"><span class="adm-avatar">运</span><span>运营管理员</span></div>' +
+                '</header>' +
+                '<div class="adm-content">' +
+                    '<div class="adm-pagehead" data-role="form-head">' +
+                        '<div>' +
+                            '<h1>新建订单</h1>' +
+                            '<p class="adm-sub">档期即时预占 · 未服务 · 未付款</p>' +
+                        '</div>' +
+                        '<div class="adm-tools">' +
+                            '<div class="adm-mode" role="tablist" aria-label="录入模式">' +
+                                '<button type="button" role="tab" data-mode-btn="normal" class="' + (isCommercial ? '' : 'is-on') + '" aria-selected="' + (!isCommercial) + '">婚庆订单</button>' +
+                                '<button type="button" role="tab" data-mode-btn="commercial" class="' + (isCommercial ? 'is-on' : '') + '" aria-selected="' + isCommercial + '">商单</button>' +
+                            '</div>' +
+                            '<button type="button" class="adm-ghost" data-action="preview-success">预览建单成功态</button>' +
+                        '</div>' +
+                    '</div>' +
+                    '<div class="adm-cols" data-role="form-area">' +
+                        '<form class="oe-form" id="oe-' + uid + '" novalidate autocomplete="off">' +
+                            '<div class="oe-only-normal">' + normalCards(uid, 'adm') + '</div>' +
+                            '<div class="oe-only-commercial">' + commercialCards(uid, 'adm') + '</div>' +
+                        '</form>' +
+                        adminSummary(uid) +
+                    '</div>' +
+                    adminSuccess() +
+                '</div>' +
+            '</div>' +
+        '</div>';
+    }
+
+    /* ---------- 轻提示 ---------- */
+    var toastTimer = null;
+    function toast(msg) {
+        var el = document.querySelector('.pv-toast');
+        if (!el) return;
+        el.textContent = msg;
+        el.classList.add('is-on');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { el.classList.remove('is-on'); }, 1800);
+    }
+
+    /* ---------- 核心交互：一个实例 = 一份录单表单 ---------- */
+    function initOrderEntry(root) {
+        var uid = root.dataset.uid;
+        var form = root.querySelector('form.oe-form');
+        var recog = root.querySelector('[data-role="recog"]');
+        var pkgCard = form.querySelector('.oe-pkg-card');
+        var pkgBody = form.querySelector('[data-role="pkg-body"]');
+        var pkgField = form.querySelector('.oe-field[data-field="package"]');
+        var titleEl = root.querySelector('[data-role="title"]');
+
+        var state = {
+            mode: root.dataset.mode || 'normal',
+            pkg: '',
+            addons: [],
+            mobile: '',
+            account: null,
+            bind: 'none',
+            submitting: false,
+            success: false
+        };
+
+        /* ----- 工具 ----- */
+        function normalScoped(sel) { return form.querySelector('.oe-only-normal ' + sel); }
+        function commercialScoped(sel) { return form.querySelector('.oe-only-commercial ' + sel); }
+
+        function getNormalValues() {
+            var d = normalScoped('[name="service_date"]');
+            var c = normalScoped('[name="city_code"]');
+            var x = normalScoped('[name="district_code"]');
+            return {
+                date: d ? d.value : '',
+                city: c ? c.value : '',
+                district: x ? x.value : ''
+            };
+        }
+        function getCommercialValues() {
+            var d = commercialScoped('[name="service_date"]');
+            var c = commercialScoped('[name="city_code"]');
+            var x = commercialScoped('[name="district_code"]');
+            return {
+                date: d ? d.value : '',
+                city: c ? c.value : '',
+                district: x ? x.value : ''
+            };
+        }
+
+        function isFieldActive(field) {
+            if (field.closest('.oe-only-normal')) return state.mode === 'normal';
+            if (field.closest('.oe-only-commercial')) return state.mode === 'commercial';
+            return true;
+        }
+        function fieldControl(field) {
+            return field.querySelector('input:not([type="radio"]):not([type="checkbox"]), select, textarea');
+        }
+
+        /* ----- 校验（:user-invalid + .user-invalid-fallback 兜底） ----- */
+        function validateField(field) {
+            var name = field.dataset.field;
+            var ctrl = fieldControl(field);
+            var val = ctrl ? ctrl.value.trim() : '';
+            switch (name) {
+                case 'service_date': return val.length > 0;
+                case 'city': return val.length > 0;
+                case 'district': return val.length > 0;
+                case 'contact_name': return val.length > 0;
+                case 'contact_mobile': return /^[0-9]{11}$/.test(val);
+                case 'commercial_title': return val.length > 0;
+                case 'staff': return val.length > 0;
+                case 'amount': return val !== '' && Number(val) > 0;
+                case 'package': {
+                    var nv = getNormalValues();
+                    return !!(nv.date && nv.city && nv.district) && !!state.pkg;
+                }
+                default: return true;
+            }
+        }
+        function setFieldError(field, invalid) {
+            if (!field) return;
+            var ctrl = fieldControl(field);
+            if (ctrl) {
+                ctrl.classList.toggle('user-invalid-fallback', !!invalid);
+                ctrl.setAttribute('aria-invalid', invalid ? 'true' : 'false');
+            }
+            if (field.dataset.field === 'package') {
+                var group = field.querySelector('.oe-pkgs');
+                if (group) group.classList.toggle('user-invalid-fallback', !!invalid);
+            }
+            field.classList.toggle('is-invalid', !!invalid);
+        }
+
+        /* ----- 报价 ----- */
+        function getQuote() {
+            var total = 0;
+            var pkgName = '';
+            var addonNames = [];
+            var addonSum = 0;
+            if (state.mode === 'normal') {
+                var nv = getNormalValues();
+                var unlocked = !!(nv.date && nv.city && nv.district);
+                if (unlocked && state.pkg) {
+                    var p = null;
+                    for (var i = 0; i < PACKAGES.length; i++) {
+                        if (PACKAGES[i].id === state.pkg) { p = PACKAGES[i]; break; }
+                    }
+                    if (p) { total += p.price; pkgName = p.name; }
+                    for (var j = 0; j < ADDONS.length; j++) {
+                        if (state.addons.indexOf(ADDONS[j].id) !== -1) {
+                            total += ADDONS[j].price;
+                            addonNames.push(ADDONS[j].name);
+                            addonSum += ADDONS[j].price;
+                        }
+                    }
+                }
+            } else {
+                var amtEl = commercialScoped('[name="pay_amount"]');
+                var n = Number(amtEl ? amtEl.value : 0);
+                total = isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0;
+            }
+            var deposit = Math.round(total * 30) / 100;
+            var balance = Math.round((total - deposit) * 100) / 100;
+            return { total: total, deposit: deposit, balance: balance, pkgName: pkgName, addonNames: addonNames, addonSum: addonSum };
+        }
+
+        function updateQuote() {
+            var q = getQuote();
+            root.querySelectorAll('[data-quote="total"]').forEach(function (el) { el.textContent = fmtMoney(q.total); });
+            root.querySelectorAll('[data-quote="deposit"]').forEach(function (el) { el.textContent = fmtMoney(q.deposit); });
+            root.querySelectorAll('[data-quote="balance"]').forEach(function (el) { el.textContent = fmtMoney(q.balance); });
+        }
+
+        function setSum(key, val) {
+            root.querySelectorAll('[data-sum="' + key + '"]').forEach(function (el) { el.textContent = val; });
+        }
+
+        function updateSummary() {
+            var q = getQuote();
+            var isC = state.mode === 'commercial';
+            var nv = getNormalValues();
+            var cv = getCommercialValues();
+            var d = isC ? cv.date : nv.date;
+            var ct = isC ? cv.city : nv.city;
+            var dt = isC ? cv.district : nv.district;
+            setSum('date', d || '—');
+            setSum('region', ct ? ct + (dt ? ' · ' + dt : '') : '—');
+            setSum('pkg', q.pkgName || '—');
+            setSum('addons', q.addonNames.length ? (q.addonNames.length + ' 项 · ' + fmtMoney(q.addonSum)) : '—');
+
+            var ctitleEl = commercialScoped('[name="commercial_title"]');
+            var staffEl = commercialScoped('[name="staff_id"]');
+            setSum('ctitle', ctitleEl && ctitleEl.value.trim() ? ctitleEl.value.trim() : '—');
+            setSum('staff', staffEl && staffEl.value ? staffEl.options[staffEl.selectedIndex].text : '—');
+
+            var cNameEl = form.querySelector('.oe-only-' + (isC ? 'commercial' : 'normal') + ' [name="contact_name"]');
+            var cName = cNameEl && cNameEl.value.trim() ? cNameEl.value.trim() : '';
+            setSum('customer', cName || '—');
+
+            var bindEl = root.querySelector('[data-sum="bind"]');
+            if (bindEl) {
+                var txt = '';
+                if (!isC && state.mobile.length === 11) {
+                    if (state.account) {
+                        txt = state.bind === 'user' ? ('平台账号 · ' + state.account.name)
+                            : state.bind === 'temp' ? '临时客户' : '待确认关联';
+                    } else {
+                        txt = '临时客户';
+                    }
+                } else if (isC && cName) {
+                    txt = '商单客户';
+                }
+                bindEl.textContent = txt;
+                bindEl.hidden = !txt;
+            }
+            updateQuote();
+        }
+
+        /* ----- 解锁套餐 ----- */
+        function updateUnlock() {
+            if (!pkgCard || !pkgBody) return;
+            var nv = getNormalValues();
+            var unlocked = !!(nv.date && nv.city && nv.district);
+            pkgCard.classList.toggle('is-locked', !unlocked);
+            pkgBody.querySelectorAll('input').forEach(function (input) { input.disabled = !unlocked; });
+            updateQuote();
+        }
+
+        /* ----- 平台账号识别卡 ----- */
+        function renderRecog() {
+            if (!recog) return;
+            if (!state.mobile || state.mobile.length !== 11) {
+                recog.hidden = true;
+                recog.innerHTML = '';
+                return;
+            }
+            recog.hidden = false;
+            var masked = state.mobile.slice(0, 3) + '****' + state.mobile.slice(7);
+            if (state.account) {
+                var linked = state.bind === 'user';
+                var temp = state.bind === 'temp';
+                var acc = state.account;
+                recog.innerHTML =
+                    '<div class="oe-recog__card' + (linked ? ' is-linked' : '') + '">' +
+                        '<div class="oe-recog__top">' +
+                            '<span class="oe-recog__avatar">' + acc.name.slice(0, 1) + '</span>' +
+                            '<div class="oe-recog__info">' +
+                                '<div class="oe-recog__name">' + acc.name + '<span class="oe-recog__badge">已匹配平台账号</span></div>' +
+                                '<div class="oe-recog__mobile t-num">' + masked + '</div>' +
+                            '</div>' +
+                            '<span class="oe-recog__state">' + (linked ? '已关联' : (temp ? '临时客户' : '待选择')) + '</span>' +
+                        '</div>' +
+                        '<div class="oe-recog__actions">' +
+                            '<button type="button" class="oe-recog__btn' + (linked ? ' is-primary' : '') + '" data-bind="user" aria-pressed="' + linked + '">' + (linked ? '✓ 已关联账号' : '关联账号') + '</button>' +
+                            '<button type="button" class="oe-recog__btn' + (temp ? ' is-primary' : '') + '" data-bind="temp" aria-pressed="' + temp + '">' + (temp ? '✓ 按临时客户建单' : (linked ? '切回临时客户' : '按临时客户建单')) + '</button>' +
+                        '</div>' +
+                    '</div>';
+            } else {
+                recog.innerHTML =
+                    '<div class="oe-recog__card is-unmatched">' +
+                        '<div class="oe-recog__top">' +
+                            '<span class="oe-recog__avatar">?</span>' +
+                            '<div class="oe-recog__info">' +
+                                '<div class="oe-recog__name">未注册 · 将按临时客户建单</div>' +
+                                '<div class="oe-recog__mobile t-num">' + masked + '</div>' +
+                            '</div>' +
+                        '</div>' +
+                    '</div>';
+            }
+        }
+
+        if (recog) {
+            recog.addEventListener('click', function (e) {
+                var btn = e.target.closest('[data-bind]');
+                if (!btn || !state.account) return;
+                state.bind = btn.dataset.bind;
+                renderRecog();
+                updateSummary();
+            });
+        }
+
+        /* ----- 城市 → 区县级联（婚庆 / 商单各一组） ----- */
+        form.querySelectorAll('.oe-field[data-field="city"]').forEach(function (cityField) {
+            var citySel = cityField.querySelector('select');
+            var grid = cityField.closest('.oe-grid');
+            var distField = grid ? grid.querySelector('.oe-field[data-field="district"]') : null;
+            var distSel = distField ? distField.querySelector('select') : null;
+            if (!citySel || !distSel) return;
+            citySel.addEventListener('change', function () {
+                var city = citySel.value;
+                var list = CITY_DISTRICTS[city] || [];
+                distSel.innerHTML = '<option value="">' + (city ? '请选择区县' : '请先选择城市') + '</option>' +
+                    list.map(function (d) { return '<option value="' + d + '">' + d + '</option>'; }).join('');
+                distSel.disabled = !city;
+                if (!city) setFieldError(distField, false);
+                updateUnlock();
+                updateSummary();
+            });
+            distSel.addEventListener('change', function () {
+                if (distField.classList.contains('is-invalid')) {
+                    setFieldError(distField, !validateField(distField));
+                }
+                updateUnlock();
+                updateSummary();
+            });
+        });
+
+        /* ----- 日期变化 ----- */
+        form.querySelectorAll('input[name="service_date"]').forEach(function (dateEl) {
+            dateEl.addEventListener('change', function () {
+                updateUnlock();
+                updateSummary();
+            });
+        });
+
+        /* ----- 套餐单选 ----- */
+        form.querySelectorAll('input[name="' + uid + '-pkg"]').forEach(function (radio) {
+            radio.addEventListener('change', function () {
+                if (!radio.checked) return;
+                state.pkg = radio.value;
+                setFieldError(pkgField, false);
+                updateSummary();
+            });
+        });
+
+        /* ----- 附加服务多选 ----- */
+        form.querySelectorAll('input[name="' + uid + '-addon"]').forEach(function (box) {
+            box.addEventListener('change', function () {
+                var idx = state.addons.indexOf(box.value);
+                if (box.checked && idx === -1) state.addons.push(box.value);
+                if (!box.checked && idx !== -1) state.addons.splice(idx, 1);
+                updateSummary();
+            });
+        });
+
+        /* ----- 商单金额 ----- */
+        var amountEl = commercialScoped('[name="pay_amount"]');
+        if (amountEl) {
+            amountEl.addEventListener('input', function () {
+                updateSummary();
+            });
+        }
+
+        /* ----- 手机号：11 位自动查询平台账号 ----- */
+        var normalMobile = normalScoped('[name="contact_mobile"]');
+        if (normalMobile) {
+            normalMobile.addEventListener('input', function () {
+                var v = normalMobile.value.replace(/\D/g, '').slice(0, 11);
+                if (normalMobile.value !== v) normalMobile.value = v;
+                state.mobile = v;
+                if (v.length === 11) {
+                    state.account = ACCOUNTS[v] || null;
+                    state.bind = state.account ? 'pending' : 'temp';
+                    renderRecog();
+                } else {
+                    state.account = null;
+                    state.bind = 'none';
+                    if (recog) {
+                        recog.hidden = true;
+                        recog.innerHTML = '';
+                    }
+                }
+                updateSummary();
+            });
+        }
+        var commercialMobile = commercialScoped('[name="contact_mobile"]');
+        if (commercialMobile) {
+            commercialMobile.addEventListener('input', function () {
+                var v = commercialMobile.value.replace(/\D/g, '').slice(0, 11);
+                if (commercialMobile.value !== v) commercialMobile.value = v;
+            });
+        }
+
+        /* ----- 失焦校验（不在未交互前报错） ----- */
+        form.addEventListener('focusout', function (e) {
+            var field = e.target.closest ? e.target.closest('.oe-field') : null;
+            if (!field || !isFieldActive(field)) return;
+            var name = field.dataset.field;
+            if (name === 'package' || name === 'addons' || name === 'remark' || name === 'venue_name' || name === 'service_address') return;
+            setFieldError(field, !validateField(field));
+        });
+
+        /* ----- 输入/变更：仅对已标记错误的字段实时复检 ----- */
+        form.addEventListener('input', function (e) {
+            var field = e.target.closest ? e.target.closest('.oe-field') : null;
+            if (!field) return;
+            if (field.classList.contains('is-invalid') && isFieldActive(field)) {
+                setFieldError(field, !validateField(field));
+            }
+            updateSummary();
+        });
+        form.addEventListener('change', function (e) {
+            var field = e.target.closest ? e.target.closest('.oe-field') : null;
+            if (field && field.classList.contains('is-invalid') && isFieldActive(field)) {
+                setFieldError(field, !validateField(field));
+            }
+            updateSummary();
+        });
+
+        /* ----- 双模式切换 ----- */
+        function setMode(mode) {
+            state.mode = mode;
+            root.dataset.mode = mode;
+            root.querySelectorAll('[data-mode-btn]').forEach(function (btn) {
+                var on = btn.dataset.modeBtn === mode;
+                btn.classList.toggle('is-on', on);
+                btn.setAttribute('aria-selected', on ? 'true' : 'false');
+            });
+            if (titleEl) titleEl.textContent = mode === 'commercial' ? '录入商单' : '录入订单';
+            var submitBtn = root.querySelector('[data-role="submit"]');
+            if (submitBtn && !state.submitting) {
+                submitBtn.textContent = mode === 'commercial' ? submitBtn.dataset.labelCommercial : submitBtn.dataset.labelNormal;
+            }
+            updateUnlock();
+            updateSummary();
+        }
+        root.querySelectorAll('[data-mode-btn]').forEach(function (btn) {
+            btn.addEventListener('click', function () { setMode(btn.dataset.modeBtn); });
+        });
+
+        /* ----- 成功态 ----- */
+        function fillSuccess() {
+            var q = getQuote();
+            var isC = state.mode === 'commercial';
+            var nv = getNormalValues();
+            var cv = getCommercialValues();
+            var d = isC ? cv.date : nv.date;
+            var ct = isC ? cv.city : nv.city;
+            var dt = isC ? cv.district : nv.district;
+            var cNameEl = form.querySelector('.oe-only-' + (isC ? 'commercial' : 'normal') + ' [name="contact_name"]');
+            var cName = cNameEl && cNameEl.value.trim() ? cNameEl.value.trim() : '—';
+            var customer = cName;
+            if (!isC) {
+                if (state.account && state.bind === 'user') {
+                    customer = cName + '（平台账号 · ' + state.account.name + ' 已关联）';
+                } else {
+                    customer = cName + '（临时客户）';
+                }
+            }
+            root.querySelectorAll('[data-success="order_no"]').forEach(function (el) { el.textContent = 'WF20261218-0001'; });
+            root.querySelectorAll('[data-success="date"]').forEach(function (el) { el.textContent = d ? (d + '（已预占）') : '—'; });
+            root.querySelectorAll('[data-success="region"]').forEach(function (el) { el.textContent = ct ? (ct + (dt ? ' · ' + dt : '')) : '—'; });
+            root.querySelectorAll('[data-success="customer"]').forEach(function (el) { el.textContent = customer; });
+            root.querySelectorAll('[data-success="total"]').forEach(function (el) { el.textContent = fmtMoney(q.total); });
+            root.querySelectorAll('[data-success="split"]').forEach(function (el) { el.textContent = fmtMoney(q.deposit) + ' / ' + fmtMoney(q.balance); });
+        }
+        function showSuccess() {
+            fillSuccess();
+            state.success = true;
+            var successEl = root.querySelector('[data-role="success"]');
+            var formArea = root.querySelector('[data-role="form-area"]');
+            var formHead = root.querySelector('[data-role="form-head"]');
+            if (successEl) successEl.hidden = false;
+            if (formArea) formArea.hidden = true;
+            if (formHead) formHead.hidden = true;
+            var prevBtn = root.querySelector('[data-action="preview-success"]');
+            if (prevBtn) prevBtn.textContent = '返回表单预览';
+        }
+        function hideSuccess() {
+            state.success = false;
+            var successEl = root.querySelector('[data-role="success"]');
+            var formArea = root.querySelector('[data-role="form-area"]');
+            var formHead = root.querySelector('[data-role="form-head"]');
+            if (successEl) successEl.hidden = true;
+            if (formArea) formArea.hidden = false;
+            if (formHead) formHead.hidden = false;
+            var prevBtn = root.querySelector('[data-action="preview-success"]');
+            if (prevBtn) prevBtn.textContent = '预览建单成功态';
+        }
+
+        function resetForm() {
+            form.reset();
+            state.pkg = '';
+            state.addons = [];
+            state.mobile = '';
+            state.account = null;
+            state.bind = 'none';
+            form.querySelectorAll('input[name="' + uid + '-pkg"]').forEach(function (r) { r.checked = false; });
+            form.querySelectorAll('input[type="checkbox"]').forEach(function (c) { c.checked = false; });
+            form.querySelectorAll('.oe-field[data-field="district"] select').forEach(function (sel) {
+                sel.innerHTML = '<option value="">请先选择城市</option>';
+                sel.disabled = true;
+            });
+            form.querySelectorAll('.oe-field').forEach(function (f) { setFieldError(f, false); });
+            if (recog) {
+                recog.hidden = true;
+                recog.innerHTML = '';
+            }
+            updateUnlock();
+            updateSummary();
+        }
+
+        /* ----- 提交：未填完整时定位首个缺失项；禁用仅用于提交中防重 ----- */
+        form.addEventListener('submit', function (e) {
+            e.preventDefault();
+            if (state.submitting) return;
+            var fields = Array.prototype.slice.call(form.querySelectorAll('.oe-field')).filter(function (field) {
+                if (!isFieldActive(field)) return false;
+                return field.dataset.field === 'package' || !!field.querySelector('[required]');
+            });
+            var firstBad = null;
+            fields.forEach(function (field) {
+                var ok = validateField(field);
+                setFieldError(field, !ok);
+                if (!ok && !firstBad) firstBad = field;
+            });
+            if (firstBad) {
+                if (typeof firstBad.scrollIntoView === 'function') {
+                    firstBad.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+                var ctrl = firstBad.querySelector('input:not([type="radio"]):not([type="checkbox"]), select, textarea');
+                if (ctrl) {
+                    setTimeout(function () { ctrl.focus({ preventScroll: true }); }, 160);
+                }
+                return;
+            }
+            state.submitting = true;
+            var btn = root.querySelector('[data-role="submit"]');
+            if (btn) {
+                btn.disabled = true;
+                btn.classList.add('is-submitting');
+                btn.textContent = '提交中…';
+            }
+            setTimeout(function () {
+                state.submitting = false;
+                if (btn) {
+                    btn.disabled = false;
+                    btn.classList.remove('is-submitting');
+                    btn.textContent = state.mode === 'commercial' ? btn.dataset.labelCommercial : btn.dataset.labelNormal;
+                }
+                showSuccess();
+            }, 520);
+        });
+
+        /* ----- 成功态动作 ----- */
+        root.querySelectorAll('[data-success-action]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                var act = btn.dataset.successAction;
+                if (act === 'again') {
+                    hideSuccess();
+                    resetForm();
+                } else if (act === 'detail') {
+                    toast('预览演示：跳转订单详情（单后双轨收款入口）');
+                } else if (act === 'list') {
+                    toast('预览演示：返回订单列表');
+                }
+            });
+        });
+        var previewBtn = root.querySelector('[data-action="preview-success"]');
+        if (previewBtn) {
+            previewBtn.addEventListener('click', function () {
+                if (state.success) {
+                    hideSuccess();
+                } else {
+                    fillSuccess();
+                    showSuccess();
+                }
+            });
+        }
+
+        /* ----- 初始化 ----- */
+        updateUnlock();
+        updateSummary();
+    }
+
+    /* ---------- 挂载四个视角 ---------- */
+    document.getElementById('mount-a').innerHTML = miniShell('a', 'light', 'normal');
+    document.getElementById('mount-b').innerHTML = miniShell('b', 'dark', 'normal');
+    document.getElementById('mount-c').innerHTML = miniShell('c', 'light', 'commercial');
+    document.getElementById('mount-d').innerHTML = adminShell('d', 'normal');
+
+    document.querySelectorAll('.oe-root').forEach(initOrderEntry);
+
+    /* ---------- 顶部视图切换 ---------- */
+    document.querySelectorAll('.pv-view-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var view = btn.dataset.view;
+            document.querySelectorAll('.pv-view-btn').forEach(function (b) {
+                b.classList.toggle('is-on', b === btn);
+            });
+            document.querySelectorAll('.stage').forEach(function (stage) {
+                stage.classList.toggle('is-on', stage.dataset.view === view);
+            });
+        });
+    });
+
+    /* ---------- 视图 C 明暗切换 ---------- */
+    document.querySelectorAll('[data-theme-btn]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var theme = btn.dataset.themeBtn;
+            var shell = document.querySelector('.stage[data-view="c"] .mp-shell');
+            if (!shell) return;
+            shell.classList.remove('scheme-light', 'scheme-dark');
+            shell.classList.add('scheme-' + theme);
+            document.querySelectorAll('[data-theme-btn]').forEach(function (b) {
+                b.classList.toggle('is-on', b === btn);
+            });
+        });
+    });
+})();
+</script>
+</body>
+</html>

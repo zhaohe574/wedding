@@ -62,15 +62,26 @@ class PaymentLogic extends BaseLogic
                     if ((int)$orderModel->order_status !== Order::STATUS_PENDING_PAY) {
                         throw new \Exception('订单状态不允许支付');
                     }
-                    $orderModel->applyOfflineCollectionPaymentChannelPolicy(true);
-                    $paymentSummary = Order::getPaymentSummary($orderModel);
-                    if ((int)($paymentSummary['payment_channel'] ?? Order::PAYMENT_CHANNEL_ONLINE) === Order::PAYMENT_CHANNEL_OFFLINE) {
+                    if ($orderModel->isOfflineVoucherPending() || \app\common\service\OrderReceiptService::pending((int)$orderModel->id)) {
+                        $paymentSummary = Order::getPaymentSummary($orderModel);
                         return array_merge([
                             'lists' => [],
                             'order_amount' => round((float)($paymentSummary['need_pay_amount'] ?? 0), 2),
                             'pay_subject' => '',
-                            'offline_collection_message' => '该订单需线下付款，请上传支付凭证或联系顾问确认收款',
+                            'offline_collection_message' => '线下收款凭证审核中，请等待审核结果',
                         ], $paymentSummary, Order::getPayTimeoutSummary($orderModel));
+                    }
+                    if (!$orderModel->canAcceptOnlinePay()) {
+                        $orderModel->applyOfflineCollectionPaymentChannelPolicy(true);
+                        $paymentSummary = Order::getPaymentSummary($orderModel);
+                        if ((int)($paymentSummary['payment_channel'] ?? Order::PAYMENT_CHANNEL_ONLINE) === Order::PAYMENT_CHANNEL_OFFLINE) {
+                            return array_merge([
+                                'lists' => [],
+                                'order_amount' => round((float)($paymentSummary['need_pay_amount'] ?? 0), 2),
+                                'pay_subject' => '',
+                                'offline_collection_message' => '该订单需线下付款，请上传支付凭证或联系顾问确认收款',
+                            ], $paymentSummary, Order::getPayTimeoutSummary($orderModel));
+                        }
                     }
                     $order = OrderPayLogic::getPayOrderInfo([
                         'user_id' => (int)$userId,

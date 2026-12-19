@@ -314,7 +314,7 @@ class OrderLists extends BaseAdminDataLists implements ListsExcelInterface, List
                 && !empty($item['can_staff_manage_payment']);
             $item['can_upload_offline_voucher'] = !empty($item['can_staff_manage_payment'])
                 && (int)($item['order_status'] ?? -1) === Order::STATUS_PENDING_PAY
-                && ($isCommercial || (int)($item['payment_channel'] ?? 0) === Order::PAYMENT_CHANNEL_OFFLINE)
+                && Order::canAcceptOfflineReceiptForState($item)
                 && empty($item['receipt_pending'])
                 && !$voucherPending;
             $item['can_staff_cancel'] = in_array(
@@ -330,6 +330,15 @@ class OrderLists extends BaseAdminDataLists implements ListsExcelInterface, List
             $item['can_confirm_offline_pay'] = $isCommercial
                 && (int)($item['order_status'] ?? -1) === Order::STATUS_PENDING_PAY
                 && empty($item['receipt_pending']);
+            $item['payment_dual_track'] = Order::isManualOrderSource($item['source'] ?? 0)
+                && !$isCommercial
+                && (int)($item['order_status'] ?? -1) === Order::STATUS_PENDING_PAY
+                && (int)($item['user_id'] ?? 0) > 0
+                && round((float)($item['paid_amount'] ?? 0), 2) <= 0
+                && empty($item['receipt_pending'])
+                && !$voucherPending
+                ? 1
+                : 0;
             $item['can_edit_unpaid'] = (int)($item['order_status'] ?? -1) === Order::STATUS_PENDING_PAY
                 && round((float)($item['paid_amount'] ?? 0), 2) <= 0
                 && empty($item['receipt_pending'])

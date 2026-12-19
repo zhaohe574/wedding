@@ -193,7 +193,7 @@ class OrderPayLogic extends BaseLogic
             return false;
         }
 
-        if ($order->isOfflineVoucherPending()) {
+        if ($order->isOfflineVoucherPending() || \app\common\service\OrderReceiptService::pending((int)$order->id)) {
             self::setError('线下支付凭证审核中，请等待审核结果');
             return false;
         }
@@ -203,10 +203,18 @@ class OrderPayLogic extends BaseLogic
             return false;
         }
 
-        $order->applyOfflineCollectionPaymentChannelPolicy(true);
-        if ($order->getResolvedPaymentChannel() === Order::PAYMENT_CHANNEL_OFFLINE) {
-            self::setError('该订单需线下付款，请上传支付凭证或联系管理员确认收款');
-            return false;
+        if ($order->canAcceptOnlinePay()) {
+            if ($order->getResolvedPaymentChannel() !== Order::PAYMENT_CHANNEL_ONLINE) {
+                $order->payment_channel = Order::PAYMENT_CHANNEL_ONLINE;
+                $order->update_time = time();
+                $order->save();
+            }
+        } else {
+            $order->applyOfflineCollectionPaymentChannelPolicy(true);
+            if ($order->getResolvedPaymentChannel() === Order::PAYMENT_CHANNEL_OFFLINE) {
+                self::setError('该订单需线下付款，请上传支付凭证或联系管理员确认收款');
+                return false;
+            }
         }
 
         // 付款前校验：任一服务人员当日已有其他已付款订单时，直接拒绝并给出明确提示

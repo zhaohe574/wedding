@@ -35,6 +35,7 @@ class CancelUnpaidOrders extends Command
                 $orderIds = Order::where('id', '>', $lastId)
                     ->where('order_status', Order::STATUS_PENDING_PAY)
                     ->where('pay_status', Order::PAY_STATUS_UNPAID)
+                    ->whereNotIn('source', [Order::SOURCE_ADMIN, Order::SOURCE_STAFF])
                     ->where('pay_deadline_time', '>', 0)
                     ->where('pay_deadline_time', '<=', time())
                     ->where(function ($query) {

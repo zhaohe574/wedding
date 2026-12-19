@@ -54,19 +54,16 @@ class StaffManualOrderService
             unset($params[$collaboratorKey]);
         }
 
-        // 客户绑定与收款方式解耦：有客户凭据/绑定线上用户时可预览线上或线下凭证两种录入方式
+        // 白名单继续剔除协作人员与改价字段；payment_entry_mode 原样留给统一建单引擎校验
         $hasToken = trim((string)($input['selection_token'] ?? '')) !== '';
         $rawBindMode = trim((string)($input['bind_mode'] ?? ''));
         $rawPayMode = trim((string)($input['payment_entry_mode'] ?? ''));
         $isOnlineUser = $hasToken || $rawBindMode === 'user';
         $params['bind_mode'] = $isOnlineUser ? 'user' : 'temp';
-        if ($isOnlineUser) {
-            $params['payment_entry_mode'] = in_array($rawPayMode, [
-                OrderCreationService::PAYMENT_ENTRY_MODE_ONLINE_PENDING,
-                OrderCreationService::PAYMENT_ENTRY_MODE_OFFLINE_VOUCHER,
-            ], true) ? $rawPayMode : OrderCreationService::PAYMENT_ENTRY_MODE_ONLINE_PENDING;
+        if ($rawPayMode !== '') {
+            $params['payment_entry_mode'] = $rawPayMode;
         } else {
-            $params['payment_entry_mode'] = OrderCreationService::PAYMENT_ENTRY_MODE_OFFLINE_VOUCHER;
+            unset($params['payment_entry_mode']);
         }
         $date = (string)($params['service_date'] ?? '');
         $parsed = \DateTimeImmutable::createFromFormat('!Y-m-d', $date);
@@ -114,15 +111,23 @@ class StaffManualOrderService
 
     public static function create(int $userId, array $input): array
     {
-        $rawPayMode = trim((string)($input['payment_entry_mode'] ?? ''));
         $staff = self::identity($userId, true);
         self::submitKey($userId, (string)($input['submit_key'] ?? ''));
+        if (!empty($input['receipt']) || trim((string)($input['voucher'] ?? '')) !== '') {
+            throw new \InvalidArgumentException('订单录入阶段仅建单预占档期，不支持随单提交收款凭证，请在建单后提交收款');
+        }
         $params = self::parameters($staff, $input);
-        foreach (['contact_name' => 50, 'service_address' => 255, 'admin_remark' => 500] as $field => $limit) {
-            $params[$field] = trim((string)($params[$field] ?? ''));
-            if (($field !== 'admin_remark' && $params[$field] === '') || mb_strlen($params[$field]) > $limit) {
-                throw new \InvalidArgumentException('请检查联系人、详细地址和备注长度');
-            }
+        $params['contact_name'] = trim((string)($params['contact_name'] ?? ''));
+        if ($params['contact_name'] === '' || mb_strlen($params['contact_name']) > 50) {
+            throw new \InvalidArgumentException('请填写联系人（1~50字）');
+        }
+        $params['service_address'] = trim((string)($params['service_address'] ?? ''));
+        if (mb_strlen($params['service_address']) > 255) {
+            throw new \InvalidArgumentException('详细地址最多255个字符');
+        }
+        $params['admin_remark'] = trim((string)($params['admin_remark'] ?? ''));
+        if (mb_strlen($params['admin_remark']) > 500) {
+            throw new \InvalidArgumentException('备注最多500个字符');
         }
         if (!preg_match('/^1[3-9]\d{9}$/', (string)($params['contact_mobile'] ?? ''))) throw new \InvalidArgumentException('请填写有效联系电话');
         $token = trim((string)($input['selection_token'] ?? ''));
@@ -138,25 +143,7 @@ class StaffManualOrderService
             $params['user_id'] = (int)$customer->id;
             $params['bind_mode'] = 'user';
         }
-
-        $hasReceipt = !empty($input['receipt']) && is_array($input['receipt']);
-        if ((int)$params['user_id'] > 0) {
-            $params['bind_mode'] = 'user';
-            if ($rawPayMode === OrderCreationService::PAYMENT_ENTRY_MODE_OFFLINE_VOUCHER) {
-                $params['payment_entry_mode'] = OrderCreationService::PAYMENT_ENTRY_MODE_OFFLINE_VOUCHER;
-            } else {
-                if ($hasReceipt) {
-                    throw new \InvalidArgumentException('待线上支付模式不支持同时提交线下收款凭证');
-                }
-                $params['payment_entry_mode'] = OrderCreationService::PAYMENT_ENTRY_MODE_ONLINE_PENDING;
-            }
-        } else {
-            if ($rawPayMode !== '' && $rawPayMode !== OrderCreationService::PAYMENT_ENTRY_MODE_OFFLINE_VOUCHER) {
-                throw new \InvalidArgumentException('临时客户订单仅支持线下凭证模式，建单后请上传凭证并等待后台审核');
-            }
-            $params['bind_mode'] = 'temp';
-            $params['payment_entry_mode'] = OrderCreationService::PAYMENT_ENTRY_MODE_OFFLINE_VOUCHER;
-        }
+        $params['bind_mode'] = (int)$params['user_id'] > 0 ? 'user' : 'temp';
 
         $result = OrderCreationService::createNormalOrder($params, [
             'source' => Order::SOURCE_STAFF,
@@ -168,7 +155,7 @@ class StaffManualOrderService
             'verify_quote_hash' => (string)($input['quote_hash'] ?? ''),
             'submit_key' => (string)($input['submit_key'] ?? ''),
             'submit_hash_salt' => [$input['selection_token'] ?? ''],
-            'receipt' => $hasReceipt ? $input['receipt'] : null,
+            'receipt' => null,
             'staff_model' => $staff,
         ]);
 
@@ -182,6 +169,9 @@ class StaffManualOrderService
 
     public static function createCommercial(int $userId, array $input): array
     {
+        if (!empty($input['receipt']) || trim((string)($input['voucher'] ?? '')) !== '') {
+            throw new \InvalidArgumentException('商单录入阶段仅登记待收款并预占档期，不支持随单提交收款凭证，请在建单后提交收款');
+        }
         $rawPayMode = trim((string)($input['commercial_pay_mode'] ?? 'pending'));
         if ($rawPayMode !== '' && $rawPayMode !== 'pending') {
             throw new \InvalidArgumentException('商单录入仅支持登记为待收款，不能直接建立已收款订单');
@@ -240,19 +230,6 @@ class StaffManualOrderService
                 );
                 $order = Order::where('id', (int)$result['order_id'])->lock(true)->find();
                 $order->save(['staff_submit_key' => $key, 'staff_submit_hash' => $hash]);
-                if (!empty($input['receipt'])) {
-                    OrderReceiptService::submitLocked(
-                        $order,
-                        array_merge((array)$input['receipt'], [
-                            'pay_type' => Payment::TYPE_FULL,
-                            'submit_key' => (string)($input['submit_key'] ?? ''),
-                        ]),
-                        OrderReceiptService::SUBMIT_ROLE_STAFF,
-                        $userId,
-                        (int)$lockedStaff->admin_id,
-                        (int)$lockedStaff->id
-                    );
-                }
                 return self::result($order);
             });
         } finally {

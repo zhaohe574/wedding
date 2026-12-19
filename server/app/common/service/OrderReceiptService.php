@@ -314,9 +314,7 @@ class OrderReceiptService
         if (in_array((int)$order->order_status, [Order::STATUS_CANCELLED, Order::STATUS_REFUNDED, Order::STATUS_USER_DELETED], true)) {
             throw new \RuntimeException('订单已关闭，无法提交线下收款凭证');
         }
-        if (!$order->isCommercialOrder()
-            && $order->getResolvedPaymentChannel() !== Order::PAYMENT_CHANNEL_OFFLINE
-            && !Order::shouldUseOfflineCollectionForState($order->toArray())) {
+        if (!$order->canAcceptOfflineReceipt()) {
             throw new \RuntimeException('当前订单为线上支付模式，不支持提交线下收款凭证');
         }
 
@@ -432,9 +430,7 @@ class OrderReceiptService
                 if (in_array((int)$order->order_status, [Order::STATUS_CANCELLED, Order::STATUS_REFUNDED, Order::STATUS_USER_DELETED], true)) {
                     throw new \RuntimeException('订单已关闭，无法审核线下收款');
                 }
-                if (!$order->isCommercialOrder()
-                    && $order->getResolvedPaymentChannel() !== Order::PAYMENT_CHANNEL_OFFLINE
-                    && !Order::shouldUseOfflineCollectionForState($order->toArray())) {
+                if (!$order->canAcceptOfflineReceipt()) {
                     throw new \RuntimeException('当前订单为线上支付模式，不支持通过线下收款申请');
                 }
                 $resolvedCollectionOwner = $collectionOwner !== null
@@ -501,6 +497,14 @@ class OrderReceiptService
                     ManualOrderService::recordSuccessfulPaymentFlow($order, $payment, $adminId);
                     StaffScheduleConfirmLetterService::markOutdatedByOrderId($orderId);
                     OrderNotificationService::notifyUserAndStaffOnPaymentSuccess($orderId, (int)$row['pay_type'], true);
+                } elseif (
+                    $order->isManualOrder()
+                    && !$order->isCommercialOrder()
+                    && (int)$order->user_id > 0
+                    && round((float)$order->paid_amount, 2) <= 0
+                ) {
+                    $order->payment_channel = Order::PAYMENT_CHANNEL_ONLINE;
+                    $order->pay_deadline_time = 0;
                 } elseif ($order->isInFirstPendingPaymentStage()) {
                     Order::syncPendingPayDeadline($order, time(), false);
                 }
