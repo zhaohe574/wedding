@@ -81,7 +81,7 @@
             <el-form-item>
                 <el-button type="primary" @click="$emit('search')">查询</el-button>
                 <el-button @click="$emit('reset')">重置</el-button>
-                <el-button type="success" @click="$emit('open-offline-drawer')">后台建单</el-button>
+                <el-button type="success" @click="$emit('open-offline-drawer')">新建订单</el-button>
                 <el-button type="warning" plain @click="$emit('open-commercial-drawer')">录入商单</el-button>
             </el-form-item>
         </el-form>

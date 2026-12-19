@@ -171,20 +171,6 @@
             </div>
         </div>
 
-        <!-- 线下建单抽屉 -->
-        <offline-order-drawer
-            v-model="offlineDrawerVisible"
-            :add-offline="orderAddOffline"
-            :add-commercial="orderAddCommercial"
-            :initial-entry-type="offlineDrawerEntryType"
-            :estimate-offline="orderEstimateOffline"
-            :offline-main-packages="orderOfflineMainPackages"
-            :offline-role-candidates="orderOfflineRoleCandidates"
-            :get-addon-config="staffGetAddonConfig"
-            :load-staff-options="staffAll"
-            @created="handleOfflineCreated"
-        />
-
         <!-- 订单详情抽屉 (原 800px 弹窗已升级为专属右侧抽屉，解耦 1000+ 行服务卡片) -->
         <order-detail-drawer
             v-model="detailVisible"
@@ -259,25 +245,18 @@
 </template>
 
 <script lang="ts" setup name="orderLists">
-import { onDeactivated, onUnmounted, reactive, ref, watch } from 'vue'
+import { onActivated, onDeactivated, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import {
-    orderAddCommercial,
-    orderAddOffline,
     orderComplete,
     orderConfirm,
     orderDelete,
     orderDetail,
-    orderEstimateOffline,
     orderLists,
-    orderOfflineMainPackages,
-    orderOfflineRoleCandidates,
     orderStartService,
     orderStatistics
 } from '@/api/order'
-import { staffAll, staffGetAddonConfig } from '@/api/staff'
-import OfflineOrderDrawer from '@/components/order/offline-order-drawer.vue'
 import { confirmHandover } from '@/components/order/confirm-handover'
 import { useRouteFilters } from '@/hooks/useRouteFilters'
 import { usePaging } from '@/hooks/usePaging'
@@ -319,8 +298,6 @@ const queryParams = reactive({
 const statistics = ref<Record<string, any>>({})
 const detailVisible = ref(false)
 const currentOrder = ref<any>(null)
-const offlineDrawerVisible = ref(false)
-const offlineDrawerEntryType = ref<'normal' | 'commercial'>('normal')
 const weddingRelationVisible = ref(false)
 const weddingRelationOrderId = ref(0)
 
@@ -564,18 +541,11 @@ const handleSelectStatus = (status: number) => {
 }
 
 const handleOpenOfflineDrawer = () => {
-    offlineDrawerEntryType.value = 'normal'
-    offlineDrawerVisible.value = true
+    router.push({ path: '/order/create', query: { type: 'normal' } })
 }
 
 const handleOpenCommercialDrawer = () => {
-    offlineDrawerEntryType.value = 'commercial'
-    offlineDrawerVisible.value = true
-}
-
-const handleOfflineCreated = () => {
-    getLists()
-    getStatistics()
+    router.push({ path: '/order/create', query: { type: 'commercial' } })
 }
 
 const handleBindUser = (row: any) => {
@@ -799,8 +769,33 @@ watch(currentOrder, (value) => {
     startCountdownTimer()
 }, { deep: false })
 
-const detailId = Number(route.query.detail_id || 0)
-if (detailId) void openOrderDetail(detailId, true)
+const syncDetailFromQuery = () => {
+    const detailId = Number(route.query.detail_id || 0)
+    if (!detailId) return
+    getLists()
+    getStatistics()
+    void openOrderDetail(detailId, true)
+}
+
+watch(
+    () => route.query.detail_id,
+    (value, oldValue) => {
+        if (value === oldValue) return
+        if (Number(value || 0) > 0) {
+            syncDetailFromQuery()
+        }
+    }
+)
+
+onActivated(() => {
+    refreshCountdownDrivenData()
+    if (Number(route.query.detail_id || 0) > 0) {
+        syncDetailFromQuery()
+    }
+})
+
+const initialDetailId = Number(route.query.detail_id || 0)
+if (initialDetailId) void openOrderDetail(initialDetailId, true)
 
 useRouteFilters(queryParams, [
     'biz_scope', 'order_sn', 'order_status', 'payment_mode', 'deposit_paid', 'balance_paid',

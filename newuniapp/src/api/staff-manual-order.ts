@@ -59,7 +59,8 @@ export interface ReceiptDraft {
 /** 录单/预览/选套餐共用的表单载荷（服务端只取白名单字段） */
 export interface ManualOrderPayload {
     service_date: string
-    service_address: string
+    /** 详细地址选填，暂未确定场地可留空 */
+    service_address?: string
     province_code?: string
     province_name?: string
     city_code?: string
@@ -71,12 +72,13 @@ export interface ManualOrderPayload {
     admin_remark?: string
     main_package_id?: number
     addon_ids?: number[]
+    /** 录单不再传收款渠道，仅保留字段兼容旧版本调用方 */
     payment_entry_mode?: 'offline_voucher' | 'online_pending'
     bind_mode?: 'user' | 'temp'
     selection_token?: string
 }
 
-/** 商单录单载荷：固定登记为待收款，可选随单提交收款凭证 */
+/** 商单录单载荷：固定登记为待收款并预占商单档期，录单不随单上传收款凭证 */
 export interface CommercialOrderPayload {
     commercial_title: string
     service_date: string
@@ -93,10 +95,6 @@ export interface CommercialOrderPayload {
     commercial_pay_mode?: 'pending'
     admin_remark?: string
     submit_key: string
-    receipt?: {
-        voucher: string
-        collection_owner: 1 | 2
-    }
 }
 
 export interface OrderBindUserResult {
@@ -165,7 +163,6 @@ export function staffManualOrderCreate(
         submit_key: string
         quote_hash?: string
         selection_token?: string
-        receipt?: ReceiptDraft
     }
 ) {
     return request.post<ManualOrderCreateResult>('/staff_center/manualOrderCreate', data, {

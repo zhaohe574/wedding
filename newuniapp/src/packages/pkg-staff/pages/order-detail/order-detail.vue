@@ -1470,8 +1470,8 @@ const canSubmitReceipt = computed(
 function onUserBound(res: OrderBindUserResult): void {
     toast.success(
         res?.switched_to_online_pay
-            ? '已绑定线上用户并切换为线上支付'
-            : '已绑定线上用户，保留原收款方式'
+            ? '已绑定线上用户，客户可在线支付，仍支持线下补传凭证'
+            : '已绑定线上用户'
     )
     void load()
 }

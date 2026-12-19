@@ -24,9 +24,7 @@
                 </el-select>
             </el-form-item>
             <el-form-item v-if="showUnpaidTip" label-width="0">
-                <el-checkbox v-model="formData.switch_to_online_pay">
-                    同时切换为待客户线上微信支付（不勾选则保留线下收款）
-                </el-checkbox>
+                <div class="bind-unpaid-tip">绑定后客户可在线微信支付，同时仍支持单后补传线下凭证</div>
             </el-form-item>
             <el-form-item label-width="0">
                 <el-checkbox v-model="formData.sync_contact">
@@ -79,8 +77,7 @@ const dialogVisible = computed({
 
 const formData = reactive({
     user_id: undefined as number | undefined,
-    sync_contact: false,
-    switch_to_online_pay: false
+    sync_contact: false
 })
 
 const userLoading = ref(false)
@@ -136,7 +133,7 @@ const handleSubmit = async () => {
             id: props.orderData.id,
             user_id: formData.user_id,
             sync_contact: formData.sync_contact ? 1 : 0,
-            switch_to_online_pay: formData.switch_to_online_pay ? 1 : 0
+            switch_to_online_pay: 1
         })
         feedback.msgSuccess('平台用户绑定成功')
         dialogVisible.value = false
@@ -154,8 +151,20 @@ watch(
         if (!visible) return
         formData.user_id = undefined
         formData.sync_contact = false
-        formData.switch_to_online_pay = false
         userOptions.value = []
     }
 )
 </script>
+
+<style lang="scss" scoped>
+.bind-unpaid-tip {
+    width: 100%;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: #edf3f9;
+    border: 1px solid #cfe0ee;
+    color: #1f4d7a;
+    font-size: 12px;
+    line-height: 1.5;
+}
+</style>

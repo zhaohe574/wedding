@@ -65,15 +65,9 @@
             />
         </view>
 
-        <view v-if="isUnpaid" class="switch-row">
-            <text class="switch-row__label">同时切换为客户线上支付</text>
-            <switch
-                :checked="switchToOnlinePay"
-                color="var(--c-brand-text)"
-                :disabled="submitting"
-                @change="onSwitchToOnlinePayChange"
-            />
-        </view>
+        <text v-if="isUnpaid" class="hint-text hint-text--gap"
+            >绑定后客户可在线微信支付，仍支持线下补传凭证</text
+        >
 
         <template #foot>
             <view class="foot">
@@ -106,7 +100,7 @@
  * 订单详情页临时客户绑定线上用户抽屉。
  *
  * 按手机号查询注册客户，选中后调用 orderBindUser；
- * 待支付订单可在抽屉内选择是否同时切换为客户线上支付，结果由服务端下发 switched_to_online_pay。
+ * 绑定后客户可在线微信支付，仍支持线下补传凭证，结果由服务端下发 switched_to_online_pay。
  * 每次打开重置查询与选择，避免残留上一单的 selection_token。
  */
 import { computed, ref, watch } from 'vue'
@@ -140,8 +134,6 @@ const searching = ref(false)
 const searched = ref(false)
 const selection = ref<ManualOrderCustomer | null>(null)
 const syncContact = ref(false)
-/** isUnpaid 时可用：绑定同时把订单切到客户线上支付 */
-const switchToOnlinePay = ref(false)
 const submitting = ref(false)
 
 function maskMobile(value: unknown): string {
@@ -156,10 +148,6 @@ function onMobileInput(event: any): void {
 
 function onSyncContactChange(event: any): void {
     syncContact.value = Boolean(event?.detail?.value)
-}
-
-function onSwitchToOnlinePayChange(event: any): void {
-    switchToOnlinePay.value = Boolean(event?.detail?.value)
 }
 
 async function lookup(): Promise<void> {
@@ -212,7 +200,7 @@ async function submit(): Promise<void> {
             order_id: props.orderId,
             selection_token: selection.value.selection_token,
             sync_contact: syncContact.value,
-            switch_to_online_pay: props.isUnpaid && switchToOnlinePay.value ? 1 : 0
+            switch_to_online_pay: props.isUnpaid ? 1 : 0
         })
         emit('update:modelValue', false)
         emit('bound', res)
@@ -232,7 +220,6 @@ watch(
         searched.value = false
         selection.value = null
         syncContact.value = false
-        switchToOnlinePay.value = false
     },
     { immediate: true }
 )
@@ -329,6 +316,10 @@ watch(
     font-size: var(--fs-xs);
     line-height: var(--lh-body);
     color: var(--c-ink-3);
+
+    &--gap {
+        margin-top: var(--sp-3);
+    }
 }
 
 .switch-row {

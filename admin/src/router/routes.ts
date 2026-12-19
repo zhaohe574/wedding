@@ -51,6 +51,23 @@ export const constantRoutes: Array<RouteRecordRaw> = [
         ]
     },
     {
+        path: '/order',
+        component: LAYOUT,
+        children: [
+            {
+                path: 'create',
+                component: () => import('@/views/order/create/index.vue'),
+                name: 'OrderCreatePage',
+                meta: {
+                    title: '新建订单',
+                    activeMenu: '/order/lists',
+                    perms: ['ops.order/addOffline', 'ops.order/addCommercial'] as unknown as string,
+                    hidden: true
+                }
+            }
+        ]
+    },
+    {
         path: '/decoration/pc_details',
         component: () => import('@/views/decoration/pc_details.vue'),
         meta: {
