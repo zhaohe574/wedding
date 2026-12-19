@@ -103,7 +103,7 @@
                         :key="item.target_key"
                         compact
                         clickable
-                        class="couple-card"
+                        class="couple-card stagger-item"
                         :style="{ '--i': index }"
                         @tap="openDetail(item)"
                     >
@@ -193,7 +193,7 @@
 /**
  * 服务人员：新人全周期档案列表（订单/线下档期统一沉淀，关联问卷/Checklist/手记/跟进）。
  */
-import { computed, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { getStaffCoupleList, type StaffCoupleSummaryItem } from '@/api/staff'
 import StaffGuard from '../../components/staff-guard/staff-guard.vue'
@@ -261,28 +261,21 @@ function reload(): void {
     void fetchList()
 }
 
-/* ---- 列表错峰入场（§3.3）：先挂 .stagger，下一拍再放 .is-in，动画才有起点 ---- */
+/* 列表错峰入场：起点由 globals.scss @keyframes rise-in 的 from + both 承担，数据就绪同步挂 .stagger.is-in */
 const staggerIn = ref(false)
-let staggerTimer: ReturnType<typeof setTimeout> | null = null
 
 function playStagger(): void {
-    if (staggerIn.value || staggerTimer) return
-    staggerTimer = setTimeout(() => {
-        staggerTimer = null
-        staggerIn.value = true
-    }, 40)
+    if (staggerIn.value) return
+    staggerIn.value = true
 }
 
 watch(
     () => list.value.length,
     (len) => {
         if (len) playStagger()
-    }
+    },
+    { immediate: true }
 )
-
-onUnmounted(() => {
-    if (staggerTimer) clearTimeout(staggerTimer)
-})
 
 function onFilterChange(val: string | number): void {
     const next = String(val || 'all')

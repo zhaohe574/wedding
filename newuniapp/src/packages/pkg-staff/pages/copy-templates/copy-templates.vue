@@ -110,7 +110,7 @@
                         v-for="(item, index) in filteredCustoms"
                         :key="item.id"
                         compact
-                        class="tpl-card"
+                        class="tpl-card stagger-item"
                         :style="{ '--i': index }"
                     >
                         <view class="tpl-card__head">
@@ -179,7 +179,7 @@
                         v-for="(item, index) in filteredPresets"
                         :key="item.preset_key"
                         compact
-                        class="tpl-card"
+                        class="tpl-card stagger-item"
                         :style="{ '--i': index }"
                     >
                         <view class="tpl-card__head">
@@ -234,7 +234,7 @@
 /**
  * 服务人员文案模板库：后台统一配置话术 + 个人模板 CRUD + 场次变量实时代入。
  */
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import {
     deleteStaffCopyTemplate,
@@ -272,28 +272,21 @@ const selectedTargetKey = ref('')
 const sheetOpen = ref(false)
 const editingItem = ref<StaffCopyTemplateCustom | null>(null)
 
-/* ---- 列表错峰入场（§3.3）：先挂 .stagger，下一拍再放 .is-in，动画才有起点 ---- */
+/* ---- 列表错峰入场（§3.3）：起点由 globals.scss @keyframes rise-in 的 from + both 承担，数据就绪同步挂 .stagger.is-in ---- */
 const staggerIn = ref(false)
-let staggerTimer: ReturnType<typeof setTimeout> | null = null
 
 function playStagger(): void {
-    if (staggerIn.value || staggerTimer) return
-    staggerTimer = setTimeout(() => {
-        staggerTimer = null
-        staggerIn.value = true
-    }, 40)
+    if (staggerIn.value) return
+    staggerIn.value = true
 }
 
 watch(
     () => (data.value?.customs?.length || 0) + (data.value?.presets?.length || 0),
     (len) => {
         if (len) playStagger()
-    }
+    },
+    { immediate: true }
 )
-
-onUnmounted(() => {
-    if (staggerTimer) clearTimeout(staggerTimer)
-})
 
 let initialOrderId = 0
 let initialManualId = 0

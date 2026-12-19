@@ -89,6 +89,24 @@
                         </view>
                     </view>
                 </view>
+
+                <view v-else class="panel hub-empty">
+                    <template v-if="myRoomsError">
+                        <text class="panel__title hub-empty__title">互动现场记录暂未拉取到</text>
+                        <text class="panel__desc hub-empty__desc"
+                            >可先扫描现场大屏二维码直接入场，或点击下方重新加载</text
+                        >
+                        <view class="cta press-spring" @tap="loadEntryHubRooms">
+                            <text class="cta__text">重新加载</text>
+                        </view>
+                    </template>
+                    <template v-else>
+                        <text class="panel__title hub-empty__title">还没有参与过的互动现场</text>
+                        <text class="panel__desc hub-empty__desc"
+                            >到达婚礼现场后点击上方扫码加入，参与记录与中奖领奖码会自动保存在这里</text
+                        >
+                    </template>
+                </view>
             </view>
 
             <template v-else>
@@ -942,7 +960,9 @@ const warmupCounter = createShakeCounter()
 const loading = ref(true)
 const entryHubMode = ref(false)
 const myRoomsLoading = ref(false)
+const myRoomsError = ref(false)
 const myRooms = ref<InteractGuestMyRoomItem[]>([])
+let hubFirstShowHandled = false
 const fatalError = ref('')
 const fatalTitle = ref('暂时无法进入互动')
 const canRetry = ref(false)
@@ -1715,7 +1735,9 @@ function parseInteractScanString(raw: string): { configId: number; orderId: numb
 }
 
 async function loadEntryHubRooms() {
+    if (myRoomsLoading.value) return
     myRoomsLoading.value = true
+    myRoomsError.value = false
     const localRooms = readRecentRoomsFromStorage()
     let serverRooms: InteractGuestMyRoomItem[] = []
     try {
@@ -1725,6 +1747,7 @@ async function loadEntryHubRooms() {
         }
     } catch {
         // 未登录或接口异常时降级使用本地最近场次缓存
+        myRoomsError.value = true
     } finally {
         myRoomsLoading.value = false
     }
@@ -4310,7 +4333,11 @@ onShow(() => {
         scheduleCountdownTicks()
     }
     if (entryHubMode.value) {
-        void loadEntryHubRooms()
+        if (!hubFirstShowHandled) {
+            hubFirstShowHandled = true
+        } else {
+            void loadEntryHubRooms()
+        }
     } else if (ticket.value) {
         void syncStateFromHttp()
         if (historyVisible.value) {
@@ -5536,6 +5563,18 @@ onUnload(() => {
 .hub-sk {
     gap: var(--sp-2);
 }
+.hub-empty {
+    align-items: center;
+    text-align: center;
+    padding: var(--sp-5) var(--sp-4);
+    gap: var(--sp-3);
+}
+.hub-empty__title {
+    font-size: var(--fs-lg);
+}
+.hub-empty__desc {
+    line-height: var(--lh-body);
+}
 .hub-rooms {
     display: flex;
     flex-direction: column;
@@ -6046,4 +6085,11 @@ onUnload(() => {
 .v12-picker,.v12-chase { background:var(--c-stage-gold-bg); padding:26rpx; border-radius:24rpx; }
 .v12-chase { display:flex; justify-content:space-between; width:100%; box-sizing:border-box; }
 @keyframes v12-enter { from { opacity:0; transform:translateY(18rpx); } }
+@media (prefers-reduced-motion: reduce) {
+    .stage .panel--hero,
+    .stage .panel--result,
+    .stage .race-stage {
+        animation: none;
+    }
+}
 </style>

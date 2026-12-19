@@ -1591,4 +1591,11 @@ onUnload(() => {
         min-width: 0;
     }
 }
+
+@media (prefers-reduced-motion: reduce) {
+    .seal,
+    .state-card--pending .state-badge::after {
+        animation: none;
+    }
+}
 </style>

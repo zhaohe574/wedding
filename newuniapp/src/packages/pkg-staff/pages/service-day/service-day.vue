@@ -191,7 +191,7 @@
                             v-for="(item, index) in panel.orders"
                             :key="item.order_id"
                             compact
-                            class="order-card"
+                            class="order-card stagger-item"
                             :style="{ '--i': index }"
                         >
                             <view class="order-card__head">
@@ -451,7 +451,7 @@
                             v-for="(m, index) in panel.manual_schedules"
                             :key="m.manual_schedule_id || m.id"
                             compact
-                            class="order-card"
+                            class="order-card stagger-item"
                             :style="{ '--i': index }"
                         >
                             <view class="order-card__head">
@@ -569,7 +569,7 @@
 /**
  * 服务日作战面板：聚合当日全部平台订单、线下档期、新人问卷避讳、同场团队与履约动作。
  */
-import { computed, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { onLoad, onShareAppMessage, onShow } from '@dcloudio/uni-app'
 import { useUserStore } from '@/stores/user'
 import {
@@ -723,16 +723,12 @@ function statNum(value: unknown): number {
     return Number.isFinite(n) ? n : 0
 }
 
-/* ---- 场次作战卡错峰入场（§3.3）：先挂 .stagger，下一拍再放 .is-in ---- */
+/* ---- 场次作战卡错峰入场（§3.3）：起点由 globals.scss @keyframes rise-in 的 from + both 承担，数据就绪同步挂 .stagger.is-in ---- */
 const staggerIn = ref(false)
-let staggerTimer: ReturnType<typeof setTimeout> | null = null
 
 function playStagger(): void {
-    if (staggerIn.value || staggerTimer) return
-    staggerTimer = setTimeout(() => {
-        staggerTimer = null
-        staggerIn.value = true
-    }, 40)
+    if (staggerIn.value) return
+    staggerIn.value = true
 }
 
 watch(
@@ -742,12 +738,9 @@ watch(
     },
     (len) => {
         if (len) playStagger()
-    }
+    },
+    { immediate: true }
 )
-
-onUnmounted(() => {
-    if (staggerTimer) clearTimeout(staggerTimer)
-})
 
 function checklistStorageKey(dateStr: string): string {
     return `staff_service_day_checks:${userStore.userId}:${dateStr}`

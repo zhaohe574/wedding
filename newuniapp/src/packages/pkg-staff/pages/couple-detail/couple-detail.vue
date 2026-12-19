@@ -203,7 +203,7 @@
                     class="tab-panel"
                     :class="{ stagger: staggerIn, 'is-in': staggerIn }"
                 >
-                    <base-card compact>
+                    <base-card compact class="stagger-item" :style="{ '--i': 0 }">
                         <section-header title="服务明细" flush />
                         <view class="kv-list">
                             <view v-if="detail.profile.order_sn" class="kv-row">
@@ -240,7 +240,12 @@
                         </view>
                     </base-card>
 
-                    <base-card v-if="detail.profile.source_type === 'order'" compact>
+                    <base-card
+                        v-if="detail.profile.source_type === 'order'"
+                        compact
+                        class="stagger-item"
+                        :style="{ '--i': 1 }"
+                    >
                         <view class="q-head">
                             <view class="q-head__texts">
                                 <text class="q-head__title">新人婚礼问卷</text>
@@ -314,7 +319,7 @@
                     class="tab-panel"
                     :class="{ stagger: staggerIn, 'is-in': staggerIn }"
                 >
-                    <base-card compact>
+                    <base-card compact class="stagger-item" :style="{ '--i': 0 }">
                         <view class="check-head">
                             <view class="check-head__texts">
                                 <text class="check-head__title">婚礼筹备 Checklist</text>
@@ -396,7 +401,7 @@
                     </base-card>
 
                     <!-- 内联新增自定义 Checklist 事项 -->
-                    <base-card compact>
+                    <base-card compact class="stagger-item" :style="{ '--i': 1 }">
                         <section-header title="添加自定义待办" flush />
                         <view class="stage-row">
                             <view
@@ -447,7 +452,12 @@
                         />
                     </view>
 
-                    <base-card v-if="!detail.notes.length" compact>
+                    <base-card
+                        v-if="!detail.notes.length"
+                        compact
+                        class="stagger-item"
+                        :style="{ '--i': 1 }"
+                    >
                         <text class="empty-block-hint">还没有服务手记</text>
                     </base-card>
 
@@ -455,8 +465,8 @@
                         v-for="(note, index) in detail.notes"
                         :key="note.id"
                         compact
-                        class="note-card"
-                        :style="{ '--i': index }"
+                        class="note-card stagger-item"
+                        :style="{ '--i': index + 1 }"
                     >
                         <view class="note-card__head">
                             <view class="note-card__tags">
@@ -529,7 +539,12 @@
                         />
                     </view>
 
-                    <base-card v-if="!detail.followups.length" compact>
+                    <base-card
+                        v-if="!detail.followups.length"
+                        compact
+                        class="stagger-item"
+                        :style="{ '--i': 1 }"
+                    >
                         <text class="empty-block-hint">暂未设置跟进提醒</text>
                     </base-card>
 
@@ -537,8 +552,8 @@
                         v-for="(item, index) in detail.followups"
                         :key="item.id"
                         compact
-                        class="fup-card"
-                        :style="{ '--i': index }"
+                        class="fup-card stagger-item"
+                        :style="{ '--i': index + 1 }"
                     >
                         <view class="fup-card__head">
                             <view class="fup-card__left">
@@ -624,7 +639,7 @@
 /**
  * 服务人员：新人全周期档案详情页（档案问卷 / Checklist / 服务手记 / 跟进提醒）。
  */
-import { computed, onUnmounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { onLoad, onShareAppMessage, onShow } from '@dcloudio/uni-app'
 import {
     actStaffFollowup,
@@ -790,21 +805,13 @@ function reload(): void {
     void fetchDetail()
 }
 
-/* ---- 卡片错峰入场（§3.3）：先挂 .stagger，下一拍再放 .is-in，动画才有起点 ---- */
+/* ---- 卡片错峰入场（§3.3）：起点由 globals.scss @keyframes rise-in 的 from + both 承担，数据就绪同步挂 .stagger.is-in ---- */
 const staggerIn = ref(false)
-let staggerTimer: ReturnType<typeof setTimeout> | null = null
 
 function playStagger(): void {
-    if (staggerIn.value || staggerTimer) return
-    staggerTimer = setTimeout(() => {
-        staggerTimer = null
-        staggerIn.value = true
-    }, 40)
+    if (staggerIn.value) return
+    staggerIn.value = true
 }
-
-onUnmounted(() => {
-    if (staggerTimer) clearTimeout(staggerTimer)
-})
 
 function switchDetailTab(key: 'info' | 'checklist' | 'notes' | 'followups'): void {
     if (key === activeTab.value) return

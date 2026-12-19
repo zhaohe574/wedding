@@ -82,4 +82,8 @@ async function send() {
 @keyframes rise { from { opacity:0; transform:translateY(18rpx) } }
 @keyframes offer { to { transform:translateY(-25vh) scale(.15); opacity:0; } }
 @keyframes breathe { to { transform:scale(1.35); opacity:.3; } }
+@media (prefers-reduced-motion: reduce) {
+    .light, .orbit, .pulse .orb { animation: none; }
+    .photo { transition: none; }
+}
 </style>

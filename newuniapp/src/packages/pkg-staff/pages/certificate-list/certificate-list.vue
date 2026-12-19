@@ -81,6 +81,7 @@
                         v-for="(item, index) in list"
                         :key="item.id"
                         compact
+                        class="stagger-item"
                         :style="{ '--i': index }"
                     >
                         <view class="head">
@@ -141,7 +142,7 @@
  * 写入口受 feature_switch.staff_center_write 灰度控制（关闭时隐藏入口与操作行）。
  * 编辑页回填由本页跳转经 query 传参（契约无 certificateDetail 端点，不私造接口）。
  */
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import {
     StaffCertificateVerifyStatus,
@@ -316,28 +317,21 @@ function onPrimary() {
     }
 }
 
-/* ---- 列表错峰入场（§3.3）：先挂 .stagger，下一拍再放 .is-in，动画才有起点 ---- */
+/* ---- 列表错峰入场（§3.3）：起点由 globals.scss @keyframes rise-in 的 from + both 承担，数据就绪同步挂 .stagger.is-in ---- */
 const staggerIn = ref(false)
-let staggerTimer: ReturnType<typeof setTimeout> | null = null
 
 function playStagger(): void {
-    if (staggerIn.value || staggerTimer) return
-    staggerTimer = setTimeout(() => {
-        staggerTimer = null
-        staggerIn.value = true
-    }, 40)
+    if (staggerIn.value) return
+    staggerIn.value = true
 }
 
 watch(
     () => list.value.length,
     (len) => {
         if (len) playStagger()
-    }
+    },
+    { immediate: true }
 )
-
-onUnmounted(() => {
-    if (staggerTimer) clearTimeout(staggerTimer)
-})
 
 let hasLoaded = false
 

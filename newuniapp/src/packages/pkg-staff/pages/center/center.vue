@@ -231,6 +231,7 @@
                         :key="order.id"
                         compact
                         clickable
+                        class="stagger-item"
                         :style="{ '--i': index }"
                         :aria-label="`${order.title}，${order.statusLabel}，查看订单详情`"
                         @tap="goOrderDetail(order)"
@@ -329,7 +330,7 @@
  * 资料、动态、作品、证书编辑入口受 feature_switch.staff_center_write 灰度控制；
  * 订单履约、档期管理、结算收款/补交、候补通知已按 P1 能力陆续接入。
  */
-import { computed, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { onShareAppMessage, onShow } from '@dcloudio/uni-app'
 import {
     ORDER_STATUS_NAME_MAP,
@@ -677,29 +678,21 @@ const orderCards = computed(() =>
     })
 )
 
-/* ---- 最近订单错峰入场（§3.3）：先挂 .stagger，下一拍再放 .is-in，动画才有起点 ---- */
+/* ---- 最近订单错峰入场（§3.3）：起点由 globals.scss @keyframes rise-in 的 from + both 承担，数据就绪同步挂 .stagger.is-in ---- */
 const staggerIn = ref(false)
-let staggerTimer: ReturnType<typeof setTimeout> | null = null
 
 function playStagger(): void {
     if (staggerIn.value) return
-    if (staggerTimer) return
-    staggerTimer = setTimeout(() => {
-        staggerTimer = null
-        staggerIn.value = true
-    }, 40)
+    staggerIn.value = true
 }
 
 watch(
     () => orderCards.value.length,
     (len) => {
         if (len) playStagger()
-    }
+    },
+    { immediate: true }
 )
-
-onUnmounted(() => {
-    if (staggerTimer) clearTimeout(staggerTimer)
-})
 
 function go(path: string) {
     navigate({ path })

@@ -150,7 +150,7 @@
                     v-for="(m, index) in data.members"
                     :key="`${m.staff_id}-${m.member_id}`"
                     compact
-                    class="member-card"
+                    class="member-card stagger-item"
                     :style="{ '--i': index }"
                 >
                     <view class="member-card__head">
@@ -291,7 +291,7 @@
 /**
  * 服务人员：我的团队成员协作与排班管理页。
  */
-import { computed, onUnmounted, reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import {
     getStaffTeamOverview,
@@ -337,21 +337,13 @@ let firstShow = true
 const rawError = ref<unknown>(null)
 const view = computed(() => resolveErrorView(rawError.value as any, { hasForm: false }))
 
-/* ---- 成员卡片错峰入场（§3.3）：先挂 .stagger，下一拍再放 .is-in，动画才有起点 ---- */
+/* ---- 成员卡片错峰入场（§3.3）：起点由 globals.scss @keyframes rise-in 的 from + both 承担，数据就绪同步挂 .stagger.is-in ---- */
 const staggerIn = ref(false)
-let staggerTimer: ReturnType<typeof setTimeout> | null = null
 
 function playStagger(): void {
-    if (staggerIn.value || staggerTimer) return
-    staggerTimer = setTimeout(() => {
-        staggerTimer = null
-        staggerIn.value = true
-    }, 40)
+    if (staggerIn.value) return
+    staggerIn.value = true
 }
-
-onUnmounted(() => {
-    if (staggerTimer) clearTimeout(staggerTimer)
-})
 
 async function fetchOverview(): Promise<void> {
     if (!guardAllowed.value) return

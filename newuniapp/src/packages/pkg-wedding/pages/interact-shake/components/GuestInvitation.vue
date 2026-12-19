@@ -21,4 +21,7 @@ const failed = ref(false)
 .names { font:500 48rpx var(--interact-serif); letter-spacing:3rpx; }
 .date { margin-top:12rpx; font-size:23rpx; letter-spacing:6rpx; color:var(--c-stage-gold-soft); }
 @keyframes arrive { from { opacity:0; transform:scale(.98) } }
+@media (prefers-reduced-motion: reduce) {
+    .cover { animation: none; }
+}
 </style>

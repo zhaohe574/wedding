@@ -158,7 +158,7 @@
  * 后端 11 个状态收敛为 5 组，/order/lists 的 status 支持逗号分隔多值。
  * 统计数字来自 /order/statistics（后端按状态分别 count），不是前端数当前页。
  */
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import {
     ORDER_STATUS_NAME_MAP,
@@ -226,30 +226,23 @@ const loadMoreStatus = computed<'idle' | 'loading' | 'nomore' | 'error'>(() => {
 
 const activeStatus = computed(() => TABS.find((t) => t.key === activeKey.value)?.status)
 
-/* ---- 首屏错峰入场（§3.3）：先挂 .stagger，下一拍再放 .is-in，动画才有起点 ---- */
+/* ---- 首屏错峰入场（§3.3）：起点由 globals.scss @keyframes rise-in 的 from + both 承担，数据就绪同步挂 .stagger.is-in ---- */
 const staggerOn = ref(false)
 const staggerIn = ref(false)
-let staggerTimer: ReturnType<typeof setTimeout> | null = null
 
 function playStagger() {
     if (staggerIn.value) return
     staggerOn.value = true
-    staggerTimer = setTimeout(() => {
-        staggerTimer = null
-        staggerIn.value = true
-    }, 40)
+    staggerIn.value = true
 }
 
 watch(
     () => list.value.length,
     (len) => {
         if (len) playStagger()
-    }
+    },
+    { immediate: true }
 )
-
-onUnmounted(() => {
-    if (staggerTimer) clearTimeout(staggerTimer)
-})
 
 /** 统计：售后 = 退款中 + 已退款 */
 function countOf(key: string) {

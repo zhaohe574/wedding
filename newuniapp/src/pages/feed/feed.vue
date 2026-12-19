@@ -483,29 +483,25 @@ const segThumbStyle = computed(() => ({
 
 /* ---- 点赞按压态与卡片彻底隔离：只由 hover-class 驱动图标微缩，卡片不参与 ---- */
 
-/* ---- 首屏 6 张卡错峰入场（§3.3）：先挂 .stagger，下一拍再放 .is-in ---- */
+/* ---- 首屏 6 张卡错峰入场（§3.3）：起点由 globals.scss @keyframes rise-in 的 from + both 承担，数据就绪同步挂 .stagger.is-in ---- */
 const postStaggerOn = ref(false)
 const postStaggerIn = ref(false)
-let staggerTimer: ReturnType<typeof setTimeout> | null = null
 
 function playPostStagger() {
     if (postStaggerIn.value) return
     postStaggerOn.value = true
-    staggerTimer = setTimeout(() => {
-        staggerTimer = null
-        postStaggerIn.value = true
-    }, 40)
+    postStaggerIn.value = true
 }
 
 watch(
     () => phase.value,
     (next) => {
         if (next === 'ready') playPostStagger()
-    }
+    },
+    { immediate: true }
 )
 
 onUnmounted(() => {
-    if (staggerTimer) clearTimeout(staggerTimer)
     clearLikePopTimer()
 })
 

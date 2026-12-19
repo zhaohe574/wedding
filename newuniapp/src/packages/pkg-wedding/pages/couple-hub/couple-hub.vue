@@ -14,9 +14,9 @@
             </view>
         </view>
 
-        <view v-else class="hub">
+        <view v-else class="hub stagger is-in">
             <!-- 婚礼请柬感 Hero 卡（融入背景顶部渐层） -->
-            <view class="hero stagger" style="--i: 0">
+            <view class="hero" style="--i: 0">
                 <view class="hero__top">
                     <text class="hero__eyebrow">OUR WEDDING DAY</text>
                     <view class="hero__right">
@@ -77,7 +77,7 @@
             </view>
 
             <!-- 临门一脚待办体检条 -->
-            <view v-if="hub?.readiness" class="check stagger" style="--i: 1">
+            <view v-if="hub?.readiness" class="check" style="--i: 1">
                 <template v-if="todoChips.length">
                     <view
                         v-for="(chip, index) in todoChips"
@@ -99,15 +99,15 @@
             </view>
 
             <!-- V11 双人成员胶囊 + 仪式双人回执 + 档期确认函在线回执 + 三合一任务 -->
-            <view v-if="hubSummary" class="v11-block">
+            <view v-if="hubSummary" class="v11-block" style="--i: 1">
                 <couple-status :summary="hubSummary" :order-id="orderId" surface="light" compact />
             </view>
 
-            <view v-if="hubDualReceipt" class="v11-block">
+            <view v-if="hubDualReceipt" class="v11-block" style="--i: 2">
                 <dual-receipt-bar :receipt="hubDualReceipt" @confirm="goRehearsal" />
             </view>
 
-            <view v-if="activeConfirmLetter" class="v11-block">
+            <view v-if="activeConfirmLetter" class="v11-block" style="--i: 2">
                 <dual-receipt-bar
                     :receipt="activeConfirmLetter.dual_receipt"
                     :busy="signingLetter"
@@ -115,7 +115,7 @@
                 />
             </view>
 
-            <view v-if="unifiedTasks.length" class="v11-tasks">
+            <view v-if="unifiedTasks.length" class="v11-tasks" style="--i: 2">
                 <view class="v11-tasks__head">
                     <text class="v11-tasks__title">共同筹备与物资任务</text>
                     <text class="v11-tasks__count t-num">{{ doneTaskCount }}/{{ unifiedTasks.length }}</text>
@@ -140,8 +140,8 @@
             <!-- 已点亮《婚礼声音纪念卡》黑金高光入口 -->
             <view
                 v-if="memorialPublished"
-                class="memorial press-spring stagger"
-                style="--i: 1"
+                class="memorial press-spring"
+                style="--i: 2"
                 @tap="goMemorial"
             >
                 <view class="memorial__left">
@@ -155,7 +155,7 @@
             </view>
 
             <!-- 听觉彩排 & 仪式定稿（通栏核心主卡） -->
-            <view class="entry press-spring stagger" style="--i: 2" @tap="goRehearsal">
+            <view class="entry press-spring" style="--i: 3" @tap="goRehearsal">
                 <view class="entry__head">
                     <view class="entry__ic">
                         <tn-icon name="headset" :size="34" />
@@ -175,7 +175,7 @@
             </view>
 
             <!-- 备婚物资 / 致辞誓言（错落进度双卡） -->
-            <view class="duo stagger" style="--i: 3">
+            <view class="duo" style="--i: 4">
                 <view class="mini press-spring" @tap="goMaterials">
                     <view class="mini__head">
                         <text class="mini__title">备婚物资</text>
@@ -208,7 +208,7 @@
             </view>
 
             <!-- 全天时间轴可点通栏入口 -->
-            <view class="tl-card press-spring stagger" style="--i: 4" @tap="goTimeline">
+            <view class="tl-card press-spring" style="--i: 5" @tap="goTimeline">
                 <view class="tl-card__head">
                     <view class="tl-card__left">
                         <tn-icon name="clock" :size="28" />
@@ -228,7 +228,7 @@
             </view>
 
             <!-- 称呼与避讳核对 -->
-            <view class="meta-entry press-spring stagger" style="--i: 5" @tap="goMeta">
+            <view class="meta-entry press-spring" style="--i: 6" @tap="goMeta">
                 <view class="meta-entry__left">
                     <tn-icon name="notebook" :size="26" />
                     <text class="meta-entry__title">称呼与避讳核对</text>
@@ -242,14 +242,14 @@
             </view>
 
             <pc-prep-guide-sheet
-                class="stagger"
-                style="--i: 5"
+                class="stagger-item"
+                style="--i: 6"
                 :pc-url="hub?.pc_prep_url"
                 :pc-path="hub?.pc_prep_path"
             />
 
             <!-- 4 类亲友专属切片卡（纵向行式，预览与转发分离大热区） -->
-            <view class="kin stagger" style="--i: 5">
+            <view class="kin" style="--i: 6">
                 <view class="kin__head">
                     <text class="kin__title">亲友专属任务卡</text>
                     <text class="kin__sub">免登录 · 仅看本人事项</text>

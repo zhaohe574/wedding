@@ -208,7 +208,7 @@
                 <button
                     v-if="isWechatContactLink(entry.link)"
                     open-type="contact"
-                    class="tile tile--btn press-spring"
+                    class="tile tile--btn press-spring stagger-item"
                     :class="tileClassOf(entry)"
                     :style="tileStyleOf(entry, index)"
                     @touchstart="onPressStart(entry.key)"
@@ -1136,26 +1136,22 @@ function onHeroPrimary() {
     goQuery()
 }
 
-/* ---- 宫格错峰入场（§3.3）：首帧先挂 .stagger，下一拍再放 .is-in，动画才有起点 ---- */
+/* ---- 宫格错峰入场（§3.3）：起点由 globals.scss @keyframes rise-in 的 from + both 承担，数据就绪同步挂 .stagger.is-in ---- */
 const quickStaggerOn = ref(false)
 const quickStaggerIn = ref(false)
-let staggerTimer: ReturnType<typeof setTimeout> | null = null
 
 function playQuickStagger() {
     if (!quickEntries.value.length || quickStaggerIn.value) return
     quickStaggerOn.value = true
-    if (staggerTimer) return
-    staggerTimer = setTimeout(() => {
-        staggerTimer = null
-        quickStaggerIn.value = true
-    }, 40)
+    quickStaggerIn.value = true
 }
 
 watch(
     () => quickEntries.value.length,
     (len) => {
         if (len) playQuickStagger()
-    }
+    },
+    { immediate: true }
 )
 
 /* ---- 推荐横滑中心聚焦（§3.9）：@scroll 90ms 节流，按卡宽 + gap 反推中线序号 ---- */
@@ -1192,7 +1188,6 @@ const yearProgress = computed(() => {
 
 onUnmounted(() => {
     clearPressTimers()
-    if (staggerTimer) clearTimeout(staggerTimer)
     if (hostScrollTimer) clearTimeout(hostScrollTimer)
 })
 

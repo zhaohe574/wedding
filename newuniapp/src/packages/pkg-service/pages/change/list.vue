@@ -50,6 +50,7 @@
                 <base-card
                     v-for="(item, index) in list"
                     :key="item.id"
+                    class="stagger-item"
                     :style="{ '--i': index }"
                     compact
                     clickable
@@ -104,7 +105,7 @@
 <script setup lang="ts">
 import { toast } from '@/composables/useToast'
 /** 变更记录：改期/加项 与 暂停 两条独立列表（后端也是两套接口） */
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { resolveErrorView } from '@/utils/resolveErrorView'
 import { FB } from '@/constants/feedback'
@@ -249,31 +250,23 @@ function switchTab(key: string) {
     reload()
 }
 
-/* ---- 首屏错峰入场（§3.3）：先挂 .stagger，下一拍再放 .is-in，动画才有起点 ---- */
+/* ---- 首屏错峰入场：起点由 globals.scss @keyframes rise-in 的 from + both 承担，数据就绪同步挂 .stagger.is-in ---- */
 const staggerOn = ref(false)
 const staggerIn = ref(false)
-let staggerTimer: ReturnType<typeof setTimeout> | null = null
 
 function playStagger() {
     if (!list.value.length || staggerIn.value) return
     staggerOn.value = true
-    if (staggerTimer) return
-    staggerTimer = setTimeout(() => {
-        staggerTimer = null
-        staggerIn.value = true
-    }, 40)
+    staggerIn.value = true
 }
 
 watch(
     () => list.value.length,
     (len) => {
         if (len) playStagger()
-    }
+    },
+    { immediate: true }
 )
-
-onUnmounted(() => {
-    if (staggerTimer) clearTimeout(staggerTimer)
-})
 
 function goDetail(item: any) {
     navigate({
@@ -332,7 +325,7 @@ function onReachBottomLoad() {
     display: flex;
     gap: var(--sp-2);
     padding: var(--sp-2) var(--sp-4);
-    background: var(--c-surface);
+    background: var(--c-bg);
     position: sticky;
     top: 0;
     z-index: 10;

@@ -275,7 +275,7 @@
  *  - 请求序号单调递增，快速切周期 / 下拉刷新时旧响应直接丢弃；
  *  - 分块成败独立记录，部分失败只渲染成功块并给行内重试，绝不用 0 冒充失败数据。
  */
-import { computed, onUnmounted, reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import {
     getDashboardAccess,
@@ -564,21 +564,13 @@ const deniedView = computed(() => {
     }
 })
 
-/* ---------------- 错峰入场（§3.3）：成员列表共用一条计时器，卸载时清理 ---------------- */
+/* ---------------- 错峰入场：起点由 globals.scss @keyframes rise-in 的 from + both 承担，数据就绪同步挂 .stagger.is-in ---------------- */
 const staggerIn = ref(false)
-let staggerTimer: ReturnType<typeof setTimeout> | null = null
 
 function playStagger(): void {
-    if (staggerIn.value || staggerTimer) return
-    staggerTimer = setTimeout(() => {
-        staggerTimer = null
-        staggerIn.value = true
-    }, 40)
+    if (staggerIn.value) return
+    staggerIn.value = true
 }
-
-onUnmounted(() => {
-    if (staggerTimer) clearTimeout(staggerTimer)
-})
 
 /* ---------------- 动作 ---------------- */
 

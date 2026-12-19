@@ -99,7 +99,7 @@ scroll-view {
 }
 .chip-group { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: 0 var(--sp-4); }
 .chip-bar { position: sticky; top: 0; z-index: 50;   /* 必须 < nav-bar 的 99 */
-            background: var(--c-surface); border-bottom: 1rpx solid var(--c-line); }
+            background: var(--c-bg); border-bottom: 1rpx solid var(--c-line); }
 
 /* ===== 上传 / 占位（视觉规范 §5.2：1rpx 虚线仅「待补充/未生成/占位」语义） ===== */
 .placeholder-box { border: 1rpx dashed var(--c-control-border); border-radius: var(--r-sm); }
@@ -307,16 +307,22 @@ scroll-view {
     }
 }
 
-/* ---- 100ms 错峰入场（§3.3）：子项用 --i 递增，第 7 项起封顶 600ms ---- */
-.stagger > * {
-    opacity: 0;
-    transform: translate3d(0, 16rpx, 0);
-}
-.stagger.is-in > * {
-    animation: rise-in 420ms var(--ease-out) forwards;
+/* ---- 100ms 错峰入场（§3.3）：子项用 --i 递增，第 7 项起封顶 600ms ----
+   起点由 @keyframes from + animation-fill-mode: both 承担，不对 .stagger > * 设静态 opacity: 0，
+   避免漏挂 .is-in 或动画被降级时把卡片永久卡成空白。
+   小程序编译会把 `*` 改写为 `view`，非 <view> 直接子项（base-card、button、自定义组件）
+   需同时挂 .stagger-item 才会命中入场规则。 */
+.stagger.is-in > *,
+.stagger.is-in > .stagger-item {
+    animation: rise-in 420ms var(--ease-out) both;
+    animation-delay: 0ms;
     animation-delay: min(calc(var(--i, 0) * var(--dur-stagger)), var(--stagger-max));
 }
 @keyframes rise-in {
+    from {
+        opacity: 0;
+        transform: translate3d(0, 16rpx, 0);
+    }
     to {
         opacity: 1;
         transform: translate3d(0, 0, 0);
@@ -353,7 +359,10 @@ scroll-view {
 
 /* ---- 动效降级总表（§3.13）：系统开启减弱动效时全部回到静态终态 ---- */
 @media (prefers-reduced-motion: reduce) {
-    .stagger > * {
+    .stagger > *,
+    .stagger > .stagger-item,
+    .stagger.is-in > *,
+    .stagger.is-in > .stagger-item {
         opacity: 1;
         transform: none;
         animation: none;
