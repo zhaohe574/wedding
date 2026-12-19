@@ -11,10 +11,32 @@ import { toast } from '@/composables/useToast'
  */
 import { ref } from 'vue'
 // 失败态由 toast.error + 原 navigateBack 处理，不伪装成空态
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onShow } from '@dcloudio/uni-app'
 import { isAllowedWebviewUrl } from '@/constants/domains'
+import { useColorSchemeStore } from '@/stores/colorScheme'
 
 const url = ref('')
+const colorScheme = useColorSchemeStore()
+
+function syncNativeNavColor() {
+    // #ifdef MP-WEIXIN
+    colorScheme.refreshSystemTheme()
+    if (colorScheme.preference === 'system') return
+    const tone = colorScheme.isDark ? 'light' : 'dark'
+    const { frontColor, backgroundColor } = colorScheme.getNativeNavColors(tone, false)
+    try {
+        uni.setNavigationBarColor({
+            frontColor,
+            backgroundColor,
+            fail: () => undefined
+        })
+    } catch {
+        /* 非支持环境静默忽略 */
+    }
+    // #endif
+}
+
+onShow(() => syncNativeNavColor())
 
 onLoad((options: any) => {
     const raw = options?.url ? decodeURIComponent(String(options.url)) : ''

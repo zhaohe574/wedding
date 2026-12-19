@@ -42,9 +42,19 @@ export const useUserStore = defineStore({
             this.temToken = token || null
         },
         logout() {
+            const prevUserId = Number(this.userInfo?.id ?? 0)
             this.token = null
             this.userInfo = {}
             cache.remove(TOKEN_KEY)
+            try {
+                uni.removeStorageSync('v11_wedding_date')
+                uni.removeStorageSync('activity_offline_passes')
+                if (prevUserId > 0) {
+                    uni.removeStorageSync('activity_offline_passes_' + prevUserId)
+                }
+            } catch {
+                // 忽略存储清理异常，避免阻断登出
+            }
             // 刻意不动 temToken：并发 need_bind_mobile 拦截时是「先 logout 再暂存临时凭证」，
             // 在这里清掉会把刚存的凭证抹掉；由调用方按需 setTemToken(null)
             // 会话级点赞快照不能跨账号继承

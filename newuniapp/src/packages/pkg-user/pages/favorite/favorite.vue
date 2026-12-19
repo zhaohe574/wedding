@@ -3,14 +3,21 @@
         14 我的收藏（设计稿 3271–3453）
         设计意图：收藏不是储物柜，是「还没决定的这几个人」；取消收藏就在卡上，不进编辑态。
 
-        数据现实（决定了本屏与设计稿的差异，均按「不编造」处理）：
-        - /staff/myFavorites 只返回 id / name / avatar / rating / category_name，无分页
-        - 没有 price、没有 rank（首席/资深）、没有 tags、没有当日可约性
-        因此设计稿的「¥3,800 起」「仅剩 1 档」「05.20 可约」三个元素全部不渲染，
-        顶部「你选的 05.20 有 3 位可约」同理（既没有婚期也没有可用性接口）。
+        数据现实：
+        - /staff/myFavorites 返回 id / name / avatar / rating / category_name / list_intro，
+          以及 StaffPriceService 注入的 has_price + price_text、style tag 注入的 tags、
+          徽标注入的 admin_badges / team_badge；无分页。
+        - 没有 rank（首席/资深）与当日可约性，因此设计稿的「仅剩 1 档」「05.20 可约」
+          与顶部「你选的 05.20 有 3 位可约」不渲染（既没有婚期也没有可用性接口）。
         筛选只保留能从数据真实派生的分类计数。
     -->
-    <page-shell title="我的收藏" bg="page" :show-back="true">
+    <page-shell
+        title="我的收藏"
+        bg="page"
+        :show-back="true"
+        :pull-refresh="true"
+        @refresh="onRefresh"
+    >
         <view v-if="loading" class="pad">
             <base-skeleton :rows="4" variant="card" />
         </view>
@@ -24,14 +31,14 @@
             :primary-action="view?.primaryAction"
             fixed
             @primary="onPrimary"
-            @retry="load"
+            @retry="load()"
         />
 
         <base-empty
             v-else-if="!list.length"
             status="empty"
             empty-icon="empty-favor"
-            empty-text="还没有收藏的主持人"
+            empty-text="还没有收藏的服务人员"
             desc="看到合适的先收藏，锁档前再慢慢比。"
             action-text="去挑选"
             :show-action="true"
@@ -104,6 +111,27 @@
                             <text v-if="item.category_name" class="fcard__tg">
                                 {{ item.category_name }}
                             </text>
+                            <text
+                                v-if="Number(item.has_price) === 1 && item.price_text"
+                                class="fcard__price t-num"
+                            >
+                                {{ item.price_text }}
+                            </text>
+                            <view
+                                v-if="Array.isArray(item.tags) && item.tags.length"
+                                class="fcard__tags"
+                            >
+                                <text
+                                    v-for="tag in item.tags.slice(0, 3)"
+                                    :key="tag"
+                                    class="fcard__tag"
+                                >
+                                    {{ tag }}
+                                </text>
+                            </view>
+                            <text v-if="item.list_intro" class="fcard__intro ellipsis">
+                                {{ item.list_intro }}
+                            </text>
                         </view>
                     </view>
 
@@ -127,12 +155,14 @@
                 >
             </view>
         </view>
+        <template #bottom>
+            <app-toast />
+        </template>
     </page-shell>
-    <app-toast />
 </template>
 
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { resolveErrorView } from '@/utils/resolveErrorView'
 import { getMyFavorites, toggleStaffFavorite } from '@/api/catalog'
@@ -169,31 +199,23 @@ const shown = computed(() => {
     return list.value.filter((i) => (i.category_name || '').trim() === activeCat.value)
 })
 
-/* ---- 首屏错峰入场（§3.3）：先挂 .stagger，下一拍再放 .is-in，动画才有起点 ---- */
+/* ---- 首屏错峰入场（§3.3）：起点由 globals.scss @keyframes rise-in 的 from + both 承担，数据就绪同步挂 .stagger.is-in ---- */
 const staggerOn = ref(false)
 const staggerIn = ref(false)
-let staggerTimer: ReturnType<typeof setTimeout> | null = null
 
 function playStagger() {
     if (!shown.value.length || staggerIn.value) return
     staggerOn.value = true
-    if (staggerTimer) return
-    staggerTimer = setTimeout(() => {
-        staggerTimer = null
-        staggerIn.value = true
-    }, 40)
+    staggerIn.value = true
 }
 
 watch(
     () => shown.value.length,
     (len) => {
         if (len) playStagger()
-    }
+    },
+    { immediate: true }
 )
-
-onUnmounted(() => {
-    if (staggerTimer) clearTimeout(staggerTimer)
-})
 
 function pickCat(key: string) {
     if (activeCat.value === key) return
@@ -222,21 +244,36 @@ function imageUrl(url?: string) {
     return domain ? `${domain}${url}` : url
 }
 
-async function load() {
-    loading.value = true
-    rawError.value = null
+/** 首访标志：首次 onShow 同步 load(false)，回访静默刷新 toast 不闪屏 */
+let firstShown = false
+
+async function load(silent = false) {
+    if (!silent) {
+        loading.value = true
+        rawError.value = null
+    }
     try {
         const res: any = await getMyFavorites()
         list.value = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : []
+        rawError.value = null
         if (activeCat.value !== 'all' && !cats.value.some((c) => c.key === activeCat.value)) {
             activeCat.value = 'all'
         }
     } catch (e) {
+        if (silent) {
+            // 下拉/回访静默刷新失败：仅轻提示，不覆写已有列表
+            toast.error('刷新失败，请稍后重试')
+            return
+        }
         rawError.value = e
         report('api_error', { endpoint: 'staff.myFavorites', message: '收藏列表加载失败' })
     } finally {
-        loading.value = false
+        if (!silent) loading.value = false
     }
+}
+
+function onRefresh(done: () => void) {
+    load(true).finally(done)
 }
 
 async function remove(item: any) {
@@ -249,6 +286,13 @@ async function remove(item: any) {
     try {
         await toggleStaffFavorite({ id: item.id })
         toast.info('已取消收藏')
+        if (
+            activeCat.value !== 'all' &&
+            list.value.length > 0 &&
+            !shown.value.length
+        ) {
+            activeCat.value = 'all'
+        }
     } catch {
         list.value = backup
         toast.error('取消收藏失败，请重试')
@@ -266,7 +310,14 @@ function goList() {
     navigate({ path: '/pages/query/query' })
 }
 
-onShow(() => load())
+onShow(() => {
+    if (!firstShown) {
+        firstShown = true
+        void load(false)
+        return
+    }
+    void load(true)
+})
 </script>
 
 <style lang="scss" scoped>
@@ -428,6 +479,37 @@ onShow(() => load())
     }
 
     &__tg {
+        display: block;
+        margin-top: 8rpx;
+        font-size: var(--fs-21);
+        color: var(--c-ink-3);
+    }
+
+    &__price {
+        display: block;
+        margin-top: 8rpx;
+        font-size: var(--fs-23);
+        font-weight: var(--fw-semibold);
+        color: var(--c-brand-text);
+    }
+
+    &__tags {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8rpx;
+        margin-top: 8rpx;
+    }
+
+    &__tag {
+        padding: 2rpx 12rpx;
+        border-radius: var(--r-pill);
+        background: var(--c-surface-2);
+        color: var(--c-ink-2);
+        font-size: var(--fs-20);
+        line-height: var(--lh-body);
+    }
+
+    &__intro {
         display: block;
         margin-top: 8rpx;
         font-size: var(--fs-21);

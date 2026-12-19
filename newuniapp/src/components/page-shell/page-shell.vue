@@ -154,7 +154,7 @@ const props = withDefaults(
         navTitleAlign?: 'center' | 'left'
         /** 标题形态：nav=导航条字号 / display=tab 页大标题 */
         navTitleVariant?: 'nav' | 'display'
-        /** 实底态底色：surface=卡片白（默认）/ page=页面米底 */
+        /** 实底态底色：page=页面底色（默认，与四 Tab 页一致）/ surface=卡片白 */
         navBackground?: 'surface' | 'page'
         /** scroll-solid 切实底阈值（px） */
         navSolidThreshold?: number
@@ -189,7 +189,7 @@ const props = withDefaults(
         navTone: 'dark',
         navTitleAlign: 'center',
         navTitleVariant: 'nav',
-        navBackground: 'surface',
+        navBackground: 'page',
         navSolidThreshold: 8,
         navCapsuleAvoid: false,
         navBackMode: 'auto',

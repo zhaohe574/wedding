@@ -279,7 +279,7 @@ onShareTimeline(() => buildTimelineShare(caseListShareOptions()))
     top: 0;
     z-index: 10;
     padding: var(--sp-2) 0;
-    background: var(--c-surface);
+    background: var(--c-bg);
     border-bottom: 1rpx solid var(--c-line);
     white-space: nowrap;
 

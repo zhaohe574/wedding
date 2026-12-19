@@ -6,11 +6,45 @@
                 <base-skeleton :rows="4" variant="card" />
             </view>
 
+            <base-empty
+                v-else-if="rawLoadError"
+                status="error"
+                :error-kind="loadView?.errorKind || 'unknown'"
+                :error-text="loadView?.title"
+                :desc="loadView?.desc"
+                :primary-action="loadView?.primaryAction"
+                fixed
+                @primary="onErrorPrimary"
+                @retry="load"
+            />
+
             <template v-else>
                 <base-card :flush="true">
+                    <!-- #ifdef MP-WEIXIN -->
+                    <button
+                        class="row row--btn hit-88"
+                        open-type="chooseAvatar"
+                        :disabled="uploadingAvatar"
+                        @chooseavatar="onWechatAvatar"
+                    >
+                        <text class="row__label">头像</text>
+                        <view class="row__value">
+                            <text v-if="uploadingAvatar" class="row__uploading">上传中…</text>
+                            <image
+                                class="row__avatar"
+                                :src="form.avatar || defaultAvatar"
+                                mode="aspectFill"
+                            />
+                            <!-- v1 u-icon → v2 tn-icon：arrow-right → right -->
+                            <tn-icon name="right" :size="24" class="ic-ink-3" />
+                        </view>
+                    </button>
+                    <!-- #endif -->
+                    <!-- #ifndef MP-WEIXIN -->
                     <view hover-class="is-pressed" class="row hit-88" @tap="chooseAvatar">
                         <text class="row__label">头像</text>
                         <view class="row__value">
+                            <text v-if="uploadingAvatar" class="row__uploading">上传中…</text>
                             <image
                                 class="row__avatar"
                                 :src="form.avatar || defaultAvatar"
@@ -20,6 +54,7 @@
                             <tn-icon name="right" :size="24" class="ic-ink-3" />
                         </view>
                     </view>
+                    <!-- #endif -->
 
                     <view class="row">
                         <text class="row__label">昵称</text>
@@ -30,6 +65,7 @@
                             placeholder="请输入昵称"
                             placeholder-class="row__ph"
                             maxlength="20"
+                            @change="onNicknameChange"
                             @blur="validateNickname"
                         />
                     </view>
@@ -90,13 +126,15 @@
 import { toast } from '@/composables/useToast'
 import { chooseImages } from '@/composables/useChooseImage'
 /** 个人资料：头像 / 昵称 / 性别 / 手机号 */
-import { reactive, ref } from 'vue'
+import { reactive, ref, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { getUserInfo, setProfile } from '@/api/user'
 import { getMobileByMnp } from '@/api/auth'
 import { uploadImage } from '@/api/app'
 import { extractPhoneCode, isPhoneAuthDenied } from '@/platform/login'
 import { useUserStore } from '@/stores/user'
+import { resolveErrorView } from '@/utils/resolveErrorView'
+import { navigate } from '@/utils/link'
 
 const GENDERS = [
     { label: '未设置', value: 0 },
@@ -110,6 +148,11 @@ const userStore = useUserStore()
 const loading = ref(true)
 const saving = ref(false)
 const bindingPhone = ref(false)
+const uploadingAvatar = ref(false)
+const rawLoadError = ref<unknown>(null)
+const loadView = computed(() =>
+    resolveErrorView(rawLoadError.value as any, { hasForm: false })
+)
 const mobile = ref('')
 const form = reactive({ nickname: '', avatar: '', sex: 0 })
 /** 字段级错误（红字落在字段下方，不走 toast） */
@@ -123,18 +166,48 @@ function validateNickname() {
     return !nicknameError.value
 }
 
+/** 微信原生昵称快捷填充可能只触发 change，统一读书写并校验 */
+function onNicknameChange(e: any) {
+    const v = String(e?.detail?.value ?? form.nickname ?? '')
+    form.nickname = v
+    validateNickname()
+}
+
 async function load() {
     loading.value = true
+    rawLoadError.value = null
     try {
         const info = await getUserInfo()
         form.nickname = info?.nickname || ''
         form.avatar = info?.avatar || ''
         form.sex = Number(info?.sex ?? 0)
         mobile.value = String(info?.mobile || '')
-    } catch {
-        // 请求层已提示
+    } catch (e) {
+        // 请求层已提示；页面落错误态，避免空白表单被误保存
+        rawLoadError.value = e
     } finally {
         loading.value = false
+    }
+}
+
+/** 微信原生头像回调 → 抽取临时路径 → 统一上传 */
+function onWechatAvatar(e: any) {
+    const path = String(e?.detail?.avatarUrl || '').trim()
+    if (!path) return
+    void uploadAvatarPath(path)
+}
+
+/** 头像上传：上传期间禁提交；成功回填，失败明确提示并保留原头像 */
+async function uploadAvatarPath(path: string) {
+    if (uploadingAvatar.value) return
+    uploadingAvatar.value = true
+    try {
+        const up = await uploadImage(path)
+        form.avatar = (up as any)?.uri || (up as any)?.url || path
+    } catch {
+        toast.error('头像上传失败，请重试')
+    } finally {
+        uploadingAvatar.value = false
     }
 }
 
@@ -143,11 +216,21 @@ async function chooseAvatar() {
     const paths = await chooseImages({ count: 1 })
     const path = paths[0]
     if (!path) return
-    try {
-        const up = await uploadImage(path)
-        form.avatar = (up as any)?.uri || (up as any)?.url || path
-    } catch {
-        // 上传失败保留原头像
+    await uploadAvatarPath(path)
+}
+
+function onErrorPrimary() {
+    const kind = loadView.value?.primaryAction?.kind
+    if (kind === 'retry' || kind === 'refresh') {
+        void load()
+        return
+    }
+    if (kind === 'login') {
+        navigate({ path: '/pages/login/login' })
+        return
+    }
+    if (kind === 'reselect' || kind === 'back') {
+        uni.navigateBack()
     }
 }
 
@@ -193,6 +276,10 @@ async function handlePhone(e: any) {
 
 async function handleSave() {
     if (saving.value) return
+    if (uploadingAvatar.value) {
+        toast.info('头像上传中，请稍候')
+        return
+    }
     // 保存前先跑一次校验：失焦校验只在 blur 触发，用户直接点保存时可能还没校验过
     if (!validateNickname()) return
     saving.value = true
@@ -237,6 +324,32 @@ onLoad(() => load())
     &--plain {
         min-height: 96rpx;
         padding: var(--sp-2) 0;
+    }
+
+    /* 微信原生 chooseAvatar 按钮：清掉 button 默认描边/内边距，视觉与其他行同构 */
+    &--btn {
+        width: 100%;
+        margin: 0;
+        padding: var(--sp-3) var(--sp-4);
+        background: transparent;
+        border: 0;
+        border-bottom: 1rpx solid var(--c-line);
+        border-radius: 0;
+        line-height: normal;
+        font-family: inherit;
+        font-size: inherit;
+        color: inherit;
+        text-align: left;
+
+        &::after {
+            border: none;
+        }
+    }
+
+    &__uploading {
+        font-size: var(--fs-xs);
+        color: var(--c-ink-3);
+        flex-shrink: 0;
     }
 
     &__label {

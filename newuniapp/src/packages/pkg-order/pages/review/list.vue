@@ -264,7 +264,7 @@ function onRefresh(done: () => void) {
     display: flex;
     gap: var(--sp-2);
     padding: var(--sp-2) var(--sp-4);
-    background: var(--c-surface);
+    background: var(--c-bg);
     position: sticky;
     top: 0;
     z-index: 10;

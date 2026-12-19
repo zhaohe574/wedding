@@ -255,10 +255,7 @@
                 </view>
             </view>
 
-            <load-more v-if="loadingMore" status="loading" />
-            <view v-else-if="!hasMore" class="mv__end">
-                <text class="mv__end-text">— 没有更多报名记录 —</text>
-            </view>
+            <load-more :status="loadMoreStatus" @retry="retryLoadMore" />
 
             <!-- 底部轻量引导条 -->
             <view class="rec" hover-class="is-pressed" @tap="goFeed">
@@ -302,7 +299,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import {
     getActivityPayStatus,
@@ -322,6 +319,7 @@ import { resolveErrorView } from '@/utils/resolveErrorView'
 import { remindBeforeOaAction } from '@/utils/oa-reminder'
 import { report } from '@/platform/report'
 import { useBrand } from '@/composables/useBrand'
+import { useUserStore } from '@/stores/user'
 import ActivityDetailSheet from './components/activity-detail-sheet.vue'
 import ActivityCancelSheet from './components/activity-cancel-sheet.vue'
 import {
@@ -352,6 +350,7 @@ const OFFLINE_CACHE_KEY = 'activity_offline_passes'
 const PAGE_SIZE = 15
 
 const { brand } = useBrand()
+const userStore = useUserStore()
 const brandInitial = computed(() => (brand.value.name ? brand.value.name.slice(0, 1) : '礼'))
 
 const list = ref<ActivityRegistrationVO[]>([])
@@ -363,9 +362,17 @@ const page = ref(1)
 const hasMore = ref(false)
 const loading = ref(true)
 const loadingMore = ref(false)
+const loadMoreError = ref(false)
 const rawError = ref<unknown>(null)
 const error = computed(() => !!rawError.value)
 const view = computed(() => resolveErrorView(rawError.value as any, { hasForm: false }))
+
+const loadMoreStatus = computed<'idle' | 'loading' | 'nomore' | 'error'>(() => {
+    if (loadingMore.value) return 'loading'
+    if (loadMoreError.value) return 'error'
+    if (!hasMore.value) return 'nomore'
+    return 'idle'
+})
 
 const payingId = ref(0)
 const detailShow = ref(false)
@@ -420,31 +427,23 @@ const displayList = computed(() => {
     return pinId ? list.value.filter((item) => item.id !== pinId) : list.value
 })
 
-/* ---- 首屏错峰入场（§3.3）：先挂 .stagger，下一拍再放 .is-in，动画才有起点 ---- */
+/* ---- 首屏错峰入场（§3.3）：起点由 globals.scss @keyframes rise-in 的 from + both 承担，数据就绪同步挂 .stagger.is-in ---- */
 const staggerOn = ref(false)
 const staggerIn = ref(false)
-let staggerTimer: ReturnType<typeof setTimeout> | null = null
 
 function playStagger() {
     if (!displayList.value.length || staggerIn.value) return
     staggerOn.value = true
-    if (staggerTimer) return
-    staggerTimer = setTimeout(() => {
-        staggerTimer = null
-        staggerIn.value = true
-    }, 40)
+    staggerIn.value = true
 }
 
 watch(
     () => displayList.value.length,
     (len) => {
         if (len) playStagger()
-    }
+    },
+    { immediate: true }
 )
-
-onUnmounted(() => {
-    if (staggerTimer) clearTimeout(staggerTimer)
-})
 
 const emptyCopy = computed(() => {
     if (activeSeg.value === 'upcoming') {
@@ -468,9 +467,16 @@ function isMutedCard(r: ActivityRegistrationVO): boolean {
     return st === 3 || (st === 1 && isActivityEnded(r, nowMs.value))
 }
 
+/** 离线入场凭证按账号隔离：登录后存到带 userId 的键，避免切换账号串用 */
+function offlineCacheKey(): string {
+    return userStore.userId > 0
+        ? `${OFFLINE_CACHE_KEY}_${userStore.userId}`
+        : OFFLINE_CACHE_KEY
+}
+
 function loadOfflineCache(): ActivityRegistrationVO[] {
     try {
-        const cached = uni.getStorageSync(OFFLINE_CACHE_KEY)
+        const cached = uni.getStorageSync(offlineCacheKey())
         return Array.isArray(cached) ? cached : []
     } catch {
         return []
@@ -489,20 +495,26 @@ function saveOfflineCache(rows: ActivityRegistrationVO[], pinned: ActivityRegist
             }
         }
         const merged = Array.from(map.values()).slice(0, 10)
-        uni.setStorageSync(OFFLINE_CACHE_KEY, merged)
+        uni.setStorageSync(offlineCacheKey(), merged)
         offlinePasses.value = merged
     } catch {
         // 缓存异常不影响主流程
     }
 }
 
+/** 请求序列号：快速切换分段 Tab 时作废旧请求，防止串数据 */
+let loadSeq = 0
+
 async function load(reset = true, silent = false) {
+    const mySeq = ++loadSeq
     if (reset) {
         page.value = 1
         if (!silent) loading.value = true
         rawError.value = null
+        loadMoreError.value = false
     } else {
         loadingMore.value = true
+        loadMoreError.value = false
     }
 
     try {
@@ -511,6 +523,7 @@ async function load(reset = true, silent = false) {
             page: page.value,
             page_size: PAGE_SIZE
         })
+        if (mySeq !== loadSeq) return
         const paged = normalizePage<ActivityRegistrationVO>(res)
         const rows = paged.list || []
 
@@ -555,8 +568,13 @@ async function load(reset = true, silent = false) {
             await openDetailById(targetId)
         }
     } catch (e) {
+        if (mySeq !== loadSeq) return
         if (reset && !silent) {
             rawError.value = e
+        } else if (!reset) {
+            // 触底加载失败：回退页码并给出可点击重试的状态
+            page.value = Math.max(1, page.value - 1)
+            loadMoreError.value = true
         } else if (!silent) {
             toast.error('加载失败，请稍后重试')
         }
@@ -565,8 +583,10 @@ async function load(reset = true, silent = false) {
             message: '我的活动加载失败'
         })
     } finally {
-        loading.value = false
-        loadingMore.value = false
+        if (mySeq === loadSeq) {
+            loading.value = false
+            loadingMore.value = false
+        }
     }
 }
 
@@ -716,6 +736,7 @@ onLoad((options?: Record<string, any>) => {
 
 onShow(() => {
     startClock()
+    offlinePasses.value = loadOfflineCache()
     if (!firstShown) {
         firstShown = true
         return
@@ -730,6 +751,13 @@ function onRefresh(done: () => void) {
 
 /** page-shell 内置触底加载：保留原 onReachBottom 的防重入判断 */
 function onReachBottomLoad() {
+    if (!hasMore.value || loading.value || loadingMore.value) return
+    page.value += 1
+    load(false)
+}
+
+/** 触底加载失败后重试：失败时页码已回退，重新推进同一页 */
+function retryLoadMore() {
     if (!hasMore.value || loading.value || loadingMore.value) return
     page.value += 1
     load(false)

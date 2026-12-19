@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 页面头部一致性校验（R-H1 / R-H2 / R-H3）
+ * 页面头部一致性校验（R-H1 / R-H2 / R-H3 / R-H4）
  * ---------------------------------------------------------------
  * 24 屏头部统一到 page-shell → nav-bar 之后，剩下的三类回归都必须被机器拦住：
  *
@@ -11,6 +11,8 @@
  *        这些是本次治理删掉的私有实现，谁再抄一份就是绕过组件。
  *  R-H3 胶囊避让漏传：#nav-right 里有动作，page-shell 却没传 :nav-capsule-avoid="true"，
  *        按钮会被微信右上角胶囊压住（feed 曾经的 margin-right:96rpx 就是这么来的）。
+ *  R-H4 标头底色漂移：页面 <page-shell> 显式传 nav-background="surface"（或 :nav-background="'surface'"），
+ *        或 src/theme.json 的 light/dark navBgColor 与 bgColor 不一致。
  *
  * 用法：node scripts/check-header-consistency.mjs
  * 输出：每条违规 = 相对路径:行号  [规则] 说明；任一命中则 exit 1
@@ -251,6 +253,16 @@ for (const file of files) {
             }
         }
 
+        // R-H4 标头底色必须与四 Tab 页一致
+        if (/(?:^|\s):?(?:nav-background|navBackground)\s*=\s*(?:"\s*'?surface'?\s*"|'\s*"?surface"?\s*')/.test(openTag)) {
+            hits.push({
+                rel,
+                line: lineOf(text, shellIdx),
+                rule: 'R-H4',
+                msg: '标头底色必须与四 Tab 页一致（默认 --c-bg），禁止显式传入 nav-background="surface"'
+            })
+        }
+
         // R-H3 胶囊避让
         const rightIdx = text.indexOf('#nav-right')
         if (rightIdx >= 0) {
@@ -283,6 +295,43 @@ for (const file of files) {
             }
         }
     })
+}
+
+/* ---- R-H4：theme.json 的 light/dark navBgColor 必须与 bgColor 一致 ---- */
+const themeRel = 'src/theme.json'
+const themePath = join(SRC, 'theme.json')
+let themeRaw = ''
+let theme = null
+if (existsSync(themePath)) {
+    try {
+        themeRaw = readFileSync(themePath, 'utf8')
+        theme = JSON.parse(stripTrailingCommas(stripJsonComments(themeRaw)))
+    } catch {
+        theme = null
+    }
+}
+if (!theme) {
+    hits.push({
+        rel: themeRel,
+        line: 1,
+        rule: 'R-H4',
+        msg: 'theme.json 无法读取或解析，无法校验 navBgColor 与 bgColor 一致性'
+    })
+} else {
+    for (const mode of ['light', 'dark']) {
+        const modeObj = theme[mode]
+        const bg = modeObj && typeof modeObj.bgColor === 'string' ? modeObj.bgColor : ''
+        const nav = modeObj && typeof modeObj.navBgColor === 'string' ? modeObj.navBgColor : ''
+        if (!bg.trim() || !nav.trim() || nav.trim().toLowerCase() !== bg.trim().toLowerCase()) {
+            const modeIdx = themeRaw.indexOf('"' + mode + '"')
+            hits.push({
+                rel: themeRel,
+                line: modeIdx >= 0 ? lineOf(themeRaw, modeIdx) : 1,
+                rule: 'R-H4',
+                msg: `${mode}.navBgColor（${nav || '缺失'}）必须与 ${mode}.bgColor（${bg || '缺失'}）一致`
+            })
+        }
+    }
 }
 
 for (const h of hits) console.log(`${h.rel}:${h.line}  [${h.rule}] ${h.msg}`)

@@ -12,15 +12,18 @@
                 <text class="funding__hero-label">本人历史出资与原路退款保障</text>
                 <view class="funding__stats">
                     <view class="funding__stat">
-                        <text class="funding__stat-val t-num">¥{{ formatMoney(data?.total_paid_amount || 0) }}</text>
+                        <view v-if="heroSkeleton" class="funding__stat-sk" />
+                        <text v-else class="funding__stat-val t-num">¥{{ formatMoney(data?.total_paid_amount || 0) }}</text>
                         <text class="funding__stat-k">累计本人支付</text>
                     </view>
                     <view class="funding__stat">
-                        <text class="funding__stat-val t-num">¥{{ formatMoney(data?.total_refunded_amount || 0) }}</text>
+                        <view v-if="heroSkeleton" class="funding__stat-sk" />
+                        <text v-else class="funding__stat-val t-num">¥{{ formatMoney(data?.total_refunded_amount || 0) }}</text>
                         <text class="funding__stat-k">累计原路退回</text>
                     </view>
                     <view class="funding__stat">
-                        <text class="funding__stat-val t-num">{{ data?.active_refund_count || 0 }}</text>
+                        <view v-if="heroSkeleton" class="funding__stat-sk" />
+                        <text v-else class="funding__stat-val t-num">{{ data?.active_refund_count || 0 }}</text>
                         <text class="funding__stat-k">处理中退款</text>
                     </view>
                 </view>
@@ -36,9 +39,12 @@
             <base-empty
                 v-else-if="error"
                 status="error"
-                error-text="出资记录加载失败"
-                desc="请检查网络后重试"
-                @retry="load"
+                :error-kind="view?.errorKind || 'unknown'"
+                :error-text="view?.title"
+                :desc="view?.desc"
+                :primary-action="view?.primaryAction"
+                @primary="onPrimary"
+                @retry="load()"
             />
 
             <base-empty
@@ -174,9 +180,12 @@ import { getMyFunding, submitRefundObjection } from '@/api/wedding-relation'
 import { navigate } from '@/utils/link'
 import { toast } from '@/composables/useToast'
 import { haptic } from '@/utils/haptics'
+import { resolveErrorView } from '@/utils/resolveErrorView'
 
 const loading = ref(true)
-const error = ref(false)
+const rawError = ref<unknown>(null)
+const error = computed(() => !!rawError.value)
+const view = computed(() => resolveErrorView(rawError.value as any, { hasForm: false }))
 const data = ref<MyFundingResponseDto | null>(null)
 const objectionVisible = ref(false)
 const objectionBusy = ref(false)
@@ -184,17 +193,40 @@ const objectionReason = ref('')
 const objectionTarget = reactive({ id: 0, refund_sn: '' })
 
 const orders = computed(() => data.value?.orders || [])
+/** 首屏尚未拿到数据时的汇总位骨架占位，避免先闪三个 ¥0 / 0 */
+const heroSkeleton = computed(() => loading.value && !data.value)
 
-async function load() {
-    loading.value = true
-    error.value = false
+async function load(silent = false) {
+    if (!silent) {
+        loading.value = true
+        rawError.value = null
+    }
     try {
         data.value = await getMyFunding()
-    } catch {
-        error.value = true
+        rawError.value = null
+    } catch (e) {
+        if (silent) {
+            // 下拉刷新/回访静默失败仅轻提示，不清屏
+            toast.error('刷新失败，请稍后重试')
+            return
+        }
+        rawError.value = e
     } finally {
-        loading.value = false
+        if (!silent) loading.value = false
     }
+}
+
+function onPrimary() {
+    const kind = view.value?.primaryAction?.kind
+    if (kind === 'retry' || kind === 'refresh') {
+        void load()
+        return
+    }
+    if (kind === 'login') {
+        navigate({ path: '/pages/login/login' })
+        return
+    }
+    if (kind === 'reselect' || kind === 'back') uni.navigateBack()
 }
 
 function goOrderDetail(orderId: number) {
@@ -230,11 +262,19 @@ async function submitFundingObjection() {
 }
 
 function onRefresh(done: () => void) {
-    void load().finally(done)
+    void load(true).finally(done)
 }
 
+/** 首次由 onShow 走首屏加载；后续回访静默刷新，不闪整屏骨架 */
+let firstShown = false
+
 onShow(() => {
-    void load()
+    if (!firstShown) {
+        firstShown = true
+        void load(false)
+        return
+    }
+    void load(true)
 })
 </script>
 
@@ -279,6 +319,13 @@ onShow(() => {
     font-size: var(--fs-lg);
     font-weight: var(--fw-semibold);
     color: var(--c-on-dark);
+}
+
+.funding__stat-sk {
+    width: 72%;
+    height: 40rpx;
+    border-radius: var(--r-xs);
+    background: var(--c-on-dark-fill-3);
 }
 
 .funding__stat-k {

@@ -5,8 +5,8 @@
             <base-card :flush="true">
                 <view hover-class="is-pressed" class="menu" @tap="openOa">
                     <text class="menu__label">服务号通知</text>
-                    <!-- P0 §2-7④：服务号状态异步取，首屏先骨架，避免闪「未绑定」 -->
-                    <view v-if="metaLoading" class="menu__skeleton">
+                    <!-- P0 §2-7④：服务号状态异步取，骨架仅控制本行，避免闪「未绑定」 -->
+                    <view v-if="oaSkeleton" class="menu__skeleton">
                         <base-skeleton :rows="1" variant="text" />
                     </view>
                     <text v-else class="menu__value">{{ oaText }}</text>
@@ -47,10 +47,7 @@
                 <!-- P0 §2-7③：版本行并入首张卡（原来单独占一张卡，信息密度过低） -->
                 <view class="kv">
                     <text class="kv__k">当前版本</text>
-                    <view v-if="metaLoading" class="kv__skeleton">
-                        <base-skeleton :rows="1" variant="text" />
-                    </view>
-                    <text v-else class="kv__v t-num">{{ versionLabel }}</text>
+                    <text class="kv__v t-num">{{ versionLabel || '—' }}</text>
                 </view>
                 <!-- P0 §2-7⑥：退出登录降级为菜单末行（原实心 danger 按钮 + 提示语一并删除）。
                      与其余行同构：label + right 图标；点击走 uni.showModal 二次确认。 -->
@@ -191,8 +188,8 @@ const userStore = useUserStore()
 const colorScheme = useColorSchemeStore()
 const { versionLabel } = useAppVersion()
 const oaText = ref('')
-/** 版本号与服务号状态是异步/首帧后才有值，先给骨架避免闪默认值 */
-const metaLoading = ref(true)
+/** 仅服务号状态行显示骨架；版本号直接展示，不因服务号接口慢而闪烁 */
+const oaSkeleton = ref(true)
 
 /** 「已隐藏的动态」管理：本地缓存，恢复后广播给 feed 页刷新列表 */
 const hiddenVisible = ref(false)
@@ -285,10 +282,10 @@ async function loadOa() {
             oaText.value = '未绑定'
         }
     } catch {
-        oaText.value = ''
+        oaText.value = '点击查看'
     } finally {
         oaLoading = false
-        metaLoading.value = false
+        oaSkeleton.value = false
     }
 }
 
@@ -360,7 +357,7 @@ onShow(() => {
         void loadOa()
     } else {
         oaText.value = ''
-        metaLoading.value = false
+        oaSkeleton.value = false
     }
 })
 </script>

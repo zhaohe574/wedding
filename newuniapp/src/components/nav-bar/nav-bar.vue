@@ -98,7 +98,7 @@ const props = withDefaults(
         /** 标题形态：nav=导航条常规字号，display=大标题（tab 页） */
         titleVariant?: 'nav' | 'display'
         titleAlign?: 'center' | 'left'
-        /** 实底态底色：surface=卡片白，page=页面米底 */
+        /** 实底态底色：page=页面底色（默认，与四 Tab 页一致），surface=卡片白 */
         background?: 'surface' | 'page'
         /** scroll-solid 的切实底阈值（px） */
         solidThreshold?: number
@@ -119,7 +119,7 @@ const props = withDefaults(
         tone: 'dark',
         titleVariant: 'nav',
         titleAlign: 'center',
-        background: 'surface',
+        background: 'page',
         solidThreshold: 8,
         forceStatusBarSync: false
     }
@@ -155,7 +155,7 @@ const effectiveTone = computed<'dark' | 'light'>(() => (isSolidState.value ? 'da
  * 系统状态栏前景色（只看黑白，与导航条文字色是两套判断）。
  *
  *  · 透明态 + tone=light：导航压在深色头图上，状态栏必须白字 —— 与外观模式无关；
- *  · 其余情况：实底背景随模式变（浅色=暖白 / 深色=暖黑），状态栏跟着走 ——
+ *  · 其余情况：实底背景随模式变（浅色=页面米底 / 深色=暖黑），状态栏跟着走 ——
  *    深色模式给白字，浅色模式给黑字。
  */
 const statusBarTone = computed<'dark' | 'light'>(() => {

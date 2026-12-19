@@ -944,7 +944,7 @@ onShareTimeline(() => buildTimelineShare(staffListShareOptions()))
 
 .filters {
     padding: var(--sp-2) var(--sp-4);
-    background: var(--c-surface);
+    background: var(--c-bg);
     position: sticky;
     top: 0;
     z-index: 50; /* 必须 < nav-bar 的 99（体验规范 §2.5） */
@@ -1082,7 +1082,7 @@ onShareTimeline(() => buildTimelineShare(staffListShareOptions()))
     top: 0;
     z-index: 50;
     padding: 16rpx 30rpx 14rpx;
-    background: var(--c-surface);
+    background: var(--c-bg);
     border-bottom: 1rpx solid var(--c-line);
 
     &__row {

@@ -566,7 +566,7 @@ onShareTimeline(() => buildTimelineShare(searchShareOptions()))
     align-items: center;
     gap: var(--sp-2);
     padding: var(--sp-2) var(--sp-3);
-    background: var(--c-surface);
+    background: var(--c-bg);
     border-bottom: 1rpx solid var(--c-line);
 
     &__input-wrap {
@@ -722,7 +722,7 @@ onShareTimeline(() => buildTimelineShare(searchShareOptions()))
     display: flex;
     gap: var(--sp-2);
     padding: var(--sp-2) var(--sp-4);
-    background: var(--c-surface);
+    background: var(--c-bg);
     border-bottom: 1rpx solid var(--c-line);
 
     /* P0 §2-1：下划线 tab → 胶囊版式（高 56rpx / --r-pill / --c-line-strong 边 /

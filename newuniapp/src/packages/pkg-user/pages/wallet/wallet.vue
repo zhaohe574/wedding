@@ -84,6 +84,26 @@
                 <tn-icon name="right" :size="20" class="hero__refunding-ic" />
             </view>
         </view>
+        <!-- 首屏骨架：与汇总卡同高占位，消除加载完成时的布局跳动 -->
+        <view v-else-if="loading" class="hero hero--sk">
+            <view class="hero__sk-row">
+                <view class="hero__sk-pill" />
+                <view class="hero__sk-pill hero__sk-pill--sm" />
+            </view>
+            <view class="hero__sk-block hero__sk-block--main" />
+            <view class="hero__sk-stats">
+                <view class="hero__sk-card">
+                    <view class="hero__sk-line hero__sk-line--sm" />
+                    <view class="hero__sk-line" />
+                    <view class="hero__sk-line hero__sk-line--sm" />
+                </view>
+                <view class="hero__sk-card">
+                    <view class="hero__sk-line hero__sk-line--sm" />
+                    <view class="hero__sk-line" />
+                    <view class="hero__sk-line hero__sk-line--sm" />
+                </view>
+            </view>
+        </view>
 
         <!-- 单行筛选条 -->
         <view class="filters">
@@ -222,8 +242,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { computed, ref, watch } from 'vue'
+import { onLoad, onShow } from '@dcloudio/uni-app'
 import { formatDateTime, formatMoney } from '@shared/utils/format'
 import { getWalletFlows } from '@/api/wallet'
 import type {
@@ -346,31 +366,23 @@ const flowIndex = computed<Record<string, number>>(() => {
     return map
 })
 
-/* ---- 首屏错峰入场（§3.3）：先挂 .stagger，下一拍再放 .is-in，动画才有起点 ---- */
+/* ---- 首屏错峰入场（§3.3）：起点由 globals.scss @keyframes rise-in 的 from + both 承担，数据就绪同步挂 .stagger.is-in ---- */
 const staggerOn = ref(false)
 const staggerIn = ref(false)
-let staggerTimer: ReturnType<typeof setTimeout> | null = null
 
 function playStagger() {
     if (!list.value.length || staggerIn.value) return
     staggerOn.value = true
-    if (staggerTimer) return
-    staggerTimer = setTimeout(() => {
-        staggerTimer = null
-        staggerIn.value = true
-    }, 40)
+    staggerIn.value = true
 }
 
 watch(
     () => list.value.length,
     (len) => {
         if (len) playStagger()
-    }
+    },
+    { immediate: true }
 )
-
-onUnmounted(() => {
-    if (staggerTimer) clearTimeout(staggerTimer)
-})
 
 function emptySummary(): WalletSummaryVO {
     return {
@@ -549,8 +561,19 @@ function loadMore() {
     void load(false)
 }
 
+/** 回访标志：首次 onShow 由 onLoad 负责，后续返回静默刷新对账流水 */
+let firstShown = false
+
 onLoad(() => {
     void load(true)
+})
+
+onShow(() => {
+    if (!firstShown) {
+        firstShown = true
+        return
+    }
+    void load(true, true)
 })
 </script>
 
@@ -662,6 +685,70 @@ onLoad(() => {
     &__refunding-ic {
         flex: none;
         color: var(--c-warning-on-dark);
+    }
+
+    /* 首屏骨架：深色低透明度占位块 */
+    &--sk {
+        pointer-events: none;
+    }
+
+    &__sk-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--sp-2);
+    }
+
+    &__sk-pill {
+        width: 180rpx;
+        height: 56rpx;
+        border-radius: var(--r-pill);
+        background: var(--c-on-dark-fill-3);
+
+        &--sm {
+            width: 120rpx;
+            height: 32rpx;
+        }
+    }
+
+    &__sk-block {
+        border-radius: var(--r-sm);
+        background: var(--c-on-dark-fill-3);
+
+        &--main {
+            width: 62%;
+            height: 64rpx;
+            margin-top: var(--sp-4);
+        }
+    }
+
+    &__sk-stats {
+        display: flex;
+        gap: var(--sp-2);
+        margin-top: var(--sp-4);
+    }
+
+    &__sk-card {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: var(--sp-1);
+        padding: var(--sp-2) var(--sp-3);
+        border-radius: var(--r-16);
+        background: var(--c-dark-3);
+    }
+
+    &__sk-line {
+        width: 80%;
+        height: 30rpx;
+        border-radius: var(--r-xs);
+        background: var(--c-on-dark-fill-3);
+
+        &--sm {
+            width: 46%;
+            height: 22rpx;
+        }
     }
 }
 

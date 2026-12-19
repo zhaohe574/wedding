@@ -5,10 +5,9 @@
         tabbar
         current="/pages/user/user"
         title="我的"
-        title-align="left"
-        title-variant="display"
         :show-back="false"
-        :nav-capsule-avoid="isLogin"
+        :pull-refresh="true"
+        @refresh="onRefresh"
     >
         <!-- ============ 未登录：整页替换为登录引导（P 态） ============ -->
         <view v-if="!isLogin" class="guest">
@@ -17,21 +16,29 @@
                 <brand-mark :size="120" variant="light" round />
             </view>
             <text class="guest__title">登录后看你的备婚进度</text>
-            <text class="guest__desc">查档期、收藏、订单都在这里</text>
             <view class="guest__actions">
                 <base-button text="立即登录" size="lg" @click="goLogin" />
                 <text hover-class="is-pressed" class="guest__link" @tap="goQuery">先随便看看</text>
+            </view>
+            <view class="guest__help">
+                <text hover-class="is-pressed" class="guest__help-link" @tap="goCustomerService"
+                    >客服与帮助</text
+                >
+                <view class="guest__help-dot" />
+                <text hover-class="is-pressed" class="guest__help-link" @tap="goAbout"
+                    >关于{{ brand.name }}</text
+                >
             </view>
         </view>
 
         <template v-else>
             <!-- ============ Profile ============ -->
-            <view class="profile">
+            <view hover-class="is-pressed" class="profile" @tap="goProfile">
                 <image v-if="avatar" class="profile__avatar" :src="avatar" mode="aspectFill" />
                 <view v-else class="profile__avatar profile__avatar--plain">
                     <text class="profile__avatar-text">{{ surname }}</text>
                 </view>
-                <view hover-class="is-pressed" class="profile__txt" @tap="goProfile">
+                <view class="profile__txt">
                     <view class="profile__name-row">
                         <text class="profile__name">{{ nickname }}</text>
                         <tn-icon name="edit" :size="26" />
@@ -41,46 +48,56 @@
             </view>
 
             <!-- ============ 倒计时卡（无婚期数据就换成引导） ============ -->
-            <view v-if="countdown.enabled === 1 && loadingMe && !weddingDate" class="cd cd--sk">
+            <view v-if="countdown.enabled === 1 && loadingMe && !activeWeddingDate && !activeWeddingSummary" class="cd cd--sk">
                 <view class="sk sk--label" />
                 <view class="sk sk--num" />
                 <view class="sk sk--foot" />
             </view>
 
-            <view v-else-if="weddingDate || weddingSummary" class="cd" @tap="openWedding">
-                <view v-if="weddingSummary" class="cd__couple">
+            <view v-else-if="activeWeddingDate || activeWeddingSummary" class="cd" @tap="openWedding">
+                <view v-if="weddingList.length > 1" class="cd__top-bar">
+                    <view
+                        hover-class="is-pressed"
+                        class="cd__switch"
+                        @tap.stop="weddingSheetOpen = true"
+                    >
+                        <text class="cd__switch-text">切换场次 ({{ weddingList.length }})</text>
+                        <tn-icon name="right" :size="20" />
+                    </view>
+                </view>
+                <view v-if="activeWeddingSummary" class="cd__couple">
                     <couple-status
-                        :summary="weddingSummary"
-                        :order-id="me.wedding?.order_id || 0"
+                        :summary="activeWeddingSummary"
+                        :order-id="activeWeddingOrderId"
                         surface="dark"
                         compact
-                        @refresh="load"
+                        @refresh="() => load(true)"
                     />
                 </view>
-                <text class="cd__label">
-                    {{ daysRemaining === 0 ? 'WEDDING DAY · 今日仪式' : countdown.label }}
-                </text>
-                <view v-if="daysRemaining === 0" class="cd__num-row">
+                <text class="cd__label">{{ cardLabel }}</text>
+                <view v-if="activeDaysDiff === 0" class="cd__num-row">
                     <text class="cd__empty-title">就是今天</text>
                     <text class="cd__unit">点击查看今日流程与团队</text>
                 </view>
-                <view v-else-if="countdown.enabled === 1" class="cd__num-row">
+                <view v-else-if="activeDaysDiff !== null && activeDaysDiff < 0" class="cd__num-row">
+                    <text class="cd__empty-title">已完婚</text>
+                    <text class="cd__unit">点击回顾婚礼与声音纪念卡</text>
+                </view>
+                <view
+                    v-else-if="countdown.enabled === 1 && activeDaysDiff !== null && activeDaysDiff > 0"
+                    class="cd__num-row"
+                >
                     <view class="cd__num">
-                        <rolling-number
-                            v-if="daysRemaining !== null"
-                            :value="daysRemaining"
-                            :min-chars="2"
-                        />
-                        <text v-else>—</text>
+                        <rolling-number :value="activeDaysDiff" :min-chars="2" />
                     </view>
                     <text class="cd__unit">{{ countdown.unit_text }}</text>
                 </view>
                 <view v-else class="cd__num-row">
                     <text class="cd__empty-title">我们的婚礼</text>
-                    <text class="cd__unit">{{ weddingDate || '进入共同备婚空间' }}</text>
+                    <text class="cd__unit">{{ activeWeddingDate || '点击进入共同备婚空间' }}</text>
                 </view>
 
-                <!-- 真实备婚进度：只认 me.wedding.progress；缺失 / 开关关闭 / 无婚期时整块不渲染，绝不补 0 -->
+                <!-- 真实备婚进度：只认 me.wedding.progress；缺失 / 开关关闭 / 无婚期 / 非当前场次时整块不渲染，绝不补 0 -->
                 <view v-if="weddingProgress" class="cd__progress">
                     <view class="cd__progress-head">
                         <text class="cd__progress-title">
@@ -93,10 +110,15 @@
                             :min-chars="3"
                         />
                     </view>
-                    <view class="cd__track">
+                    <view class="cd__segs">
                         <view
-                            class="cd__track-fill"
-                            :style="{ width: `${weddingProgress.percent}%` }"
+                            v-for="step in weddingProgress.milestones"
+                            :key="step.key"
+                            class="cd__seg"
+                            :class="{
+                                'is-done': step.done,
+                                'is-current': !step.done && step.key === weddingProgress.current_key
+                            }"
                         />
                     </view>
                     <view class="cd__steps">
@@ -108,16 +130,30 @@
                                 'is-done': step.done,
                                 'is-current': !step.done && step.key === weddingProgress.current_key
                             }"
+                            @tap.stop="onStepTap(step)"
                         >
                             <view class="cd__step-dot" />
                             <text class="cd__step-label">{{ step.label }}</text>
+                            <text v-if="step.date_text" class="cd__step-date t-num">{{
+                                formatStepDate(step.date_text)
+                            }}</text>
                         </view>
                     </view>
                 </view>
 
                 <view class="cd__foot">
-                    <text class="cd__foot-text">{{ todoText }}</text>
-                    <text v-if="weddingVenue" class="cd__foot-venue">{{ weddingVenue }}</text>
+                    <view
+                        v-if="todoCount > 0"
+                        class="cd__foot-todo cd__foot-todo--tappable"
+                        @tap.stop="openTodoSheet"
+                    >
+                        <text class="cd__foot-text">{{ todoText }}</text>
+                        <tn-icon name="right" :size="20" />
+                    </view>
+                    <text v-else class="cd__foot-text">{{ todoText }}</text>
+                    <text v-if="activeWeddingVenue" class="cd__foot-venue">{{
+                        activeWeddingVenue
+                    }}</text>
                 </view>
             </view>
 
@@ -137,8 +173,8 @@
             </view>
 
             <!-- 取数失败：行内降级，不整屏报错 -->
-            <view v-if="meError" class="inline-note" @tap="load">
-                <text class="inline-note__text">筹备进度没取到 · 重试</text>
+            <view v-if="meError" class="inline-note" @tap="() => load(false)">
+                <text class="inline-note__text">部分信息同步失败 · 点击重试</text>
             </view>
 
             <!-- ============ 四维资产（未读只给红点，不给数字角标） ============ -->
@@ -171,7 +207,14 @@
                     </view>
                 </view>
 
-                <view v-if="hasOrders" class="order-row">
+                <view v-if="loadingMe && !orderStats" class="order-row order-row--sk">
+                    <view v-for="n in 5" :key="n" class="order-cell order-cell--sk">
+                        <view class="order-cell__sk-ic" />
+                        <view class="order-cell__sk-label" />
+                    </view>
+                </view>
+
+                <view v-else-if="hasOrders" class="order-row">
                     <view
                         v-for="o in orderCells"
                         :key="o.key"
@@ -201,6 +244,17 @@
                     <text class="order-empty__text">还没有订单 · 去查档期</text>
                     <tn-icon name="right" :size="22" />
                 </view>
+
+                <view
+                    v-if="hasOrders && pendingReviewCount > 0"
+                    hover-class="is-pressed"
+                    class="order-tip"
+                    @tap="goReviewList"
+                >
+                    <text class="order-tip__text"
+                        >有 {{ pendingReviewCount }} 项已完成服务待评价 · 去评价 ›</text
+                    >
+                </view>
             </view>
 
             <!-- ============ 我的服务（quick-entry） ============ -->
@@ -225,8 +279,10 @@
                         >
                             <view class="lrow__ic"><tn-icon :name="row.icon" :size="34" /></view>
                             <view class="lrow__txt">
-                                <text class="lrow__label">{{ row.label }}</text>
-                                <text v-if="row.sub" class="lrow__sub">{{ row.sub }}</text>
+                                <view class="lrow__head">
+                                    <text class="lrow__label ellipsis">{{ row.label }}</text>
+                                </view>
+                                <text v-if="row.sub" class="lrow__sub ellipsis">{{ row.sub }}</text>
                             </view>
                             <view class="lrow__val">
                                 <text v-if="row.value" class="lrow__val-text">{{ row.value }}</text>
@@ -247,8 +303,10 @@
                         >
                             <view class="lrow__ic"><tn-icon :name="row.icon" :size="34" /></view>
                             <view class="lrow__txt">
-                                <text class="lrow__label">{{ row.label }}</text>
-                                <text v-if="row.sub" class="lrow__sub">{{ row.sub }}</text>
+                                <view class="lrow__head">
+                                    <text class="lrow__label ellipsis">{{ row.label }}</text>
+                                </view>
+                                <text v-if="row.sub" class="lrow__sub ellipsis">{{ row.sub }}</text>
                             </view>
                             <view class="lrow__val">
                                 <text v-if="row.value" class="lrow__val-text">{{ row.value }}</text>
@@ -270,8 +328,10 @@
                         >
                             <view class="lrow__ic"><tn-icon :name="row.icon" :size="34" /></view>
                             <view class="lrow__txt">
-                                <text class="lrow__label">{{ row.label }}</text>
-                                <text v-if="row.sub" class="lrow__sub">{{ row.sub }}</text>
+                                <view class="lrow__head">
+                                    <text class="lrow__label ellipsis">{{ row.label }}</text>
+                                </view>
+                                <text v-if="row.sub" class="lrow__sub ellipsis">{{ row.sub }}</text>
                             </view>
                             <view class="lrow__val">
                                 <text v-if="row.value" class="lrow__val-text">{{ row.value }}</text>
@@ -304,9 +364,12 @@
                     >
                         <view class="lrow__ic"><tn-icon :name="row.icon" :size="34" /></view>
                         <view class="lrow__txt">
-                            <text class="lrow__label">{{ row.label }}</text>
-                            <!-- 金标身份提示：对应入口仅对已授权角色渲染 -->
-                            <text v-if="row.tag" class="lrow__tag">{{ row.tag }}</text>
+                            <view class="lrow__head">
+                                <text class="lrow__label ellipsis">{{ row.label }}</text>
+                                <!-- 金标身份提示：对应入口仅对已授权角色渲染 -->
+                                <text v-if="row.tag" class="lrow__tag">{{ row.tag }}</text>
+                            </view>
+                            <text v-if="row.sub" class="lrow__sub ellipsis">{{ row.sub }}</text>
                         </view>
                         <view class="lrow__val">
                             <view v-if="row.badge && row.badge > 0" class="lrow__badge">
@@ -324,7 +387,50 @@
             <text class="ver">{{ versionText }}</text>
         </template>
 
-        <app-toast />
+        <template #bottom>
+            <app-toast />
+
+            <!-- 多场婚礼切换抽屉 -->
+            <snap-sheet v-model="weddingSheetOpen" title="切换婚礼场次">
+                <view class="wsel">
+                    <view
+                        v-for="w in weddingList"
+                        :key="w.id"
+                        hover-class="is-pressed"
+                        class="wsel__item"
+                        :class="{ 'is-on': w.id === activeWeddingSummary?.id }"
+                        @tap="selectWedding(w)"
+                    >
+                        <view class="wsel__main">
+                            <text class="wsel__title ellipsis">{{ w.title || '我们的婚礼' }}</text>
+                            <text class="wsel__meta">{{ w.event_date || '婚期待定' }}</text>
+                        </view>
+                        <text class="wsel__stage">{{ w.binding_stage_text || '' }}</text>
+                    </view>
+                </view>
+            </snap-sheet>
+
+            <!-- 备婚待办清单抽屉 -->
+            <snap-sheet v-model="todoSheetOpen" title="待确认事项">
+                <view v-if="todoItems.length" class="tdl">
+                    <view
+                        v-for="item in todoItems"
+                        :key="item.key"
+                        hover-class="is-pressed"
+                        class="tdl__item"
+                        @tap="onTodoItemTap(item)"
+                    >
+                        <view class="tdl__ic"><tn-icon :name="item.icon" :size="34" /></view>
+                        <view class="tdl__txt">
+                            <text class="tdl__label">{{ item.title }}</text>
+                            <text class="tdl__sub">{{ item.sub }}</text>
+                        </view>
+                        <tn-icon name="right" :size="22" />
+                    </view>
+                </view>
+                <text v-else class="tdl__empty">当前暂无待确认事项</text>
+            </snap-sheet>
+        </template>
     </page-shell>
 </template>
 
@@ -332,13 +438,13 @@
 /**
  * 04 我的。
  *
- * 数据：`v2/me` 一次聚合（user / order_stats / todo / wedding / unread / roles）；
+ * 数据：`v2/me` 一次聚合（user / counts / staff_profile / staff_todo / order_stats / todo / wedding / funding / unread / roles）；
  * 失败降级 `/user/center`，此时没有订单统计与婚期 → 对应区块显示「—」或引导，不猜数。
  *
- * 缺口（不编数据，一律隐藏）：
- *  - 筹备进度百分比：无字段 → 不画进度条。
- *  - 收藏 / 活动计数：v2/me 没有，进本屏时各调一次列表接口自己数（G-18 过渡方案）。
- *  - 我的咨询未读数、我的档期「已锁定」摘要：无字段 → 不显示右侧值。
+ * 口径：
+ *  - 筹备进度：读取 `wedding.progress`（5 个里程碑真实完成态，不做时间插值）。
+ *  - 收藏 / 活动计数：直接消费 `v2/me.counts`；仅旧版服务端未返回 `counts` 时才降级单独取数。
+ *  - 多场婚礼：支持在总控卡切换当前展示场次；无日期绝不把后端 `days_remaining: 0` 误判为今日仪式。
  */
 import { computed, ref } from 'vue'
 import { onShow, onTabItemTap } from '@dcloudio/uni-app'
@@ -347,7 +453,9 @@ import {
     normalizeWeddingCountdownContent,
     parseDecoratePage,
     type DecorateLink,
-    type MeResponse
+    type MeResponse,
+    type WeddingMilestone,
+    type WeddingSummaryDto
 } from '@shared/contracts'
 import { getMe, getUserCenter } from '@/api/user'
 import type { MeRolesAccess } from '@/api/types'
@@ -358,6 +466,7 @@ import { getMyActivityRegistrations } from '@/api/activity'
 import { useUserStore } from '@/stores/user'
 import { useBadgeStore } from '@/stores/badge'
 import { useAppStore } from '@/stores/app'
+import { useColorSchemeStore } from '@/stores/colorScheme'
 import { isDecorateLinkConfigured, isWechatContactLink, navigate, resolveLink } from '@/utils/link'
 import { useBrand } from '@/composables/useBrand'
 import { useAppVersion } from '@/composables/useAppVersion'
@@ -377,9 +486,21 @@ interface MenuRow {
     action?: 'staff-workbench' | 'admin-dashboard'
 }
 
+interface TodoSheetItem {
+    key: string
+    title: string
+    sub: string
+    icon: string
+    path?: string
+    status?: string
+    /** 问卷无 id 时回退到婚礼空间 */
+    fallbackWedding?: boolean
+}
+
 const userStore = useUserStore()
 const badgeStore = useBadgeStore()
 const appStore = useAppStore()
+const colorScheme = useColorSchemeStore()
 /** 品牌名称取自后台配置：菜单文案、版本串、印章 aria 都跟着后台改 */
 const { brand } = useBrand()
 
@@ -399,8 +520,9 @@ const countdown = ref(normalizeWeddingCountdownContent(null))
 const quickEntry = ref(normalizeQuickEntryContent(null))
 let decorateLoaded = false
 
-async function loadUserDecorate() {
-    if (decorateLoaded) return
+/** 装修数据：force=true 时忽略缓存重拉（下拉刷新用） */
+async function loadUserDecorate(force = false) {
+    if (decorateLoaded && !force) return
     decorateLoaded = true
     try {
         const page = await getDecorate(2)
@@ -414,7 +536,7 @@ async function loadUserDecorate() {
     }
 }
 
-/** 收藏 / 活动计数：v2/me 未提供（G-18），单独取一次；失败显示「—」 */
+/** 收藏 / 活动计数：优先消费 v2/me.counts；仅旧版服务端未返回时才降级单独取数 */
 const favoriteCount = ref<number | null>(null)
 const activityCount = ref<number | null>(null)
 
@@ -424,29 +546,106 @@ const nickname = computed(
 const avatar = computed(() => me.value.user?.avatar || fallbackUser.value?.avatar || '')
 const surname = computed(() => (nickname.value ? nickname.value.slice(0, 1) : '新'))
 
+/* ---- 多场婚礼切换 ---- */
+const weddingList = computed<WeddingSummaryDto[]>(() => {
+    const list = me.value.wedding?.list
+    if (Array.isArray(list) && list.length) return list
+    return me.value.wedding?.summary ? [me.value.wedding.summary] : []
+})
+const selectedWeddingId = ref<number>(0)
+const weddingSheetOpen = ref(false)
+
+/** 当前激活婚礼摘要：优先匹配 selectedWeddingId，匹配不到回退首场 */
+const activeWeddingSummary = computed<WeddingSummaryDto | null>(() => {
+    if (selectedWeddingId.value > 0) {
+        const matched = weddingList.value.find((w) => Number(w.id) === selectedWeddingId.value)
+        if (matched) return matched
+    }
+    return weddingList.value[0] ?? null
+})
+
+/** 当前激活婚礼是否就是「默认首场 / 主婚期」 */
+const isPrimaryWedding = computed(() => {
+    const primary = me.value.wedding?.summary
+    const active = activeWeddingSummary.value
+    if (!active) return true
+    if (!primary) return true
+    return Number(active.id) === Number(primary.id)
+})
+
+/** 当前展示场次的婚期：选中非默认首场取该场 event_date，否则优先主婚期 */
+const activeWeddingDate = computed(() => {
+    if (!isPrimaryWedding.value) return activeWeddingSummary.value?.event_date || ''
+    return me.value.wedding?.date || activeWeddingSummary.value?.event_date || ''
+})
+
+/** 当前展示场次的场地 */
+const activeWeddingVenue = computed(() => {
+    if (!isPrimaryWedding.value) return activeWeddingSummary.value?.venue_name || ''
+    return me.value.wedding?.venue || activeWeddingSummary.value?.venue_name || ''
+})
+
+/** 当前展示场次对应订单 id：切换至其他场次时只认该场 primary_order_id */
+const activeWeddingOrderId = computed(() => {
+    const active = activeWeddingSummary.value
+    if (isPrimaryWedding.value) {
+        return Number(active?.primary_order_id || me.value.wedding?.order_id || 0)
+    }
+    return Number(active?.primary_order_id || 0)
+})
+
+/** 精确日期差（天）：无日期恒为 null，绝不把后端的 days_remaining:0 误判为今日仪式 */
+const activeDaysDiff = computed<number | null>(() => {
+    const raw = String(activeWeddingDate.value || '').trim()
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw)
+    if (!m) return null
+    const targetMidnight = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime()
+    const now = new Date()
+    const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+    return Math.round((targetMidnight - todayMidnight) / 86400000)
+})
+
+/** 黑金卡顶部英文小标 */
+const cardLabel = computed(() => {
+    const diff = activeDaysDiff.value
+    if (diff === 0) return 'WEDDING DAY · 今日仪式'
+    if (diff !== null && diff < 0) return 'OUR WEDDING · 婚后纪念'
+    return countdown.value.label
+})
+
+function selectWedding(w: WeddingSummaryDto) {
+    selectedWeddingId.value = Number(w.id) || 0
+    weddingSheetOpen.value = false
+}
+
 function openWedding() {
-    const id = me.value.wedding?.order_id
-    if (id) uni.navigateTo({ url: '/packages/pkg-wedding/pages/couple-hub/couple-hub?order_id=' + id })
+    if (activeWeddingOrderId.value > 0) {
+        navigate({
+            path: '/packages/pkg-wedding/pages/couple-hub/couple-hub',
+            query: { order_id: String(activeWeddingOrderId.value) }
+        })
+        return
+    }
+    if (activeWeddingSummary.value?.id) {
+        navigate({
+            path: '/packages/pkg-wedding/pages/claim/claim',
+            query: { mode: 'manage', wedding_id: String(activeWeddingSummary.value.id) }
+        })
+    }
 }
 
 const weddingDate = computed(() => me.value.wedding?.date || '')
-const weddingVenue = computed(() => me.value.wedding?.venue || '')
-const weddingSummary = computed(() => me.value.wedding?.summary || null)
 const fundingSummary = computed(() => me.value.funding || null)
-/** null = 后端没给有效天数 → 显示「—」，不补 0 */
-const daysRemaining = computed<number | null>(() => {
-    const n = Number(me.value.wedding?.days_remaining)
-    return Number.isFinite(n) && n >= 0 ? n : null
-})
 
+/* ---- 真实备婚进度（wedding.progress） ---- */
 /**
- * 真实备婚进度（M2 新字段 wedding.progress）。
  * 三重门槛：装修开关 show_progress、有婚期、progress 且里程碑非空；
- * 任一不满足整块不渲染 —— 宁可不画，也不用 0% 冒充。
+ * 且仅在当前展示场次对应主婚期订单时展示（切换至另一场婚礼时不能误用第一场的进度）。
  */
 const weddingProgress = computed(() => {
     if (Number(countdown.value.show_progress) === 0) return null
     if (!weddingDate.value) return null
+    if (!isPrimaryWedding.value) return null
     const progress = me.value.wedding?.progress
     if (!progress) return null
     const milestones = Array.isArray(progress.milestones) ? progress.milestones : []
@@ -461,22 +660,178 @@ const weddingProgress = computed(() => {
     }
 })
 
+/** 里程碑日期精简为 MM.DD（去掉 2026. 年份前缀，5 列在 375px 屏上不折行） */
+function formatStepDate(raw: string): string {
+    const text = String(raw || '').trim()
+    if (!text) return ''
+    const parts = text.split(/[.\-/]/).filter(Boolean)
+    if (parts.length >= 3) return `${parts[1]}.${parts[2]}`
+    if (parts.length === 2) return `${parts[0]}.${parts[1]}`
+    return text
+}
+
+/* ---- 五态身份头部文案：有个人婚礼永远优先展示婚期 ---- */
 const profileSub = computed(() => {
-    const date = weddingDate.value
-    return date ? `准新人 · 婚期 ${date}` : '准新人 · 还没预约档期'
+    const date = activeWeddingDate.value
+    if (date) return `准新人 · 婚期 ${date}`
+    if (activeWeddingSummary.value) return '准新人 · 共同筹备中'
+    if (canEnterStaffWorkbench.value) {
+        const roleName = (me.value.staff_profile?.category_name || '').trim() || '服务人员'
+        const todayCount = Number(me.value.staff_todo?.today_service_count ?? 0)
+        if (todayCount > 0) return `${roleName} · 今日有 ${todayCount} 场服务`
+        if (staffTodoTotal.value > 0) return `${roleName} · ${staffTodoTotal.value} 项待办`
+        return `${roleName} · 工作台已就绪`
+    }
+    if (canEnterAdminDashboard.value || canEnterActivityCheckin.value) {
+        return `管理员 · ${canEnterAdminDashboard.value ? '经营驾驶舱' : '活动核销'}已授权`
+    }
+    if (!me.value.user?.mobile && !fallbackUser.value?.mobile) return '准新人 · 完善资料与手机号'
+    return '准新人 · 还没预约档期'
 })
 
-/** 待确认事项数：todo 四项之和（真实字段，不编） */
+/** 待办计数（真实字段，不编） */
+const pendingReviewCount = computed(() => Math.max(0, Number(me.value.todo?.pending_review ?? 0)))
+const pendingQuestionnaireCount = computed(() =>
+    Math.max(0, Number(me.value.todo?.pending_questionnaire ?? 0))
+)
+const pendingWaitlistCount = computed(() =>
+    Math.max(0, Number(me.value.todo?.pending_waitlist ?? 0))
+)
+const aftersaleUnfinishedCount = computed(() =>
+    Math.max(0, Number(me.value.todo?.aftersale_unfinished ?? 0))
+)
+const pendingPayCount = computed(() =>
+    Math.max(0, Number(me.value.order_stats?.pending_pay ?? 0))
+)
+
+/** 待办总数：订单待支付 + todo 四项（真实字段，不编） */
+const todoCount = computed(
+    () =>
+        pendingPayCount.value +
+        pendingReviewCount.value +
+        pendingQuestionnaireCount.value +
+        pendingWaitlistCount.value +
+        aftersaleUnfinishedCount.value
+)
+
 const todoText = computed(() => {
-    const t: any = me.value.todo || {}
-    const n =
-        Number(t.pending_review ?? 0) +
-        Number(t.pending_questionnaire ?? 0) +
-        Number(t.pending_waitlist ?? 0) +
-        Number(t.aftersale_unfinished ?? 0)
-    if (!me.value.todo) return '筹备节奏待同步'
-    return n > 0 ? `还有 ${n} 项待确认` : '暂无待确认事项'
+    if (!me.value.todo && !me.value.order_stats) return '筹备节奏待同步'
+    return todoCount.value > 0 ? `还有 ${todoCount.value} 项待确认` : '暂无待确认事项'
 })
+
+const todoSheetOpen = ref(false)
+
+/** 备婚待办清单：只放真实非零项，按优先级排列 */
+const todoItems = computed<TodoSheetItem[]>(() => {
+    const items: TodoSheetItem[] = []
+    if (pendingPayCount.value > 0) {
+        items.push({
+            key: 'pay',
+            title: '待支付订单',
+            sub: `共 ${pendingPayCount.value} 笔订单待完成支付`,
+            icon: 'pay',
+            status: '1'
+        })
+    }
+    if (pendingQuestionnaireCount.value > 0) {
+        const qid = Number(me.value.todo?.pending_questionnaire_id ?? 0)
+        items.push({
+            key: 'questionnaire',
+            title: '待填写新人问卷',
+            sub: `${pendingQuestionnaireCount.value} 份新人问卷待完善`,
+            icon: 'write',
+            path:
+                qid > 0
+                    ? `/packages/pkg-service/pages/questionnaire/detail?id=${qid}`
+                    : undefined,
+            fallbackWedding: qid <= 0
+        })
+    }
+    if (pendingReviewCount.value > 0) {
+        items.push({
+            key: 'review',
+            title: '待评价服务',
+            sub: `${pendingReviewCount.value} 项已完成服务待评价`,
+            icon: 'star',
+            path: '/packages/pkg-order/pages/review/list'
+        })
+    }
+    if (pendingWaitlistCount.value > 0) {
+        items.push({
+            key: 'waitlist',
+            title: '档期候补跟进',
+            sub: `${pendingWaitlistCount.value} 条候补排队中`,
+            icon: 'clock',
+            path: '/packages/pkg-order/pages/waitlist/waitlist'
+        })
+    }
+    if (aftersaleUnfinishedCount.value > 0) {
+        items.push({
+            key: 'aftersale',
+            title: '售后服务处理中',
+            sub: `${aftersaleUnfinishedCount.value} 条工单/售后待跟进`,
+            icon: 'safe',
+            path: '/packages/pkg-service/pages/aftersale/index'
+        })
+    }
+    return items
+})
+
+function openTodoSheet() {
+    if (todoCount.value <= 0) return
+    todoSheetOpen.value = true
+}
+
+function onTodoItemTap(item: TodoSheetItem) {
+    todoSheetOpen.value = false
+    if (item.status !== undefined) {
+        goOrders(item.status)
+        return
+    }
+    if (item.fallbackWedding) {
+        openWedding()
+        return
+    }
+    if (item.path) navigate({ path: item.path })
+}
+
+/** 里程碑点击入口：未完成节点按语义直达，已完成节点随整卡进入婚礼空间 */
+function onStepTap(step: WeddingMilestone) {
+    if (step.done) {
+        openWedding()
+        return
+    }
+    onMilestoneTap(step)
+}
+
+/** 里程碑点击：按节点语义直达对应页面 */
+function onMilestoneTap(step: WeddingMilestone) {
+    switch (step.key) {
+        case 'deposit':
+        case 'balance':
+            goOrders('1')
+            return
+        case 'questionnaire':
+            if (pendingQuestionnaireCount.value > 0) {
+                openTodoSheet()
+            } else {
+                openWedding()
+            }
+            return
+        case 'wedding_day':
+            openWedding()
+            return
+        case 'completed':
+            if (pendingReviewCount.value > 0) {
+                goReviewList()
+            } else {
+                openWedding()
+            }
+            return
+        default:
+            openWedding()
+    }
+}
 
 const orderStats = computed<any>(() => me.value.order_stats || null)
 const hasOrders = computed(() => {
@@ -651,6 +1006,8 @@ const SERVICE_PATH_ICON_RULES: Array<[string, string]> = [
     ['/packages/pkg-user/pages/favorite/', 'my-love'],
     ['/packages/pkg-user/pages/activity/', 'ticket'],
     ['/packages/pkg-user/pages/wallet/', 'funds'],
+    ['/packages/pkg-user/pages/funding/', 'safe'],
+    ['/packages/pkg-wedding/pages/claim/', 'link'],
     ['/packages/pkg-catalog/pages/case-list/', 'image'],
     ['/packages/pkg-catalog/pages/article-detail/', 'book'],
     ['/packages/pkg-catalog/pages/feed-detail/', 'discover'],
@@ -705,15 +1062,71 @@ function resolveServiceIcon(key: string, path: string, title: string, link?: Dec
     return 'menu'
 }
 
-function serviceValue(key: string): string {
-    if (key === 'favorite') {
+/** 日期 → MM.DD（婚期在快捷入口右侧展示） */
+function formatMonthDay(raw: string): string {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(raw || '').trim())
+    return m ? `${m[2]}.${m[3]}` : ''
+}
+
+/**
+ * 快捷入口业务语义归一：优先按归一化路由识别，兼容正式机拼音 key（pingjia / shouhou / shezhi 等）。
+ * 路由识别不到再回退 key.trim().toLowerCase()。
+ */
+function resolveEntryKey(key: string, path: string): string {
+    const p = String(path || '').split('?')[0].trim()
+    if (p === '/packages/pkg-order/pages/review/list') return 'review'
+    if (p === '/packages/pkg-service/pages/aftersale/index') return 'aftersale'
+    if (p === '/packages/pkg-user/pages/favorite/favorite') return 'favorite'
+    if (p === '/packages/pkg-user/pages/activity/activity') return 'activity'
+    if (p === '/packages/pkg-order/pages/waitlist/waitlist') return 'waitlist'
+    if (p === '/pages/order/order') return 'schedule'
+    if (p === '/packages/pkg-service/pages/questionnaire/detail') return 'questionnaire'
+    if (p === '/packages/pkg-user/pages/settings/settings') return 'settings'
+    if (p === '/packages/pkg-user/pages/wallet/wallet') return 'wallet'
+    if (p === '/pages/message/message') return 'message'
+    return String(key || '')
+        .trim()
+        .toLowerCase()
+}
+
+function serviceValue(key: string, path: string): string {
+    const semantic = resolveEntryKey(key, path)
+    if (semantic === 'favorite') {
         return favoriteCount.value === null ? '' : String(favoriteCount.value)
     }
-    if (key === 'activity') {
+    if (semantic === 'activity') {
         return activityCount.value === null ? '' : `${activityCount.value} 场待参加`
     }
-    if (key === 'waitlist') {
+    if (semantic === 'waitlist') {
         return me.value.todo ? String(Number(me.value.todo.pending_waitlist ?? 0)) : ''
+    }
+    if (semantic === 'review') {
+        return pendingReviewCount.value > 0 ? `${pendingReviewCount.value} 项待评` : ''
+    }
+    if (semantic === 'aftersale') {
+        return aftersaleUnfinishedCount.value > 0
+            ? `${aftersaleUnfinishedCount.value} 条处理中`
+            : ''
+    }
+    if (semantic === 'questionnaire') {
+        return pendingQuestionnaireCount.value > 0
+            ? `${pendingQuestionnaireCount.value} 份待填`
+            : ''
+    }
+    if (semantic === 'schedule') {
+        if (!activeWeddingDate.value) return ''
+        const md = formatMonthDay(activeWeddingDate.value)
+        if (!md) return ''
+        return `${md} ${me.value.wedding?.schedule_locked ? '已锁档' : '待确认'}`
+    }
+    if (semantic === 'settings') {
+        return colorScheme.preference !== 'system' ? colorScheme.label : ''
+    }
+    if (semantic === 'wallet') {
+        return Number(fundingSummary.value?.active_refund_count || 0) > 0 ? '退款中' : ''
+    }
+    if (semantic === 'message') {
+        return unreadTotal.value > 0 ? `${unreadTotal.value} 条未读` : ''
     }
     return ''
 }
@@ -788,7 +1201,7 @@ const serviceRows = computed<MenuRow[]>(() => {
                 label: item.title,
                 icon: resolveServiceIcon(item.key, path, item.title, item.link),
                 sub: item.subtitle,
-                value: serviceValue(item.key),
+                value: serviceValue(item.key, path),
                 path: item.link?.path || '',
                 link: item.link
             }
@@ -805,9 +1218,18 @@ const hasCheckinInServices = computed(() =>
     serviceRows.value.some((r) => resolvedPathOf(r.link, r.path) === ACTIVITY_CHECKIN_PATH)
 )
 
+/** 钱包 / 设置路径常量（装修快捷入口去重、「更多」兜底共用） */
+const WALLET_PATH = '/packages/pkg-user/pages/wallet/wallet'
+const SETTINGS_PATH = '/packages/pkg-user/pages/settings/settings'
+
 /** 装修里已配了「我的钱包」快捷入口时，不再重复塞一条同样的行 */
 const hasWalletInQuickEntry = computed(() =>
-    serviceRows.value.some((r) => r.path === '/packages/pkg-user/pages/wallet/wallet')
+    serviceRows.value.some((r) => resolvedPathOf(r.link, r.path) === WALLET_PATH)
+)
+
+/** 装修里已配了「设置」快捷入口时，不再重复塞一条（正式机已配，无配置环境由「更多」兜底） */
+const hasSettingsInQuickEntry = computed(() =>
+    serviceRows.value.some((r) => resolvedPathOf(r.link, r.path) === SETTINGS_PATH)
 )
 
 /** 装修里已配了「婚礼现场互动」快捷入口时，「更多」不再重复塞一条 */
@@ -873,13 +1295,32 @@ const moreRows = computed<MenuRow[]>(() => {
         })
     }
 
-    rows.push({
+    // 认领 / 加入婚礼：有婚礼摘要时直接带 mode=manage + wedding_id，进入成员管理
+    const claimRow: MenuRow = {
         key: 'wedding-claim',
         label: '认领 / 加入婚礼',
         icon: 'link',
-        sub: weddingSummary.value?.binding_stage === 'bound' ? '已绑定共同婚礼' : '输入伴侣或代办邀请口令',
+        sub:
+            activeWeddingSummary.value?.binding_stage === 'bound'
+                ? '已绑定共同婚礼 · 查看成员'
+                : activeWeddingSummary.value
+                  ? `${activeWeddingSummary.value.binding_stage_text} · 管理或邀请`
+                  : '输入伴侣或代办邀请口令',
         path: '/packages/pkg-wedding/pages/claim/claim'
-    })
+    }
+    if (activeWeddingSummary.value) {
+        claimRow.link = {
+            path: '/packages/pkg-wedding/pages/claim/claim',
+            query: {
+                mode: 'manage',
+                wedding_id: String(activeWeddingSummary.value.id),
+                ...(activeWeddingOrderId.value
+                    ? { order_id: String(activeWeddingOrderId.value) }
+                    : {})
+            }
+        }
+    }
+    rows.push(claimRow)
 
     if (!hasInteractInQuickEntry.value) {
         rows.push({
@@ -896,18 +1337,29 @@ const moreRows = computed<MenuRow[]>(() => {
             key: 'wallet',
             label: '我的钱包',
             icon: 'funds',
-            path: '/packages/pkg-user/pages/wallet/wallet'
+            path: WALLET_PATH
+        })
+    }
+
+    rows.push({
+        key: 'notice',
+        label: '通知与提醒',
+        icon: 'notice',
+        path: '/pages/message/message',
+        badge: unreadTotal.value
+    })
+
+    // 设置兜底：正式机 quick-entry 已配「设置」时不重复；无配置环境也能找到退出登录入口
+    if (!hasSettingsInQuickEntry.value) {
+        rows.push({
+            key: 'settings',
+            label: '设置',
+            icon: 'set',
+            path: SETTINGS_PATH
         })
     }
 
     rows.push(
-        {
-            key: 'notice',
-            label: '通知与提醒',
-            icon: 'notice',
-            path: '/pages/message/message',
-            badge: unreadTotal.value
-        },
         {
             key: 'service',
             label: '客服与帮助',
@@ -926,7 +1378,7 @@ const versionText = computed(() =>
     versionLabel.value ? `${brand.value.name} · ${versionLabel.value}` : brand.value.name
 )
 
-async function load() {
+async function load(silent = false) {
     if (!isLogin.value) {
         me.value = {}
         fallbackUser.value = null
@@ -938,12 +1390,12 @@ async function load() {
         return
     }
     loadUserDecorate()
-    loadingMe.value = true
+    if (!silent) loadingMe.value = true
     meError.value = false
     try {
         me.value = (await getMe()) || {}
         try {
-            uni.setStorageSync('v11_wedding_date', me.value.wedding?.date || '')
+            uni.setStorageSync('v11_wedding_date', activeWeddingDate.value || '')
         } catch {}
         // 旧版 /v2/me 不带 order_stats.refunded：退款中可能残留已完成全额退款的脏数据，
         // 此时静默拉一次 /order/statistics 校正售后格，失败则保留原值
@@ -975,7 +1427,25 @@ async function load() {
     } finally {
         loadingMe.value = false
     }
-    loadCounts()
+
+    // 四维资产：v2/me 已返回 counts（favorite_count / activity_count）时直接消费，不再发全量列表请求；
+    // 仅旧版服务端未返回 counts 时才降级单独取数。
+    const counts = me.value.counts
+    if (counts !== undefined) {
+        favoriteCount.value = typeof counts.favorite_count === 'number' ? counts.favorite_count : null
+        activityCount.value = typeof counts.activity_count === 'number' ? counts.activity_count : null
+    } else {
+        loadCounts()
+    }
+}
+
+/** 下拉刷新：已登录时并行重拉装修配置与主聚合数据；未登录直接收尾 */
+function onRefresh(done: () => void) {
+    if (!isLogin.value) {
+        done()
+        return
+    }
+    Promise.all([loadUserDecorate(true), load(true)]).finally(done)
 }
 
 /** 计数单独取，任一失败只降级该格为「—」，不影响主信息 */
@@ -1010,6 +1480,18 @@ function goProfile() {
 
 function goQuery() {
     navigate({ path: '/pages/query/query' })
+}
+
+function goCustomerService() {
+    navigate({ path: '/pages/customer-service/customer-service' })
+}
+
+function goAbout() {
+    navigate({ path: '/pages/about/about' })
+}
+
+function goReviewList() {
+    navigate({ path: '/packages/pkg-order/pages/review/list' })
 }
 
 /** 订单五格 → 22 屏带筛选状态（22 用 storage 消费，避免 query 与 tab 页冲突） */
@@ -1058,12 +1540,12 @@ function onDashboard() {
     navigate({ path: DASHBOARD_PATH })
 }
 
-onShow(() => load())
+onShow(() => load(Boolean(me.value.user?.id)))
 
 /** tab 再点：滚回顶部 + 静默刷新（跨天后倒计时必须变） */
 onTabItemTap(() => {
     uni.pageScrollTo({ scrollTop: 0, duration: 0 })
-    load()
+    load(true)
 })
 </script>
 
@@ -1110,6 +1592,28 @@ onTabItemTap(() => {
         font-size: var(--fs-md);
         color: var(--c-ink-3);
         text-decoration: underline;
+    }
+
+    &__help {
+        margin-top: var(--sp-7);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: var(--sp-2);
+    }
+
+    &__help-link {
+        font-size: var(--fs-xs);
+        color: var(--c-ink-3);
+        letter-spacing: 0.02em;
+    }
+
+    &__help-dot {
+        width: 6rpx;
+        height: 6rpx;
+        border-radius: var(--r-pill);
+        background: var(--c-ink-3);
+        opacity: 0.5;
     }
 }
 
@@ -1214,7 +1718,31 @@ onTabItemTap(() => {
         letter-spacing: 0.06em;
     }
 
-    /* ---- 真实备婚进度：金色轨 + 里程碑节点（只渲染后端返回的 milestones） ---- */
+    /* ---- 真实备婚进度：5 段独立分段轨 + 里程碑节点（只渲染后端返回的 milestones） ---- */
+    &__top-bar {
+        display: flex;
+        justify-content: flex-end;
+        margin-bottom: var(--sp-2);
+    }
+
+    &__switch {
+        display: inline-flex;
+        align-items: center;
+        gap: 4rpx;
+        min-height: 52rpx;
+        padding: 0 var(--sp-2);
+        border-radius: var(--r-pill);
+        background: var(--c-on-dark-fill-2);
+        border: 1rpx solid var(--c-on-dark-fill-3);
+        color: var(--c-brand-soft);
+    }
+
+    &__switch-text {
+        font-size: var(--fs-xs);
+        color: var(--c-brand-soft);
+        letter-spacing: 0.03em;
+    }
+
     &__progress {
         margin-top: 24rpx;
     }
@@ -1238,19 +1766,28 @@ onTabItemTap(() => {
         color: var(--c-brand-soft);
     }
 
-    &__track {
-        height: 6rpx;
+    &__segs {
+        display: flex;
+        align-items: center;
+        gap: var(--sp-1);
         margin-top: 12rpx;
-        border-radius: var(--r-pill);
-        background: var(--c-on-dark-fill-2);
-        overflow: hidden;
     }
 
-    &__track-fill {
-        height: 100%;
+    &__seg {
+        flex: 1;
+        height: 6rpx;
         border-radius: var(--r-pill);
-        background: var(--c-brand);
-        transition: width 320ms var(--ease-out);
+        background: var(--c-on-dark-fill-2);
+        transition: background 280ms var(--ease-out);
+
+        &.is-done {
+            background: var(--c-brand);
+        }
+
+        &.is-current {
+            background: linear-gradient(90deg, var(--c-brand-soft) 0%, var(--c-on-dark-fill-3) 100%);
+            animation: seg-breathe 2.4s ease-in-out infinite;
+        }
     }
 
     &__steps {
@@ -1296,8 +1833,20 @@ onTabItemTap(() => {
         line-height: var(--lh-tight);
     }
 
+    &__step-date {
+        font-family: var(--font-serif);
+        font-size: var(--fs-16);
+        color: var(--c-on-dark-2);
+        letter-spacing: 0.02em;
+        line-height: var(--lh-none);
+        white-space: nowrap;
+        opacity: 0.7;
+    }
+
     &__step.is-done &__step-label,
-    &__step.is-current &__step-label {
+    &__step.is-current &__step-label,
+    &__step.is-done &__step-date,
+    &__step.is-current &__step-date {
         color: var(--c-brand-soft);
     }
 
@@ -1307,6 +1856,18 @@ onTabItemTap(() => {
         justify-content: space-between;
         margin-top: 23rpx;
         gap: var(--sp-2);
+    }
+
+    &__foot-todo {
+        display: inline-flex;
+        align-items: center;
+        gap: 4rpx;
+        min-width: 0;
+        color: var(--c-on-dark-2);
+
+        &--tappable {
+            min-height: 56rpx;
+        }
     }
 
     &__foot-text {
@@ -1499,6 +2060,10 @@ onTabItemTap(() => {
     margin: 18rpx 24rpx 0;
     padding: 16rpx 0 20rpx;
     border-top: 1rpx solid var(--c-line);
+
+    &--sk {
+        pointer-events: none;
+    }
 }
 
 .order-cell {
@@ -1509,6 +2074,20 @@ onTabItemTap(() => {
     gap: 12rpx;
     min-height: 88rpx;
     padding: 4rpx 0;
+
+    &__sk-ic {
+        width: 40rpx;
+        height: 40rpx;
+        border-radius: var(--r-xs);
+        background: var(--c-surface-2);
+    }
+
+    &__sk-label {
+        width: 44rpx;
+        height: 20rpx;
+        border-radius: var(--r-xs);
+        background: var(--c-surface-2);
+    }
 
     &__ic {
         position: relative;
@@ -1584,6 +2163,24 @@ onTabItemTap(() => {
     }
 }
 
+/* 待评价轻量引导条：贴在订单五格下方 */
+.order-tip {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0 24rpx 22rpx;
+    padding: 16rpx var(--sp-2);
+    border-radius: var(--r-sm);
+    background: var(--c-brand-bg);
+    border: 1rpx solid var(--c-primary-border);
+
+    &__text {
+        font-size: var(--fs-xs);
+        color: var(--c-brand-text);
+        letter-spacing: 0.02em;
+    }
+}
+
 /* ---------------- 纵向列表 ---------------- */
 .rows {
     padding: 0 29rpx; /* 设计稿 15px */
@@ -1641,8 +2238,15 @@ onTabItemTap(() => {
         flex: 1;
         min-width: 0;
         display: flex;
+        flex-direction: column;
+        gap: 4rpx;
+    }
+
+    &__head {
+        display: flex;
         align-items: center;
-        gap: 13rpx;
+        gap: 12rpx;
+        min-width: 0;
     }
 
     &__label {
@@ -1652,8 +2256,10 @@ onTabItemTap(() => {
     }
 
     &__sub {
+        display: block;
         font-size: var(--fs-xs);
         color: var(--c-ink-3);
+        line-height: var(--lh-tight);
     }
 
     /* 工作人员金标：身份提示，不是状态 */
@@ -1713,5 +2319,125 @@ onTabItemTap(() => {
     font-size: var(--fs-xs);
     letter-spacing: 0.2em;
     color: var(--c-ink-3);
+}
+
+@keyframes seg-breathe {
+    0%,
+    100% {
+        opacity: 1;
+    }
+    50% {
+        opacity: 0.55;
+    }
+}
+
+/* ---------------- 切换场次抽屉 ---------------- */
+.wsel {
+    display: flex;
+    flex-direction: column;
+    padding-top: var(--sp-1);
+
+    &__item {
+        display: flex;
+        align-items: center;
+        gap: var(--sp-2);
+        padding: var(--sp-3) var(--sp-2);
+        border-radius: var(--r-16);
+        border: 1rpx solid transparent;
+
+        & + & {
+            margin-top: var(--sp-1);
+        }
+
+        &.is-on {
+            background: var(--c-brand-bg);
+            border-color: var(--c-primary-border);
+        }
+    }
+
+    &__main {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 4rpx;
+    }
+
+    &__title {
+        font-size: var(--fs-md);
+        font-weight: var(--fw-semibold);
+        color: var(--c-ink);
+    }
+
+    &__meta {
+        font-size: var(--fs-xs);
+        color: var(--c-ink-3);
+        font-family: var(--font-serif);
+    }
+
+    &__stage {
+        flex: none;
+        font-size: var(--fs-xs);
+        color: var(--c-brand-text);
+    }
+}
+
+/* ---------------- 待确认事项抽屉 ---------------- */
+.tdl {
+    display: flex;
+    flex-direction: column;
+    padding-top: var(--sp-1);
+
+    &__item {
+        display: flex;
+        align-items: center;
+        gap: var(--sp-2);
+        padding: var(--sp-3) 0;
+        border-bottom: 1rpx solid var(--c-line);
+        color: var(--c-ink-3);
+
+        &:last-child {
+            border-bottom: 0;
+        }
+    }
+
+    &__ic {
+        width: 60rpx;
+        height: 60rpx;
+        flex: none;
+        border-radius: var(--r-16);
+        background: var(--c-surface-2);
+        color: var(--c-brand-text);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    &__txt {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 4rpx;
+    }
+
+    &__label {
+        font-size: var(--fs-md);
+        font-weight: var(--fw-medium);
+        color: var(--c-ink);
+    }
+
+    &__sub {
+        font-size: var(--fs-xs);
+        color: var(--c-ink-3);
+    }
+
+    &__empty {
+        display: block;
+        padding: var(--sp-6) 0;
+        text-align: center;
+        font-size: var(--fs-xs);
+        color: var(--c-ink-3);
+    }
 }
 </style>

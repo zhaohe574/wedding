@@ -32,6 +32,9 @@
                     status="empty"
                     empty-text="暂未找到共同婚礼"
                     desc="如果你有伴侣或代办人发来的邀请口令，可切换到「口令认领」加入"
+                    :show-action="true"
+                    action-text="去输入邀请口令"
+                    @action="switchToClaimInput"
                 />
 
                 <!-- 子页 A3：8.3 解除伴侣关系 / 退出筹备告知 -->
@@ -163,6 +166,9 @@
                                     :block="false"
                                     @click="copyInviteCode(createdCode)"
                                 />
+                                <!-- #ifdef MP-WEIXIN -->
+                                <button class="claim__share-btn press-spring" open-type="share">转发给对方</button>
+                                <!-- #endif -->
                             </view>
                         </view>
                     </base-card>
@@ -226,6 +232,9 @@
                             <view class="claim__code-ops">
                                 <base-button text="复制口令" variant="ink" size="sm" :block="false" @click="copyInviteCode(pendingManagedCode)" />
                                 <base-button text="撤销邀请" variant="ghost" size="sm" :block="false" :loading="submitting" @click="handleRevokeInvite" />
+                                <!-- #ifdef MP-WEIXIN -->
+                                <button class="claim__share-btn press-spring" open-type="share">转发给对方</button>
+                                <!-- #endif -->
                             </view>
                         </view>
                     </base-card>
@@ -263,7 +272,7 @@
 
             <!-- ==================== 模式 B：邀请卡脱敏预览与认领 ==================== -->
             <template v-else>
-                <base-card v-if="!activeCode || showCodeInput">
+                <base-card v-if="!activeCode || showCodeInput || !!loadError">
                     <text class="claim__sec-title">输入婚礼邀请口令</text>
                     <text class="claim__sec-desc">
                         粘贴来自伴侣、代办人或顾问发来的邀请口令，核对婚期与身份后本人确认加入。
@@ -271,6 +280,9 @@
                     <view class="claim__input-row">
                         <base-input v-model="manualCode" placeholder="请输入邀请口令" :maxlength="32" />
                         <base-button text="查看邀请" variant="ink" size="md" :loading="loading" @click="submitManualCode" />
+                    </view>
+                    <view class="claim__paste hit-88" hover-class="is-pressed" @tap="pasteInviteCode">
+                        <text class="claim__paste-t">从剪贴板粘贴</text>
                     </view>
                 </base-card>
 
@@ -298,6 +310,14 @@
                             <text class="claim__inviter">
                                 由 {{ preview.inviter_name || '对方' }}（{{ preview.inviter_role_label || '发起人' }}）发出
                             </text>
+                        </view>
+                        <view
+                            v-if="!showCodeInput"
+                            class="claim__switch-code hit-88"
+                            hover-class="is-pressed"
+                            @tap="reopenCodeInput"
+                        >
+                            <text class="claim__switch-code-t">更换其他邀请口令</text>
                         </view>
                     </base-card>
 
@@ -653,6 +673,32 @@ async function handleConfirmUnbind() {
     }
 }
 
+function switchToClaimInput() {
+    pageMode.value = 'claim'
+    showCodeInput.value = true
+}
+
+function reopenCodeInput() {
+    showCodeInput.value = true
+    manualCode.value = activeCode.value
+}
+
+function pasteInviteCode() {
+    uni.getClipboardData({
+        success: (res: any) => {
+            const text = String(res?.data || '').trim()
+            if (!text) {
+                toast.info('剪贴板暂无内容')
+                return
+            }
+            manualCode.value = text
+        },
+        fail: () => {
+            toast.info('未能读取剪贴板')
+        }
+    })
+}
+
 function copyInviteCode(code: string) {
     uni.setClipboardData({
         data: code,
@@ -860,7 +906,46 @@ onShareAppMessage(() => {
 .claim__code-head { display: flex; align-items: center; justify-content: space-between; }
 .claim__code-title { font-size: var(--fs-md); font-weight: var(--fw-semibold); color: var(--c-ink); }
 .claim__code-val { font-size: var(--fs-md); font-weight: var(--fw-semibold); color: var(--c-brand-text); letter-spacing: 2rpx; }
-.claim__code-ops { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
+.claim__code-ops { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
+.claim__share-btn {
+    margin: 0;
+    padding: 0 var(--sp-3);
+    height: 64rpx;
+    line-height: 1;
+    border-radius: var(--r-pill);
+    background: var(--c-brand-bg);
+    color: var(--c-brand-text);
+    border: 1rpx solid var(--c-primary-border);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-medium);
+    box-sizing: border-box;
+    &::after { border: none; }
+}
+.claim__paste {
+    margin-top: var(--sp-2);
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+}
+.claim__paste-t {
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-medium);
+    color: var(--c-brand-text);
+}
+.claim__switch-code {
+    margin-top: var(--sp-2);
+    display: flex;
+    align-items: center;
+    width: 100%;
+}
+.claim__switch-code-t {
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-medium);
+    color: var(--c-brand-text);
+}
 .claim__links { display: flex; flex-direction: column; }
 .claim__link-row {
     display: flex; align-items: center; justify-content: space-between; padding: var(--sp-2) 0;
