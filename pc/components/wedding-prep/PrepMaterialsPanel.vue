@@ -951,12 +951,14 @@ function submitNew() {
 .m-row {
     display: grid;
     grid-template-columns:
-        34px 120px minmax(140px, 1.2fr) 76px 54px 112px 104px minmax(120px, 0.9fr)
-        104px 96px 112px 108px 104px;
+        28px 92px minmax(116px, 1.15fr) 64px 48px 98px 104px minmax(128px, 1.2fr)
+        86px 106px 102px 88px 116px;
     align-items: center;
-    gap: 8px 10px;
-    min-width: 1320px;
-    padding: 0 14px;
+    gap: 8px;
+    width: 100%;
+    min-width: 1296px;
+    box-sizing: border-box;
+    padding: 0 12px;
 }
 
 .m-head {
@@ -966,6 +968,14 @@ function submitNew() {
     font-size: 11px;
     color: var(--c-ink-3);
     letter-spacing: 0.04em;
+}
+
+.m-head > span {
+    white-space: nowrap;
+}
+
+.m-head > span:last-child {
+    text-align: right;
 }
 
 .m-row {
@@ -1004,8 +1014,24 @@ function submitNew() {
     flex-wrap: wrap;
 }
 
+.m-cell :deep(.el-select),
+.m-cell :deep(.el-input) {
+    width: 100%;
+    min-width: 0;
+}
+
+.m-cell :deep(.el-select__wrapper) {
+    min-width: 0;
+    box-sizing: border-box;
+}
+
 .m-cell--check {
     justify-content: center;
+}
+
+.m-cell--check :deep(.el-checkbox) {
+    margin-right: 0;
+    height: 24px;
 }
 
 .m-cell--flag {
@@ -1015,6 +1041,12 @@ function submitNew() {
 .m-cell--actions {
     justify-content: flex-end;
     flex-wrap: nowrap;
+    gap: 6px;
+}
+
+.m-cell--actions .btn {
+    height: 26px;
+    padding: 0 8px;
 }
 
 .m-text {

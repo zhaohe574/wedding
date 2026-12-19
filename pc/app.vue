@@ -15,11 +15,37 @@ const appStore = useAppStore()
 const websiteConfig = computed(() => appStore.getWebsiteConfig || {})
 const statisticsConfig = computed(() => appStore.getSiteStatistics || {})
 
-// 全局默认 head：使用响应式 getter，确保站点配置异步就绪后及时更新，并始终提供 favicon 兜底。
+const resolveIconType = (href: string): string | undefined => {
+    const cleanPath = href.split(/[?#]/)[0].toLowerCase()
+    if (cleanPath.endsWith('.ico')) return 'image/x-icon'
+    if (cleanPath.endsWith('.png')) return 'image/png'
+    if (cleanPath.endsWith('.webp')) return 'image/webp'
+    if (cleanPath.endsWith('.svg')) return 'image/svg+xml'
+    if (cleanPath.endsWith('.jpg') || cleanPath.endsWith('.jpeg')) {
+        return 'image/jpeg'
+    }
+    if (cleanPath.endsWith('.gif')) return 'image/gif'
+    return undefined
+}
+
+// 全局默认 head：使用响应式 getter，确保站点配置异步就绪后及时更新，并通过固定 id 原地替换 favicon。
 useHead(() => {
     const meta: Array<{ name: string; content: string }> = []
-    const link: Array<{ rel: string; href: string }> = [
-        { rel: 'icon', href: websiteConfig.value.pc_ico || '/pc/favicon.ico' }
+    const faviconHref =
+        String(websiteConfig.value.pc_ico || '').trim() || '/pc/favicon.ico'
+    const faviconType = resolveIconType(faviconHref)
+    const link: Array<{
+        id: string
+        rel: string
+        href: string
+        type?: string
+    }> = [
+        {
+            id: 'pc-favicon',
+            rel: 'icon',
+            href: faviconHref,
+            ...(faviconType ? { type: faviconType } : {})
+        }
     ]
     const script: Array<{ type: string; innerHTML: string }> = []
 

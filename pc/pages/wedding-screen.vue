@@ -266,8 +266,7 @@ import ScreenConsoleDrawer from '~/components/wedding-screen/ScreenConsoleDrawer
 definePageMeta({ layout: 'blank' })
 useHead({
     title: '婚礼现场大屏 · 导播主控台',
-    meta: [{ name: 'color-scheme', content: 'dark' }],
-    link: [{ rel: 'icon', href: '/pc/favicon.ico' }]
+    meta: [{ name: 'color-scheme', content: 'dark' }]
 })
 
 interface ApiEnvelope<T> {

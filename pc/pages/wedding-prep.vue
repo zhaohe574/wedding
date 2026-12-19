@@ -1080,7 +1080,7 @@ onBeforeUnmount(() => {
 }
 
 .prep-main {
-    max-width: 1360px;
+    max-width: 1520px;
     margin: 0 auto;
     padding: 22px 28px 56px;
 }
