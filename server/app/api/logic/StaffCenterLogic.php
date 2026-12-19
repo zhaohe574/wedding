@@ -17,6 +17,7 @@ use app\common\model\order\Order;
 use app\common\model\order\OrderChange;
 use app\common\model\order\OrderLog;
 use app\common\model\order\OrderItem;
+use app\common\model\order\OrderItemAddon;
 use app\common\model\order\Payment;
 use app\common\model\order\Refund;
 use app\common\model\package\PackageBooking;
@@ -125,6 +126,32 @@ class StaffCenterLogic extends BaseLogic
         $data = StaffBadgeService::injectBadgesAndTeamToRow($data, 'id', true);
 
         return $data;
+    }
+
+    /**
+     * @notes 获取服务人员头部职业摘要（供 v2/me 使用）
+     */
+    public static function getProfileBrief(int $userId): ?array
+    {
+        $staffId = self::getStaffId($userId);
+        if ($staffId <= 0) {
+            return null;
+        }
+
+        $staff = Staff::where('id', $staffId)
+            ->where('delete_time', null)
+            ->field('id, name, category_id')
+            ->append(['category_name'])
+            ->find();
+        if (!$staff) {
+            return null;
+        }
+
+        return [
+            'staff_id' => (int)$staff->id,
+            'name' => (string)($staff->name ?? ''),
+            'category_name' => (string)($staff->category_name ?? ''),
+        ];
     }
 
     /**
@@ -379,6 +406,8 @@ class StaffCenterLogic extends BaseLogic
                 $orderTable . '.create_time',
                 $orderTable . '.order_type',
                 $orderTable . '.user_id',
+                $orderTable . '.source',
+                $orderTable . '.pay_deadline_time',
             ])
             ->order($orderTable . '.id', 'desc')
             ->limit(5)
@@ -1625,6 +1654,9 @@ class StaffCenterLogic extends BaseLogic
             'pending_service_orders' => $pendingServiceOrders,
             'manual_schedules' => $manualSchedules,
             'pending_waitlist_count' => self::getPendingWaitlistCount($staffId),
+            'today' => date('Y-m-d'),
+            'server_now' => time(),
+            'month_orders' => self::getScheduleMonthOrders($staffId, $year, $month),
         ];
     }
 
@@ -1926,6 +1958,112 @@ class StaffCenterLogic extends BaseLogic
     }
 
     /**
+     * @notes 获取档期月历当月全部占档/历史订单摘要（含已完结，供前端识别稀疏可约日/过期锁/历史订单）
+     * @param int $staffId
+     * @param int $year
+     * @param int $month
+     * @return array
+     */
+    private static function getScheduleMonthOrders(int $staffId, int $year, int $month): array
+    {
+        $startDate = sprintf('%04d-%02d-01', $year, $month);
+        $endDate = date('Y-m-t', strtotime($startDate));
+
+        $rows = OrderItem::alias('oi')
+            ->leftJoin('order o', 'o.id = oi.order_id')
+            ->field([
+                'oi.order_id',
+                'oi.package_name',
+                'oi.item_type',
+                'oi.service_date',
+                'o.is_paused', 'o.pay_status', 'o.paid_amount', 'o.balance_amount', 'o.balance_paid',
+                'o.deposit_amount', 'o.deposit_paid', 'o.complete_time', 'o.pay_voucher', 'o.pay_voucher_status',
+                'o.order_sn', 'o.order_status', 'o.order_type', 'o.source', 'o.user_id',
+                'o.contact_name', 'o.contact_mobile',
+                'o.service_province', 'o.service_city', 'o.service_district', 'o.service_address',
+                'o.total_amount', 'o.pay_amount', 'o.discount_amount', 'o.admin_remark', 'o.user_remark',
+            ])
+            ->where('oi.staff_id', $staffId)
+            ->whereIn('oi.item_type', self::getStaffStatItemTypes())
+            ->where('oi.item_status', '<>', OrderItem::STATUS_CANCELLED)
+            ->whereBetween('oi.service_date', [$startDate, $endDate])
+            ->whereNull('o.delete_time')
+            ->where(function ($query) {
+                self::applyEffectiveScheduleOrderStatusWhere($query);
+            })
+            ->order('oi.service_date', 'asc')
+            ->order('oi.order_id', 'asc')
+            ->select()
+            ->toArray();
+
+        $grouped = [];
+        $ordersById = [];
+        $receipts = \app\common\service\OrderReceiptService::pendingMap(array_column($rows, 'order_id'));
+        foreach ($rows as $row) {
+            $groupKey = (string)$row['service_date'] . '#' . (int)$row['order_id'];
+            if (!isset($grouped[$groupKey])) {
+                $orderType = (int)($row['order_type'] ?? Order::TYPE_NORMAL);
+                $isCommercial = Order::isCommercialOrderType($orderType);
+                $grouped[$groupKey] = Order::tracks($row + ['receipt_pending' => !empty($receipts[$row['order_id']])]) + [
+                    'order_id' => (int)$row['order_id'],
+                    'order_sn' => (string)($row['order_sn'] ?? ''),
+                    'service_date' => (string)($row['service_date'] ?? ''),
+                    'contact_name' => (string)($row['contact_name'] ?? ''),
+                    'contact_mobile' => (string)($row['contact_mobile'] ?? ''),
+                    'service_address' => (string)($row['service_address'] ?? ''),
+                    'service_province' => trim((string)($row['service_province'] ?? '')),
+                    'service_city' => trim((string)($row['service_city'] ?? '')),
+                    'service_district' => trim((string)($row['service_district'] ?? '')),
+                    'package_names' => [],
+                    'item_count' => 0,
+                    'order_status' => (int)($row['order_status'] ?? Order::STATUS_PENDING_SERVICE),
+                    'order_status_desc' => self::getStatusDesc((int)($row['order_status'] ?? Order::STATUS_PENDING_SERVICE)),
+                    'can_staff_start' => 0,
+                    'order_type' => $orderType,
+                    'order_type_desc' => Order::getOrderTypeText($orderType),
+                    'is_commercial' => $isCommercial,
+                    'is_temp_customer' => !$isCommercial && (int)($row['user_id'] ?? 0) === 0,
+                ];
+                $ordersById[(int)$row['order_id']] = $row;
+            }
+            if ((int)$row['item_type'] === OrderItem::TYPE_SERVICE && !$row['is_paused']
+                && (int)$row['order_status'] === Order::STATUS_PENDING_SERVICE) {
+                $grouped[$groupKey]['can_staff_start'] = 1;
+            }
+            $packageName = trim((string)($row['package_name'] ?? ''));
+            if ($packageName !== '' && !in_array($packageName, $grouped[$groupKey]['package_names'], true)) {
+                $grouped[$groupKey]['package_names'][] = $packageName;
+            }
+            $grouped[$groupKey]['item_count']++;
+        }
+
+        $staffPayMap = self::computeStaffPayMap($staffId, $ordersById);
+        $result = [];
+        foreach ($grouped as $item) {
+            $orderId = (int)$item['order_id'];
+            $serviceDate = (string)$item['service_date'];
+            $packageNames = $item['package_names'];
+            $packageSummary = empty($packageNames)
+                ? '待确认服务内容'
+                : implode('、', array_slice($packageNames, 0, 2))
+                    . (count($packageNames) > 2 ? ' 等 ' . count($packageNames) . ' 项' : '');
+            unset($item['package_names']);
+            $staffPay = round((float)($staffPayMap[$orderId] ?? 0), 2);
+            $item['package_summary'] = $packageSummary;
+            $item['staff_pay_amount'] = $staffPay;
+            $item['venue_text'] = self::resolveScheduleVenueText(
+                (string)($item['service_address'] ?? ''),
+                (string)($item['service_city'] ?? ''),
+                (string)($item['service_district'] ?? ''),
+                $packageSummary
+            );
+            $result[] = $item;
+        }
+
+        return $result;
+    }
+
+    /**
      * @notes 构建档期页月度汇总
      * @param int $year
      * @param int $month
@@ -2110,6 +2248,473 @@ class StaffCenterLogic extends BaseLogic
         return ['year' => $year, 'data' => $rows, 'total' => $total, 'current_page' => $page,
             'last_page' => max(1, (int)ceil($total / $pageSize)), 'per_page' => $pageSize,
             'date_markers' => $dates];
+    }
+
+    /**
+     * @notes 全年档期列表（有效订单 + 商单 + 历史线下档期，按月分组与预估收入）
+     */
+    public static function scheduleYearList(int $userId, array $params = []): array
+    {
+        $staff = Staff::where('user_id', $userId)->find();
+        if (!$staff) {
+            self::setError('未绑定服务人员');
+            return [];
+        }
+        $staffId = (int)$staff->id;
+
+        $year = (int)($params['year'] ?? date('Y'));
+        if ($year < 1970 || $year > 2100) {
+            $year = (int)date('Y');
+        }
+        $bizScope = trim((string)($params['biz_scope'] ?? 'all'));
+        if (!in_array($bizScope, ['all', 'normal', 'commercial'], true)) {
+            $bizScope = 'all';
+        }
+        $today = date('Y-m-d');
+        $startDate = sprintf('%04d-01-01', $year);
+        $endDate = sprintf('%04d-12-31', $year);
+
+        $entries = [];
+
+        $rows = OrderItem::alias('oi')
+            ->leftJoin('order o', 'o.id = oi.order_id')
+            ->field([
+                'oi.order_id', 'oi.package_name', 'oi.service_date',
+                'o.order_sn', 'o.order_status', 'o.order_type', 'o.source', 'o.user_id',
+                'o.contact_name', 'o.contact_mobile',
+                'o.service_province', 'o.service_city', 'o.service_district', 'o.service_address',
+                'o.total_amount', 'o.pay_amount', 'o.discount_amount', 'o.deposit_amount',
+                'o.paid_amount', 'o.deposit_paid', 'o.balance_paid', 'o.pay_status',
+                'o.admin_remark', 'o.user_remark',
+            ])
+            ->where('oi.staff_id', $staffId)
+            ->whereIn('oi.item_type', self::getStaffStatItemTypes())
+            ->where('oi.item_status', '<>', OrderItem::STATUS_CANCELLED)
+            ->whereBetween('oi.service_date', [$startDate, $endDate])
+            ->whereNull('o.delete_time')
+            ->where(function ($query) {
+                self::applyEffectiveScheduleOrderStatusWhere($query);
+            });
+        if ($bizScope === 'commercial') {
+            $rows->where('o.order_type', Order::TYPE_COMMERCIAL);
+        } elseif ($bizScope === 'normal') {
+            $rows->where('o.order_type', '<>', Order::TYPE_COMMERCIAL);
+        }
+        $rows = $rows->order('oi.service_date', 'asc')->order('oi.order_id', 'asc')->select()->toArray();
+
+        $grouped = [];
+        $ordersById = [];
+        foreach ($rows as $row) {
+            $orderId = (int)$row['order_id'];
+            $serviceDate = (string)($row['service_date'] ?? '');
+            if ($serviceDate === '') {
+                continue;
+            }
+            $groupKey = $serviceDate . '#' . $orderId;
+            if (!isset($grouped[$groupKey])) {
+                $grouped[$groupKey] = [
+                    'row' => $row,
+                    'package_names' => [],
+                ];
+                $ordersById[$orderId] = $row;
+            }
+            $packageName = trim((string)($row['package_name'] ?? ''));
+            if ($packageName !== '' && !in_array($packageName, $grouped[$groupKey]['package_names'], true)) {
+                $grouped[$groupKey]['package_names'][] = $packageName;
+            }
+        }
+
+        $staffPayMap = self::computeStaffPayMap($staffId, $ordersById);
+        foreach ($grouped as $groupKey => $group) {
+            $row = $group['row'];
+            $orderId = (int)$row['order_id'];
+            $serviceDate = (string)$row['service_date'];
+            $orderStatus = (int)($row['order_status'] ?? Order::STATUS_PENDING_SERVICE);
+            $orderType = (int)($row['order_type'] ?? Order::TYPE_NORMAL);
+            $isCommercial = Order::isCommercialOrderType($orderType);
+            $packageNames = $group['package_names'];
+            $packageSummary = empty($packageNames)
+                ? '待确认服务内容'
+                : implode('、', array_slice($packageNames, 0, 2))
+                    . (count($packageNames) > 2 ? ' 等 ' . count($packageNames) . ' 项' : '');
+            $staffPay = $staffPayMap[$orderId] ?? 0.0;
+            $serviceAddress = trim((string)($row['service_address'] ?? ''));
+            $serviceCity = trim((string)($row['service_city'] ?? ''));
+            $serviceDistrict = trim((string)($row['service_district'] ?? ''));
+            $remark = trim((string)($row['admin_remark'] ?? ''));
+            if ($remark === '') {
+                $remark = trim((string)($row['user_remark'] ?? ''));
+            }
+            $entries[] = [
+                'uid' => 'order-' . $orderId . '-' . $serviceDate,
+                'kind' => $isCommercial ? 'commercial' : 'order',
+                'order_id' => $orderId,
+                'manual_schedule_id' => 0,
+                'order_sn' => (string)($row['order_sn'] ?? ''),
+                'service_date' => $serviceDate,
+                'month' => (int)substr($serviceDate, 5, 2),
+                'day' => (int)substr($serviceDate, 8, 2),
+                'order_status' => $orderStatus,
+                'status_label' => self::resolveScheduleOrderStatusLabel($orderStatus),
+                'tag_label' => $isCommercial ? '商单' : ($orderStatus === Order::STATUS_PENDING_PAY ? '预占' : '婚庆'),
+                'is_commercial' => $isCommercial,
+                'is_reserved' => $orderStatus === Order::STATUS_PENDING_PAY,
+                'is_past' => $serviceDate < $today,
+                'venue_text' => self::resolveScheduleVenueText($serviceAddress, $serviceCity, $serviceDistrict, $packageSummary),
+                'region_text' => self::resolveScheduleVenueText('', $serviceCity, $serviceDistrict, ''),
+                'service_title' => $packageSummary,
+                'customer_name' => trim((string)($row['contact_name'] ?? '')),
+                'amount' => round($staffPay, 2),
+                'has_amount' => $staffPay > 0,
+                'remark' => $remark,
+            ];
+        }
+
+        if ($bizScope !== 'commercial') {
+            $manualRows = ManualSchedule::where('staff_id', $staffId)
+                ->whereBetween('schedule_date', [$startDate, $endDate])
+                ->whereIn('status', [ManualSchedule::STATUS_PENDING, ManualSchedule::STATUS_COMPLETED])
+                ->order('schedule_date', 'asc')
+                ->order('id', 'asc')
+                ->select()
+                ->toArray();
+            foreach ($manualRows as $manual) {
+                $manualId = (int)$manual['id'];
+                $scheduleDate = (string)($manual['schedule_date'] ?? '');
+                if ($scheduleDate === '') {
+                    continue;
+                }
+                $status = (int)($manual['status'] ?? ManualSchedule::STATUS_PENDING);
+                $serviceName = trim((string)($manual['service_name'] ?? ''));
+                $regionName = trim((string)($manual['region_name'] ?? ''));
+                $serviceAddress = trim((string)($manual['service_address'] ?? ''));
+                $venueText = $serviceAddress !== ''
+                    ? $serviceAddress
+                    : ($regionName !== '' ? $regionName : ($serviceName !== '' ? $serviceName : '线下档期'));
+                $entries[] = [
+                    'uid' => 'manual-' . $manualId . '-' . $scheduleDate,
+                    'kind' => 'manual',
+                    'order_id' => 0,
+                    'manual_schedule_id' => $manualId,
+                    'order_sn' => '',
+                    'service_date' => $scheduleDate,
+                    'month' => (int)substr($scheduleDate, 5, 2),
+                    'day' => (int)substr($scheduleDate, 8, 2),
+                    'order_status' => $status,
+                    'status_label' => $status === ManualSchedule::STATUS_COMPLETED ? '已完成' : '待履约',
+                    'tag_label' => '线下',
+                    'is_commercial' => false,
+                    'is_reserved' => $status === ManualSchedule::STATUS_PENDING,
+                    'is_past' => $scheduleDate < $today,
+                    'venue_text' => $venueText,
+                    'region_text' => $regionName,
+                    'service_title' => $serviceName !== '' ? $serviceName : '线下档期',
+                    'customer_name' => trim((string)($manual['customer_name'] ?? '')),
+                    'amount' => 0.0,
+                    'has_amount' => false,
+                    'remark' => trim((string)($manual['remark'] ?? '')),
+                ];
+            }
+        }
+
+        $groups = self::buildScheduleYearGroups($year, $today, $entries);
+
+        $currentYear = (int)date('Y');
+        $yearSet = [$currentYear - 1 => true, $currentYear => true, $currentYear + 1 => true];
+        $orderYears = OrderItem::alias('oi')
+            ->leftJoin('order o', 'o.id = oi.order_id')
+            ->where('oi.staff_id', $staffId)
+            ->whereIn('oi.item_type', self::getStaffStatItemTypes())
+            ->where('oi.item_status', '<>', OrderItem::STATUS_CANCELLED)
+            ->whereNull('o.delete_time')
+            ->where(function ($query) {
+                self::applyEffectiveScheduleOrderStatusWhere($query);
+            })
+            ->whereNotNull('oi.service_date')
+            ->fieldRaw('DISTINCT YEAR(oi.service_date) AS y')
+            ->select()
+            ->toArray();
+        foreach ($orderYears as $orderYearRow) {
+            $yearSet[(int)($orderYearRow['y'] ?? 0)] = true;
+        }
+        $manualYears = ManualSchedule::where('staff_id', $staffId)
+            ->where('status', '<>', ManualSchedule::STATUS_CANCELLED)
+            ->whereNotNull('schedule_date')
+            ->fieldRaw('DISTINCT YEAR(schedule_date) AS y')
+            ->select()
+            ->toArray();
+        foreach ($manualYears as $manualYearRow) {
+            $yearSet[(int)($manualYearRow['y'] ?? 0)] = true;
+        }
+        $availableYears = [];
+        foreach (array_keys($yearSet) as $y) {
+            $y = (int)$y;
+            if ($y >= 1970 && $y <= 2100) {
+                $availableYears[] = $y;
+            }
+        }
+        sort($availableYears);
+        $availableYears = array_values(array_unique($availableYears));
+
+        $categoryName = trim((string)($staff->category_name ?? ''));
+        if ($categoryName === '') {
+            $categoryId = (int)($staff->getData('category_id') ?? 0);
+            if ($categoryId > 0) {
+                $category = ServiceCategory::where('id', $categoryId)->field('id, name')->find();
+                $categoryName = $category ? (string)$category->name : '';
+            }
+        }
+        $mobile = $staff->getData('mobile_full') ?: $staff->getData('mobile');
+
+        return [
+            'year' => $year,
+            'biz_scope' => $bizScope,
+            'today' => $today,
+            'server_now' => time(),
+            'staff' => [
+                'id' => $staffId,
+                'name' => (string)($staff->name ?? ''),
+                'avatar' => (string)($staff->avatar ?? ''),
+                'category_name' => $categoryName,
+                'mobile' => (string)($mobile ?? ''),
+            ],
+            'months' => $groups['months'],
+            'summary' => $groups['summary'],
+            'available_years' => $availableYears,
+        ];
+    }
+
+    /**
+     * @notes 按月分组并汇总全年档期条目（纯函数，便于回归测试）
+     */
+    public static function buildScheduleYearGroups(int $year, string $today, array $entries): array
+    {
+        $normalized = [];
+        foreach ($entries as $entry) {
+            if (!is_array($entry)) {
+                continue;
+            }
+            $serviceDate = trim((string)($entry['service_date'] ?? ''));
+            if ($serviceDate === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $serviceDate)) {
+                continue;
+            }
+            $entry['service_date'] = $serviceDate;
+            $entry['month'] = (int)substr($serviceDate, 5, 2);
+            $entry['day'] = (int)substr($serviceDate, 8, 2);
+            $entry['kind'] = (string)($entry['kind'] ?? 'order');
+            $entry['amount'] = round((float)($entry['amount'] ?? 0), 2);
+            $entry['has_amount'] = !empty($entry['has_amount']);
+            $entry['order_id'] = (int)($entry['order_id'] ?? 0);
+            $entry['manual_schedule_id'] = (int)($entry['manual_schedule_id'] ?? 0);
+            $normalized[] = $entry;
+        }
+
+        $kindRank = static function (string $kind): int {
+            if ($kind === 'manual') {
+                return 1;
+            }
+            if ($kind === 'commercial') {
+                return 2;
+            }
+            return 0;
+        };
+        usort($normalized, static function (array $a, array $b) use ($kindRank): int {
+            $dateCmp = strcmp($a['service_date'], $b['service_date']);
+            if ($dateCmp !== 0) {
+                return $dateCmp;
+            }
+            $rankCmp = $kindRank($a['kind']) <=> $kindRank($b['kind']);
+            if ($rankCmp !== 0) {
+                return $rankCmp;
+            }
+            $idCmp = $a['order_id'] <=> $b['order_id'];
+            if ($idCmp !== 0) {
+                return $idCmp;
+            }
+            return $a['manual_schedule_id'] <=> $b['manual_schedule_id'];
+        });
+
+        $monthBuckets = [];
+        $summary = [
+            'total_count' => 0,
+            'normal_count' => 0,
+            'commercial_count' => 0,
+            'manual_count' => 0,
+            'upcoming_count' => 0,
+            'total_income' => 0.0,
+            'active_months' => 0,
+        ];
+        foreach ($normalized as $entry) {
+            $m = $entry['month'];
+            if (!isset($monthBuckets[$m])) {
+                $monthBuckets[$m] = [
+                    'month' => $m,
+                    'label' => $m . '月',
+                    'order_count' => 0,
+                    'normal_count' => 0,
+                    'commercial_count' => 0,
+                    'manual_count' => 0,
+                    'income' => 0.0,
+                    'items' => [],
+                ];
+            }
+            $amount = $entry['has_amount'] ? $entry['amount'] : 0.0;
+            $isCommercial = $entry['kind'] === 'commercial';
+            $isManual = $entry['kind'] === 'manual';
+            if ($isManual) {
+                $monthBuckets[$m]['manual_count']++;
+                $monthBuckets[$m]['order_count']++;
+            } elseif ($isCommercial) {
+                $monthBuckets[$m]['commercial_count']++;
+                $monthBuckets[$m]['order_count']++;
+            } else {
+                $monthBuckets[$m]['normal_count']++;
+                $monthBuckets[$m]['order_count']++;
+            }
+            $monthBuckets[$m]['income'] = round($monthBuckets[$m]['income'] + $amount, 2);
+            $monthBuckets[$m]['items'][] = $entry;
+
+            $summary['total_count']++;
+            if ($isManual) {
+                $summary['manual_count']++;
+            } elseif ($isCommercial) {
+                $summary['commercial_count']++;
+            } else {
+                $summary['normal_count']++;
+            }
+            if ($entry['service_date'] >= $today) {
+                $summary['upcoming_count']++;
+            }
+            $summary['total_income'] = round($summary['total_income'] + $amount, 2);
+        }
+        ksort($monthBuckets);
+        $months = array_values($monthBuckets);
+        $summary['active_months'] = count($months);
+        $summary['total_income'] = round($summary['total_income'], 2);
+
+        return [
+            'year' => $year,
+            'months' => $months,
+            'summary' => $summary,
+        ];
+    }
+
+    /**
+     * @notes 解析档期地点文本：详细地址 → 市+区去重 → 兜底文案
+     */
+    public static function resolveScheduleVenueText(string $serviceAddress, string $city, string $district, string $fallback): string
+    {
+        $address = trim($serviceAddress);
+        if ($address !== '') {
+            return $address;
+        }
+        $city = trim($city);
+        $district = trim($district);
+        $parts = [];
+        if ($city !== '') {
+            $parts[] = $city;
+        }
+        if ($district !== '' && $district !== $city) {
+            $parts[] = $district;
+        }
+        if (!empty($parts)) {
+            return implode(' ', $parts);
+        }
+        return trim($fallback);
+    }
+
+    /**
+     * @notes 有效占档/已完结订单状态条件（排除待确认/取消/退款/用户删除）
+     */
+    private static function applyEffectiveScheduleOrderStatusWhere($query): void
+    {
+        $query->whereIn('o.order_status', [
+            Order::STATUS_PENDING_SERVICE,
+            Order::STATUS_IN_SERVICE,
+            Order::STATUS_COMPLETED,
+            Order::STATUS_REVIEWED,
+            Order::STATUS_PAUSED,
+            Order::STATUS_REFUNDING,
+        ])->whereOr(function ($sub) {
+            $sub->where('o.order_status', Order::STATUS_PENDING_PAY)
+                ->where(function ($payQuery) {
+                    $payQuery->whereIn('o.source', [Order::SOURCE_STAFF, Order::SOURCE_ADMIN])
+                        ->whereOr('o.order_type', Order::TYPE_COMMERCIAL)
+                        ->whereOr('o.deposit_paid', 1)
+                        ->whereOr('o.paid_amount', '>', 0)
+                        ->whereOr('o.pay_status', Order::PAY_STATUS_PAID);
+                });
+        });
+    }
+
+    /**
+     * @notes 档期订单短状态文案
+     */
+    private static function resolveScheduleOrderStatusLabel(int $orderStatus): string
+    {
+        return match ($orderStatus) {
+            Order::STATUS_PENDING_PAY => '预占',
+            Order::STATUS_PENDING_SERVICE => '待服务',
+            Order::STATUS_IN_SERVICE => '服务中',
+            Order::STATUS_COMPLETED => '已完成',
+            Order::STATUS_REVIEWED => '已评价',
+            Order::STATUS_PAUSED => '已暂停',
+            Order::STATUS_REFUNDING => '退款中',
+            default => Order::getStatusText($orderStatus),
+        };
+    }
+
+    /**
+     * @notes 批量计算当前服务人员每单应得金额（零 N+1）
+     * @param int $staffId
+     * @param array $ordersById orderId => 订单基础字段行
+     * @return array orderId => float
+     */
+    private static function computeStaffPayMap(int $staffId, array $ordersById): array
+    {
+        if (empty($ordersById)) {
+            return [];
+        }
+        $orderIds = array_map('intval', array_keys($ordersById));
+        $items = OrderItem::whereIn('order_id', $orderIds)
+            ->where('staff_id', $staffId)
+            ->field('id, order_id, staff_id, package_name, item_type, item_status, price, quantity, subtotal')
+            ->select()
+            ->toArray();
+        $itemIds = array_values(array_filter(array_map('intval', array_column($items, 'id'))));
+        $addonsByItem = [];
+        if (!empty($itemIds)) {
+            $addons = OrderItemAddon::whereIn('order_item_id', $itemIds)
+                ->where('status', OrderItemAddon::STATUS_ACTIVE)
+                ->field('id, order_id, order_item_id, addon_id, addon_name, price, quantity, subtotal')
+                ->select()
+                ->toArray();
+            foreach ($addons as $addon) {
+                $addonsByItem[(int)$addon['order_item_id']][] = $addon;
+            }
+        }
+        $itemsByOrder = [];
+        foreach ($items as $item) {
+            $item['addons'] = $addonsByItem[(int)$item['id']] ?? [];
+            $itemsByOrder[(int)$item['order_id']][] = $item;
+        }
+        $payMap = [];
+        foreach ($ordersById as $orderId => $orderRow) {
+            $orderId = (int)$orderId;
+            $priced = self::applyStaffOrderAmounts([
+                'total_amount' => (float)($orderRow['total_amount'] ?? 0),
+                'pay_amount' => (float)($orderRow['pay_amount'] ?? 0),
+                'discount_amount' => (float)($orderRow['discount_amount'] ?? 0),
+                'deposit_amount' => (float)($orderRow['deposit_amount'] ?? 0),
+                'paid_amount' => (float)($orderRow['paid_amount'] ?? 0),
+                'deposit_paid' => (int)($orderRow['deposit_paid'] ?? 0),
+                'balance_paid' => (int)($orderRow['balance_paid'] ?? 0),
+                'pay_status' => (int)($orderRow['pay_status'] ?? Order::PAY_STATUS_UNPAID),
+                'items' => $itemsByOrder[$orderId] ?? [],
+            ]);
+            $payMap[$orderId] = round((float)($priced['pay_amount'] ?? 0), 2);
+        }
+        return $payMap;
     }
 
     /**
@@ -2393,8 +2998,15 @@ class StaffCenterLogic extends BaseLogic
         $data['source_desc'] = (int)$order->source === Order::SOURCE_STAFF ? '服务人员录入' : ((int)$order->source === Order::SOURCE_ADMIN ? '后台' : '小程序');
         $data['receipt_requests'] = $canManageWholeOrder ? \app\common\service\OrderReceiptService::history((int)$order->id) : [];
         $data['can_submit_receipt'] = $canManageWholeOrder
-            && ($isCommercial || $resolvedChannel === Order::PAYMENT_CHANNEL_OFFLINE)
+            && $order->canAcceptOfflineReceipt()
             && (int)$order->order_status === Order::STATUS_PENDING_PAY
+            && empty($data['receipt_pending'])
+            && !$isOfflineVoucherPending;
+        $data['payment_dual_track'] = $order->isManualOrder()
+            && !$isCommercial
+            && (int)$order->order_status === Order::STATUS_PENDING_PAY
+            && (int)$order->user_id > 0
+            && round((float)$order->paid_amount, 2) <= 0
             && empty($data['receipt_pending'])
             && !$isOfflineVoucherPending;
         $data['can_bind_user'] = $canManageWholeOrder

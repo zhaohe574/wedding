@@ -1,0 +1,1567 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>V14 · 服务人员档期日历与全年列表高保真预览</title>
+<style>
+/* ============================================================
+ * 0. 预览外壳（仅预览导航，不属于业务界面）
+ * ============================================================ */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+body {
+    background: #e9e4d9;
+    color: #181614;
+    font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", "PingFang SC", "Microsoft YaHei", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+}
+button { font-family: inherit; }
+.t-num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
+
+.pv-top {
+    position: sticky; top: 0; z-index: 100;
+    background: rgba(255, 253, 248, 0.92);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-bottom: 1px solid #ded6c6;
+}
+.pv-top__inner {
+    max-width: 1400px; margin: 0 auto; padding: 12px 24px;
+    display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+}
+.pv-brand { font-size: 14px; font-weight: 600; color: #8a6424; line-height: 1.35; }
+.pv-brand small { display: block; font-weight: 400; font-size: 11px; color: #6b655c; }
+.pv-right { margin-left: auto; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pv-toggle {
+    display: inline-flex; padding: 2px; background: #fff; border: 1px solid #d8c9ad; border-radius: 999px; gap: 2px;
+}
+.pv-toggle button {
+    height: 30px; padding: 0 14px; border: none; border-radius: 999px; background: transparent;
+    font-size: 12px; color: #5a554e; cursor: pointer; font-weight: 500;
+}
+.pv-toggle button.is-on { background: #181614; color: #fff; }
+.pv-views { display: flex; gap: 6px; flex-wrap: wrap; }
+.pv-view-btn {
+    height: 34px; padding: 0 13px; border-radius: 999px;
+    border: 1px solid #d5c4a6; background: #fff; color: #5a554e;
+    font-size: 13px; cursor: pointer; transition: background .15s, color .15s, border-color .15s;
+}
+.pv-view-btn:hover { border-color: #c6a15b; color: #8a6424; }
+.pv-view-btn.is-on { background: #c6a15b; border-color: #c6a15b; color: #181614; font-weight: 600; }
+
+.pv-stage { padding: 28px 24px 72px; display: flex; overflow-x: auto; }
+.stage { display: none; flex-direction: column; align-items: center; gap: 14px; margin: 0 auto; flex: none; }
+.stage.is-on { display: flex; }
+.stage-bar {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    font-size: 12px; color: #6b655c; min-height: 28px;
+}
+.stage-tag {
+    display: inline-flex; align-items: center; height: 22px; padding: 0 10px;
+    border-radius: 999px; background: #181614; color: #d9be82; font-size: 11px; font-weight: 600;
+}
+
+.pv-toast {
+    position: fixed; left: 50%; bottom: 32px; transform: translate(-50%, 12px);
+    padding: 10px 18px; border-radius: 999px; background: rgba(24, 22, 20, 0.92); color: #fff;
+    font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 300;
+    white-space: nowrap;
+}
+.pv-toast.is-on { opacity: 1; transform: translate(-50%, 0); }
+
+/* ============================================================
+ * 1. 小程序设计令牌（100% 对照 newuniapp/src/styles/tokens.css）
+ *    预览以 1rpx = 0.5px 换算
+ * ============================================================ */
+.mp-shell {
+    --font-sans: -apple-system, BlinkMacSystemFont, "Helvetica Neue", "PingFang SC", "Microsoft YaHei", Arial, sans-serif;
+    --font-serif: Georgia, "Times New Roman", "Songti SC", STSong, "Noto Serif CJK SC", serif;
+
+    --r-xs: 4px;
+    --r-sm: 6px;
+    --r-16: 8px;
+    --r-md: 16px;
+    --r-lg: 20px;
+    --r-xl: 28px;
+    --r-pill: 999px;
+
+    --sp-1: 4px;
+    --sp-2: 8px;
+    --sp-3: 12px;
+    --sp-4: 16px;
+    --sp-5: 24px;
+
+    --fs-15: 7.8px;
+    --fs-16: 8.3px;
+    --fs-20: 10px;
+    --fs-27: 13.5px;
+    --fs-xs: 12px;
+    --fs-md: 14px;
+    --fs-lg: 16px;
+    --fs-xl: 19px;
+    --fs-2xl: 24px;
+
+    --fw-regular: 400;
+    --fw-medium: 500;
+    --fw-semibold: 600;
+    --lh-none: 1;
+    --lh-tight: 1.25;
+    --lh-body: 1.55;
+
+    --dur-fast: 150ms;
+    --dur-base: 240ms;
+    --ease-out: cubic-bezier(0.2, 0, 0, 1);
+    --ease-spring-soft: cubic-bezier(0.22, 1.2, 0.36, 1);
+
+    width: 390px; flex: none;
+    padding: 6px;
+    border-radius: 46px;
+    background: linear-gradient(160deg, #2b2824 0%, #141210 100%);
+    box-shadow: 0 34px 64px -24px rgba(16, 12, 8, 0.45), 0 0 0 1px rgba(217, 190, 130, 0.18) inset;
+}
+.mp-shell.scheme-light {
+    color-scheme: light;
+    --c-bg: #faf6ee;
+    --c-bg-rgb: 250, 246, 238;
+    --c-surface: #fffdf8;
+    --c-surface-rgb: 255, 253, 248;
+    --c-surface-2: #f3ede1;
+    --c-surface-float: #fffdf8;
+    --c-surface-float-rgb: 255, 253, 248;
+    --c-ink: #181614;
+    --c-ink-2: #5a554e;
+    --c-ink-3: #6b655c;
+    --c-ink-inverse: #ffffff;
+    --c-on-brand: #181614;
+    --c-on-dark: #ffffff;
+    --c-on-dark-2: rgba(255, 255, 255, 0.72);
+    --c-on-dark-fill-1: rgba(255, 255, 255, 0.06);
+    --c-on-dark-fill-3: rgba(255, 255, 255, 0.12);
+    --c-line: #e7e0d3;
+    --c-line-strong: #d8c9ad;
+    --c-card-border: transparent;
+    --c-control-border: #8a8175;
+    --c-dark-1: #211d19;
+    --c-dark-2: #14110f;
+    --c-brand: #c6a15b;
+    --c-brand-text: #8a6424;
+    --c-brand-soft: #d9be82;
+    --c-brand-bg: #f5eddd;
+    --c-action-bg: #181614;
+    --c-action-fg: #ffffff;
+    --c-action-border: #181614;
+    --c-active-bg: #181614;
+    --c-active-fg: #ffffff;
+    --c-active-border: #181614;
+    --c-success: #48644b;
+    --c-success-bg: #eaf0ea;
+    --c-success-border: #b9c6ba;
+    --c-danger: #a33b2c;
+    --c-danger-bg: #fbeae7;
+    --c-danger-border: #e1b5af;
+    --c-info: #465f7a;
+    --c-info-bg: #e9eef4;
+    --c-info-border: #b8c3cf;
+    --c-neutral: #605a51;
+    --c-neutral-bg: #f0ece4;
+    --c-neutral-border: #c5c0b8;
+    --c-primary-border: #d5c4a6;
+    --shadow-card: 0 0 0 0.5px rgba(64, 48, 28, 0.055), 0 1px 2.5px -0.5px rgba(64, 48, 28, 0.07), 0 6px 14px -7px rgba(64, 48, 28, 0.12);
+    --shadow-float: 0 0 0 0.5px rgba(64, 48, 28, 0.06), 0 8px 20px -6px rgba(64, 48, 28, 0.18), 0 2px 5px rgba(64, 48, 28, 0.06);
+}
+.mp-shell.scheme-dark {
+    color-scheme: only dark;
+    --c-bg: #141210;
+    --c-bg-rgb: 20, 18, 16;
+    --c-surface: #1e1b18;
+    --c-surface-rgb: 30, 27, 24;
+    --c-surface-2: #282420;
+    --c-surface-float: #282420;
+    --c-surface-float-rgb: 40, 36, 32;
+    --c-ink: #f3ede3;
+    --c-ink-2: #c9c0b2;
+    --c-ink-3: #9e9485;
+    --c-ink-inverse: #181614;
+    --c-on-brand: #181614;
+    --c-on-dark: #ffffff;
+    --c-on-dark-2: rgba(255, 255, 255, 0.76);
+    --c-on-dark-fill-1: rgba(255, 255, 255, 0.06);
+    --c-on-dark-fill-3: rgba(255, 255, 255, 0.14);
+    --c-line: #312c26;
+    --c-line-strong: #473f35;
+    --c-card-border: var(--c-line);
+    --c-control-border: #7c7265;
+    --c-dark-1: #26211c;
+    --c-dark-2: #1b1814;
+    --c-brand: #d4b16a;
+    --c-brand-text: #e0c180;
+    --c-brand-soft: #e5cca0;
+    --c-brand-bg: #2d2518;
+    --c-action-bg: #c6a15b;
+    --c-action-fg: #181614;
+    --c-action-border: #c6a15b;
+    --c-active-bg: #322a20;
+    --c-active-fg: #f3ede3;
+    --c-active-border: #c6a15b;
+    --c-success: #8fc294;
+    --c-success-bg: #1b291d;
+    --c-success-border: #37543b;
+    --c-danger: #f08b7d;
+    --c-danger-bg: #311c19;
+    --c-danger-border: #6b3932;
+    --c-info: #93b6db;
+    --c-info-bg: #1a2531;
+    --c-info-border: #364d66;
+    --c-neutral: #b5aca0;
+    --c-neutral-bg: #272420;
+    --c-neutral-border: #48423a;
+    --c-primary-border: #614e2e;
+    --shadow-card: 0 0 0 0.5px var(--c-line), 0 2px 7px rgba(0, 0, 0, 0.32);
+    --shadow-float: 0 10px 24px rgba(0, 0, 0, 0.5), 0 0 0 0.5px var(--c-line-strong);
+}
+
+.mp-screen {
+    position: relative;
+    width: 378px; height: 812px;
+    border-radius: 40px; overflow: hidden;
+    background: var(--c-bg); color: var(--c-ink);
+    display: flex; flex-direction: column;
+    font-family: var(--font-sans); font-size: var(--fs-md);
+    line-height: var(--lh-body);
+}
+.mp-status {
+    height: 42px; padding: 4px 24px 0; flex: none;
+    display: flex; align-items: center; justify-content: space-between;
+    color: var(--c-ink);
+}
+.mp-status__time { font-size: 13px; font-weight: 600; letter-spacing: 0.02em; }
+.mp-status__icons { display: inline-flex; align-items: center; gap: 5px; }
+.mp-status svg { color: var(--c-ink); }
+
+.mp-nav {
+    height: 44px; padding: 0 10px; flex: none;
+    display: flex; align-items: center; gap: 4px;
+}
+.mp-back {
+    width: 40px; height: 40px; padding: 0; border: none; border-radius: var(--r-pill);
+    background: transparent; color: var(--c-ink);
+    display: grid; place-items: center; cursor: pointer;
+}
+.mp-back:active { background: var(--c-surface-2); }
+.mp-title { flex: 1; text-align: center; font-size: var(--fs-lg); font-weight: var(--fw-semibold); color: var(--c-ink); }
+.mp-nav__space { width: 40px; height: 40px; flex: none; }
+
+.mp-scroll {
+    flex: 1; min-height: 0; overflow-y: auto;
+    padding: 2px 14px 112px;
+    scrollbar-width: none;
+}
+.mp-scroll::-webkit-scrollbar { display: none; }
+
+/* 视图切换分段胶囊 */
+.view-switch {
+    display: flex; gap: 3px; padding: 3px;
+    border-radius: var(--r-pill);
+    background: var(--c-surface-2);
+    border: 1px solid var(--c-line);
+    margin: 4px 0 10px;
+}
+.view-switch button {
+    flex: 1; min-width: 0; height: 34px;
+    display: flex; align-items: center; justify-content: center; gap: 4px;
+    border: none; border-radius: var(--r-pill);
+    background: transparent; color: var(--c-ink-2);
+    font-size: var(--fs-xs); font-weight: var(--fw-medium);
+    cursor: pointer;
+    transition: background var(--dur-base) var(--ease-out), color var(--dur-base) var(--ease-out);
+}
+.view-switch button svg { width: 15px; height: 15px; flex: none; }
+.view-switch button.is-on {
+    background: var(--c-active-bg); color: var(--c-active-fg); font-weight: var(--fw-semibold);
+}
+
+/* ---------- 屏 1：月历页 ---------- */
+.cal-month {
+    display: flex; align-items: center; gap: 4px;
+    padding: 2px 6px 0;
+}
+.cal-month__nav {
+    width: 40px; height: 40px; border: none; border-radius: var(--r-pill);
+    background: transparent; color: var(--c-ink-2);
+    display: grid; place-items: center; cursor: pointer; flex: none;
+}
+.cal-month__nav:active { background: var(--c-neutral-bg); }
+.cal-month__center {
+    flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 5px;
+    height: 36px;
+}
+.cal-month__text { font-size: var(--fs-lg); font-weight: var(--fw-semibold); color: var(--c-ink); line-height: 1; }
+.cal-month__right { display: flex; align-items: center; gap: 2px; flex: none; }
+.cal-month__today {
+    height: 30px; padding: 0 10px; border: 1px solid var(--c-primary-border);
+    border-radius: var(--r-pill); background: var(--c-brand-bg); color: var(--c-brand-text);
+    font-size: 11px; font-weight: var(--fw-semibold); cursor: pointer;
+}
+
+.cal-summary {
+    display: flex;
+    margin: 8px 6px 0; padding: 10px 4px;
+    background: var(--c-surface);
+    border: 1px solid var(--c-card-border);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-card);
+}
+.cal-summary__item { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.cal-summary__num { font-family: var(--font-serif); font-size: var(--fs-xl); font-weight: var(--fw-semibold); line-height: 1.1; }
+.cal-summary__num--available { color: var(--c-success); }
+.cal-summary__num--occupied { color: var(--c-danger); }
+.cal-summary__num--unavailable { color: var(--c-neutral); }
+.cal-summary__num--pending { color: var(--c-brand-text); }
+.cal-summary__label { font-size: var(--fs-20); color: var(--c-ink-3); line-height: 1; }
+.cal-summary-biz {
+    display: flex; align-items: center; justify-content: center; gap: 5px;
+    margin: 8px 6px 0; padding: 5px 10px;
+    border-radius: var(--r-pill); background: var(--c-brand-bg);
+    border: 1px solid var(--c-primary-border);
+    font-size: 11px; font-weight: var(--fw-medium); color: var(--c-brand-text);
+}
+.cal-summary-biz i { width: 14px; height: 14px; border-radius: 3px; background: var(--c-brand); color: var(--c-on-brand); font-style: normal; font-size: 9px; font-weight: 600; display: grid; place-items: center; line-height: 1; }
+
+.calendar { margin: 10px 4px 0; }
+.week { display: flex; }
+.week__item { width: 14.2857%; text-align: center; font-size: var(--fs-xs); color: var(--c-ink-3); }
+.grid { display: flex; flex-wrap: wrap; margin-top: 4px; }
+.cell { width: 14.2857%; padding: 2px; }
+.tile {
+    position: relative; width: 100%; min-height: 56px;
+    border-radius: var(--r-16);
+    border: 1px solid transparent;
+    padding: 0; margin: 0;
+    background: transparent; color: var(--c-ink);
+    font-family: inherit;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    cursor: pointer;
+    transition: transform var(--dur-fast) var(--ease-out);
+}
+.tile:active { transform: scale(0.96); }
+.tile__biz {
+    position: absolute; top: 2px; right: 2px;
+    background: var(--c-brand); color: var(--c-on-brand);
+    border-radius: var(--r-xs);
+    font-size: var(--fs-15); padding: 1px 3px;
+    line-height: 1; font-weight: var(--fw-semibold);
+}
+.tile__today {
+    position: absolute; top: 3px; right: 4px;
+    font-size: var(--fs-15); color: var(--c-brand-text);
+    line-height: 1; font-weight: var(--fw-semibold);
+}
+.tile__day { font-family: var(--font-serif); font-size: var(--fs-27); font-weight: var(--fw-semibold); line-height: 1; }
+.tile__lunar { font-size: var(--fs-16); line-height: 1; color: var(--c-ink-3); }
+.tile__lunar.is-lunar-month { color: var(--c-brand-text); }
+.tile__state { font-size: var(--fs-16); font-weight: var(--fw-medium); line-height: 1; color: var(--c-ink-3); }
+
+.tile.is-available { background: var(--c-success-bg); border-color: var(--c-success-border); }
+.tile.is-available .tile__state { color: var(--c-success); }
+.tile.is-booked { background: var(--c-danger-bg); border-color: var(--c-danger-border); }
+.tile.is-booked .tile__day, .tile.is-booked .tile__state { color: var(--c-danger); }
+.tile.is-reserved, .tile.is-locked { background: var(--c-info-bg); border-color: var(--c-info-border); }
+.tile.is-reserved .tile__day, .tile.is-reserved .tile__state,
+.tile.is-locked .tile__day, .tile.is-locked .tile__state { color: var(--c-info); }
+.tile.is-unavailable { background: var(--c-neutral-bg); border-style: dashed; border-color: var(--c-neutral-border); }
+.tile.is-unavailable .tile__day { color: var(--c-ink-3); }
+.tile.is-unavailable .tile__state { color: var(--c-neutral); }
+.tile.is-past { background: transparent; border-color: transparent; opacity: 0.38; }
+.tile.is-past-occupied { opacity: 0.72; }
+.tile.is-today:not(.is-selected) { box-shadow: inset 0 0 0 1px var(--c-brand); }
+.tile.is-selected {
+    background: var(--c-active-bg);
+    border-style: solid;
+    border-color: var(--c-active-border);
+    opacity: 1;
+    animation: cal-day-pop 260ms var(--ease-spring-soft) both;
+}
+.tile.is-selected .tile__day { color: var(--c-active-fg); }
+.tile.is-selected .tile__lunar { color: var(--c-active-fg); opacity: 0.76; }
+.tile.is-selected .tile__state { color: var(--c-brand-soft); }
+@keyframes cal-day-pop {
+    0% { transform: scale(0.9); }
+    60% { transform: scale(1.04); }
+    100% { transform: scale(1); }
+}
+
+.legend {
+    display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 10px;
+    padding: 8px 2px 2px;
+}
+.legend__item { display: flex; align-items: center; gap: 4px; }
+.legend__chip {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 22px; height: 18px; padding: 0 3px;
+    border-radius: var(--r-xs); border: 1px solid transparent;
+    font-size: var(--fs-15); font-weight: var(--fw-semibold); line-height: 1;
+}
+.legend__chip.is-available { background: var(--c-success-bg); border-color: var(--c-success-border); color: var(--c-success); }
+.legend__chip.is-booked { background: var(--c-danger-bg); border-color: var(--c-danger-border); color: var(--c-danger); }
+.legend__chip.is-reserved { background: var(--c-info-bg); border-color: var(--c-info-border); color: var(--c-info); }
+.legend__chip.is-unavailable { background: var(--c-neutral-bg); border-style: dashed; border-color: var(--c-neutral-border); color: var(--c-neutral); }
+.legend__chip.is-commercial { background: var(--c-brand); border-color: var(--c-brand); color: var(--c-on-brand); }
+.legend__label { font-size: var(--fs-20); color: var(--c-ink-2); line-height: 1; }
+
+.day-detail { margin: 10px 4px 0; }
+.day-detail__head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 0 2px 6px; }
+.day-detail__title { font-size: var(--fs-lg); font-weight: var(--fw-semibold); color: var(--c-ink); }
+.day-detail__sub { font-size: var(--fs-xs); color: var(--c-ink-3); }
+.day-card {
+    background: var(--c-surface);
+    border: 1px solid var(--c-card-border);
+    border-radius: var(--r-md);
+    box-shadow: var(--shadow-card);
+    padding: 10px;
+}
+.day-card__tags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.stag {
+    display: inline-flex; align-items: center; gap: 4px;
+    height: 22px; padding: 0 8px; border-radius: var(--r-pill);
+    font-size: 11px; font-weight: var(--fw-medium); border: 1px solid transparent;
+}
+.stag::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.stag--success { background: var(--c-success-bg); color: var(--c-success); border-color: var(--c-success-border); }
+.stag--danger { background: var(--c-danger-bg); color: var(--c-danger); border-color: var(--c-danger-border); }
+.stag--info { background: var(--c-info-bg); color: var(--c-info); border-color: var(--c-info-border); }
+.stag--neutral { background: var(--c-neutral-bg); color: var(--c-neutral); border-color: var(--c-neutral-border); }
+.stag--primary { background: var(--c-brand-bg); color: var(--c-brand-text); border-color: var(--c-primary-border); }
+.stag--plain::before { display: none; }
+.day-card__remark { margin-top: 6px; font-size: 11px; color: var(--c-ink-3); }
+.day-card__hint { display: block; margin-top: 6px; font-size: 11px; color: var(--c-ink-3); }
+.day-card__actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.mbtn {
+    height: 32px; padding: 0 12px; border-radius: var(--r-pill);
+    border: 1px solid var(--c-control-border); background: var(--c-surface); color: var(--c-ink);
+    font-size: 12px; font-weight: var(--fw-medium); cursor: pointer;
+}
+.mbtn--ink { background: var(--c-action-bg); color: var(--c-action-fg); border-color: var(--c-action-border); font-weight: var(--fw-semibold); }
+.mbtn--gold { background: var(--c-brand-bg); color: var(--c-brand-text); border-color: var(--c-primary-border); font-weight: var(--fw-semibold); }
+.mbtn--block { width: 100%; }
+
+.quick-order {
+    margin-top: 8px; padding: 10px;
+    background: var(--c-surface); border: 1px solid var(--c-card-border);
+    border-radius: var(--r-md); box-shadow: var(--shadow-card);
+    display: flex; align-items: center; gap: 10px;
+}
+.quick-order__body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.quick-order__title { font-size: var(--fs-md); font-weight: var(--fw-medium); color: var(--c-ink); line-height: 1.25; }
+.quick-order__meta { font-size: var(--fs-20); color: var(--c-ink-3); line-height: 1.4; }
+.quick-order__tags { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+
+/* ---------- 屏 2：全年列表页 ---------- */
+.hero {
+    display: flex; flex-direction: column; gap: 10px;
+    margin: 2px 0 0; padding: 14px;
+    border-radius: var(--r-lg);
+    border: 1px solid var(--c-card-border);
+    background: linear-gradient(145deg, var(--c-dark-1), var(--c-dark-2));
+    box-shadow: var(--shadow-card);
+}
+.hero__top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.hero__year { display: flex; align-items: center; gap: 4px; }
+.hero__nav {
+    width: 30px; height: 30px; border: none; border-radius: var(--r-pill);
+    background: transparent; color: var(--c-on-dark-2); display: grid; place-items: center; cursor: pointer;
+}
+.hero__nav:active { background: var(--c-on-dark-fill-1); }
+.hero__year-picker {
+    display: flex; align-items: center; gap: 4px;
+    padding: 4px 10px; border-radius: var(--r-pill);
+    background: var(--c-on-dark-fill-1); border: none;
+    color: var(--c-on-dark); font-family: inherit; cursor: default;
+}
+.hero__year-text { font-family: var(--font-serif); font-size: var(--fs-lg); font-weight: var(--fw-semibold); line-height: 1; }
+.hero__year-caret { font-size: var(--fs-20); color: var(--c-on-dark-2); line-height: 1; }
+.hero__eye {
+    width: 32px; height: 32px; border: none; border-radius: var(--r-pill);
+    background: var(--c-on-dark-fill-1); color: var(--c-on-dark);
+    display: grid; place-items: center; cursor: pointer; flex: none;
+}
+.hero__metrics { display: flex; padding-top: 10px; border-top: 1px solid var(--c-on-dark-fill-3); }
+.hero__metric { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.hero__metric + .hero__metric { border-left: 1px solid var(--c-on-dark-fill-3); }
+.hero__metric-label { font-size: var(--fs-20); color: var(--c-on-dark-2); line-height: 1; }
+.hero__metric-value { font-family: var(--font-serif); font-size: var(--fs-xl); font-weight: var(--fw-semibold); color: var(--c-on-dark); line-height: var(--lh-tight); white-space: nowrap; }
+.hero__metric-value--income { color: var(--c-brand-soft); }
+.hero__metric-unit { font-size: var(--fs-20); color: var(--c-on-dark-2); }
+
+.filters { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.chip-group { display: flex; gap: 6px; flex-wrap: wrap; }
+.fchip {
+    height: 30px; padding: 0 12px; border-radius: var(--r-pill);
+    border: 1px solid var(--c-line); background: var(--c-surface); color: var(--c-ink-2);
+    font-size: var(--fs-xs); font-weight: var(--fw-medium); cursor: pointer;
+}
+.fchip.is-on { background: var(--c-active-bg); color: var(--c-active-fg); border-color: var(--c-active-border); font-weight: var(--fw-semibold); }
+
+.months { display: flex; flex-direction: column; gap: 14px; margin-top: 14px; }
+.month-head { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.month-head__rule { flex: 1; height: 1px; background: var(--c-line); }
+.month-head__title { font-family: var(--font-serif); font-size: var(--fs-lg); font-weight: var(--fw-semibold); color: var(--c-ink); white-space: nowrap; }
+.month-sub { display: flex; align-items: center; justify-content: space-between; padding: 3px 14px 6px; }
+.month-sub__stat { font-size: var(--fs-20); color: var(--c-ink-3); }
+.month-sub__income { font-size: var(--fs-20); font-weight: var(--fw-medium); color: var(--c-brand-text); }
+.month-card {
+    margin: 0 2px; border-radius: var(--r-lg);
+    border: 1px solid var(--c-card-border); background: var(--c-surface);
+    box-shadow: var(--shadow-card); overflow: hidden;
+}
+.row { display: flex; align-items: center; gap: 10px; padding: 10px; }
+.row + .row { border-top: 1px solid var(--c-line); }
+.row.is-past { opacity: 0.62; }
+.row__left { width: 112px; flex-shrink: 0; display: flex; flex-direction: column; gap: 3px; }
+.row__date-line { display: flex; align-items: center; gap: 4px; }
+.row__day { font-size: var(--fs-lg); font-weight: var(--fw-semibold); line-height: 1.2; color: var(--c-ink); white-space: nowrap; }
+.row__tag {
+    display: inline-flex; align-items: center; padding: 1px 5px; border-radius: var(--r-xs);
+    font-size: var(--fs-15); font-weight: var(--fw-semibold); line-height: 1; white-space: nowrap;
+}
+.row__tag.is-order { background: var(--c-danger-bg); color: var(--c-danger); }
+.row__tag.is-commercial { background: var(--c-brand-bg); color: var(--c-brand-text); }
+.row__tag.is-reserved { background: var(--c-info-bg); color: var(--c-info); }
+.row__tag.is-manual { background: var(--c-neutral-bg); color: var(--c-neutral); }
+.row__lunar { font-size: var(--fs-20); color: var(--c-ink-3); line-height: 1; white-space: nowrap; }
+.row__mid { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.row__venue { font-size: var(--fs-md); font-weight: var(--fw-medium); line-height: 1.25; color: var(--c-ink); }
+.row__service { font-size: var(--fs-20); color: var(--c-ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row__right { max-width: 80px; flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+.row__customer { font-size: var(--fs-md); line-height: 1.25; color: var(--c-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.row__amount { font-size: var(--fs-20); font-weight: var(--fw-medium); line-height: 1; color: var(--c-brand-text); white-space: nowrap; }
+.row__status { font-size: var(--fs-20); line-height: 1; color: var(--c-ink-3); white-space: nowrap; }
+.empty-box { padding: 26px 12px; text-align: center; font-size: var(--fs-xs); color: var(--c-ink-3); }
+
+.share-fab {
+    position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 20;
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    height: 44px; padding: 0 22px; border-radius: var(--r-pill);
+    border: 1px solid var(--c-action-border); background: var(--c-action-bg); color: var(--c-action-fg);
+    box-shadow: var(--shadow-float);
+    font-size: var(--fs-xs); font-weight: var(--fw-semibold); cursor: pointer;
+}
+.share-fab:active { transform: translateX(-50%) scale(0.97); }
+
+/* ============================================================
+ * 2. 分享图 1：对外查档版（脱敏）
+ * ============================================================ */
+.poster-one {
+    width: 390px; flex: none;
+    border-radius: 20px; overflow: hidden;
+    background: linear-gradient(180deg, rgb(30, 25, 20) 0%, rgb(20, 17, 15) 50%, rgb(14, 12, 10) 100%);
+    box-shadow: 0 30px 60px -24px rgba(14, 12, 10, 0.65);
+    color: rgb(252, 248, 240);
+    font-family: var(--font-sans, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif);
+}
+.poster-one__inner { position: relative; padding: 12px; }
+.poster-one__glow {
+    position: absolute; left: 50%; top: -40px; width: 360px; height: 300px; transform: translateX(-50%);
+    background: radial-gradient(ellipse, rgba(217, 190, 130, 0.16), rgba(217, 190, 130, 0) 68%);
+    pointer-events: none;
+}
+.poster-one__frame {
+    position: relative; border-radius: 14px;
+    background: rgb(24, 20, 17);
+    border: 1px solid rgba(217, 190, 130, 0.34);
+    padding: 18px 17px 16px;
+}
+.poster-one__corner { position: absolute; width: 13px; height: 13px; border: 1px solid rgba(217, 190, 130, 0.56); }
+.poster-one__corner--tl { left: 6px; top: 6px; border-right: none; border-bottom: none; }
+.poster-one__corner--tr { right: 6px; top: 6px; border-left: none; border-bottom: none; }
+.poster-one__corner--bl { left: 6px; bottom: 6px; border-right: none; border-top: none; }
+.poster-one__corner--br { right: 6px; bottom: 6px; border-left: none; border-top: none; }
+.poster-one__eyebrow { display: flex; align-items: center; justify-content: space-between; }
+.poster-one__brand { font-size: 11px; font-weight: 500; color: rgb(217, 190, 130); }
+.poster-one__latin { font-family: Georgia, "Times New Roman", serif; font-size: 8px; letter-spacing: 2.5px; color: rgba(252, 248, 240, 0.5); }
+.poster-one__rule {
+    height: 1px; margin: 10px 0 14px;
+    background: linear-gradient(90deg, rgba(217,190,130,0), rgba(217,190,130,0.34) 18%, rgba(217,190,130,0.34) 82%, rgba(217,190,130,0));
+}
+.poster-one__head { display: flex; gap: 13px; align-items: center; }
+.poster-one__avatar {
+    width: 58px; height: 58px; flex: none; border-radius: 50%;
+    background: linear-gradient(135deg, rgb(232, 206, 150), rgb(138, 100, 36));
+    color: rgb(26, 23, 20); font-family: Georgia, "Songti SC", serif;
+    font-size: 22px; font-weight: 600; display: grid; place-items: center;
+    box-shadow: 0 0 0 3px rgb(24, 20, 17), 0 0 0 4.5px rgb(217, 190, 130);
+}
+.poster-one__name { font-size: 19px; font-weight: 600; color: rgb(252, 248, 240); line-height: 1.2; }
+.poster-one__cat { font-size: 11px; font-weight: 500; color: rgb(232, 206, 150); margin-top: 2px; }
+.poster-one__year { font-size: 16px; font-weight: 600; color: rgb(252, 248, 240); margin-top: 6px; line-height: 1.2; }
+.poster-one__range { font-size: 10px; color: rgba(252, 248, 240, 0.5); margin-top: 3px; }
+.poster-one__legend { display: flex; gap: 16px; margin-top: 9px; font-size: 9px; color: rgba(252, 248, 240, 0.72); }
+.poster-one__legend span { display: inline-flex; align-items: center; gap: 4px; }
+.poster-one__dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
+.poster-one__dot--booked { background: rgb(163, 59, 44); }
+.poster-one__dot--biz { background: rgb(198, 161, 91); }
+
+.poster-one__sheet {
+    margin-top: 12px; border-radius: 10px;
+    background: linear-gradient(180deg, rgb(252, 248, 240), rgb(245, 238, 226));
+    border: 1px solid rgba(198, 161, 91, 0.3);
+    padding: 14px 14px 12px; color: rgb(26, 23, 20);
+}
+.poster-one__month { text-align: center; font-size: 10px; font-weight: 500; color: rgb(138, 100, 36); margin: 2px 0 8px; }
+.poster-one__month:first-child { margin-top: 0; }
+.poster-one__grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px 8px; margin-bottom: 12px; }
+.poster-one__grid:last-child { margin-bottom: 0; }
+.poster-one__cell {
+    display: flex; align-items: center; justify-content: space-between; gap: 4px;
+    min-height: 40px; padding: 5px 7px; border-radius: 7px;
+    background: rgba(198, 161, 91, 0.08);
+    border: 1px solid rgba(138, 100, 36, 0.18);
+}
+.poster-one__cell-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.poster-one__cell-day { font-size: 13px; font-weight: 600; color: rgb(26, 23, 20); line-height: 1.3; white-space: nowrap; }
+.poster-one__cell-lunar { font-size: 8px; color: rgb(122, 114, 103); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.poster-one__pill {
+    flex: none; width: 30px; height: 15px; border-radius: 8px;
+    display: grid; place-items: center; font-size: 8px; font-weight: 600; line-height: 1;
+}
+.poster-one__pill--booked { background: rgba(163, 59, 44, 0.12); color: rgb(163, 59, 44); }
+.poster-one__pill--biz { background: rgba(198, 161, 91, 0.22); color: rgb(138, 100, 36); }
+
+.poster-one__footer { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 4px 2px 0; }
+.poster-one__cta { flex: 1; min-width: 0; }
+.poster-one__cta-title { font-size: 13px; font-weight: 600; color: rgb(252, 248, 240); }
+.poster-one__cta-sub { font-family: Georgia, "Songti SC", serif; font-size: 12px; color: rgb(232, 206, 150); margin-top: 4px; }
+.poster-one__cta-note { font-size: 8px; color: rgba(252, 248, 240, 0.5); margin-top: 4px; }
+.qr-mock {
+    width: 64px; height: 64px; flex: none; border-radius: 8px;
+    background: #fff; border: 1px solid rgba(217, 190, 130, 0.56);
+    padding: 5px; display: grid; place-items: center;
+}
+.qr-mock svg { width: 100%; height: 100%; display: block; }
+.poster-tagline {
+    display: inline-flex; align-items: center; gap: 5px; margin-top: 2px;
+    font-size: 11px; color: rgb(217, 190, 130);
+}
+
+/* ============================================================
+ * 3. 分享图 2：内部明细版（自用）
+ * ============================================================ */
+.poster-two {
+    width: 390px; flex: none;
+    border-radius: 20px; overflow: hidden;
+    background: linear-gradient(180deg, rgb(30, 25, 20) 0%, rgb(20, 17, 15) 50%, rgb(14, 12, 10) 100%);
+    box-shadow: 0 30px 60px -24px rgba(14, 12, 10, 0.65);
+    color: rgb(252, 248, 240);
+}
+.poster-two__inner { padding: 16px 14px 14px; }
+.poster-two__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 2px 4px 12px; }
+.poster-two__title { font-size: 15px; font-weight: 600; color: rgb(252, 248, 240); line-height: 1.3; }
+.poster-two__range { font-size: 9px; color: rgba(252, 248, 240, 0.5); margin-top: 4px; }
+.poster-two__badge {
+    flex: none; padding: 7px 10px; border-radius: 8px; text-align: center;
+    background: rgba(198, 161, 91, 0.16); border: 1px solid rgba(217, 190, 130, 0.44);
+}
+.poster-two__badge-line1 { font-size: 10px; font-weight: 600; color: rgb(232, 206, 150); line-height: 1.3; }
+.poster-two__badge-line2 { font-size: 9px; font-weight: 500; color: rgb(217, 190, 130); margin-top: 2px; }
+.poster-two__sheet {
+    border-radius: 11px;
+    background: linear-gradient(180deg, rgb(252, 248, 240), rgb(245, 238, 226));
+    border: 1px solid rgba(198, 161, 91, 0.3);
+    padding: 10px 11px 11px; color: rgb(26, 23, 20);
+}
+.poster-two__month { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 1px 5px; border-bottom: 1px solid rgba(138, 100, 36, 0.16); margin-top: 6px; }
+.poster-two__month:first-child { margin-top: 0; }
+.poster-two__month-name { font-size: 10px; font-weight: 600; color: rgb(138, 100, 36); white-space: nowrap; }
+.poster-two__month-sum { font-size: 8.5px; color: rgb(122, 114, 103); font-weight: 500; white-space: nowrap; }
+.poster-two__row { display: flex; align-items: center; gap: 6px; padding: 7px 1px; border-bottom: 1px solid rgba(138, 100, 36, 0.16); }
+.poster-two__row:last-child { border-bottom: none; }
+.poster-two__col-day { width: 58px; flex: none; }
+.poster-two__day-line { display: flex; align-items: baseline; gap: 3px; }
+.poster-two__day { font-size: 13px; font-weight: 600; color: rgb(26, 23, 20); line-height: 1.2; white-space: nowrap; }
+.poster-two__tag { font-size: 8.5px; font-weight: 500; white-space: nowrap; }
+.poster-two__tag--order { color: rgb(163, 59, 44); }
+.poster-two__tag--biz { color: rgb(138, 100, 36); }
+.poster-two__tag--reserved { color: rgb(70, 95, 122); }
+.poster-two__tag--manual { color: rgb(74, 132, 92); }
+.poster-two__lunar { font-size: 8.5px; color: rgb(122, 114, 103); margin-top: 1px; white-space: nowrap; }
+.poster-two__col-mid { flex: 1; min-width: 0; font-size: 10px; color: rgb(56, 51, 46); line-height: 1.35; }
+.poster-two__col-mid small { display: block; font-size: 8.5px; color: rgb(122, 114, 103); }
+.poster-two__col-right { width: 70px; flex: none; text-align: right; }
+.poster-two__customer { font-size: 10px; font-weight: 500; color: rgb(26, 23, 20); line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.poster-two__amount { font-size: 9px; color: rgb(138, 100, 36); margin-top: 2px; white-space: nowrap; }
+.poster-two__status { font-size: 9px; color: rgb(122, 114, 103); margin-top: 2px; white-space: nowrap; }
+.poster-two__owned-right { width: 66px; flex: none; text-align: right; }
+.poster-two__owned-customer { font-size: 10px; font-weight: 500; color: rgb(26, 23, 20); }
+.poster-two__owned-status { font-size: 9px; color: rgb(122, 114, 103); margin-top: 2px; }
+.poster-two__foot { text-align: center; font-size: 8.5px; color: rgba(252, 248, 240, 0.5); padding-top: 12px; }
+
+/* 小屏适配 */
+@media (max-width: 520px) {
+    .pv-stage { padding: 18px 10px 56px; }
+    .mp-shell { transform: scale(0.92); transform-origin: top center; margin-bottom: -60px; }
+}
+</style>
+</head>
+<body>
+
+<div class="pv-top">
+    <div class="pv-top__inner">
+        <div class="pv-brand">V14 · 服务人员工作台档期设计高保真预览
+            <small>月历六态色块 + 全年列表 + 双模式档期图 · 离线单文件</small>
+        </div>
+        <div class="pv-right">
+            <div class="pv-toggle" role="group" aria-label="主题切换">
+                <button type="button" data-theme-btn="light" class="is-on">浅色 · 暖象牙</button>
+                <button type="button" data-theme-btn="dark">深色 · 暖曜石</button>
+            </div>
+            <div class="pv-views" role="group" aria-label="预览切换">
+                <button type="button" class="pv-view-btn is-on" data-view="calendar">1 档期月历</button>
+                <button type="button" class="pv-view-btn" data-view="year">2 全年列表</button>
+                <button type="button" class="pv-view-btn" data-view="poster-ext">3 对外查档版</button>
+                <button type="button" class="pv-view-btn" data-view="poster-int">4 内部明细版</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="pv-stage">
+
+    <!-- ============ 屏 1：档期月历页 ============ -->
+    <section class="stage is-on" data-view="calendar">
+        <div class="stage-bar">
+            <span class="stage-tag">屏 1 · 档期月历</span>
+            <span>点击任意日期切换选中态与下方操作卡；六态色块 + 金标「商」叠加</span>
+        </div>
+        <div class="mp-shell scheme-light" id="shell-calendar">
+            <div class="mp-screen">
+                <div class="mp-status">
+                    <span class="mp-status__time">9:41</span>
+                    <span class="mp-status__icons">
+                        <svg width="16" height="11" viewBox="0 0 16 11" fill="currentColor"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="3" width="3" height="8" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+                        <svg width="20" height="11" viewBox="0 0 20 11" fill="none"><rect x="0.5" y="0.5" width="16" height="10" rx="3" stroke="currentColor"/><rect x="2" y="2" width="11" height="7" rx="1.6" fill="currentColor"/><rect x="18" y="3.5" width="1.6" height="4" rx="0.8" fill="currentColor"/></svg>
+                    </span>
+                </div>
+                <div class="mp-nav">
+                    <button type="button" class="mp-back" aria-label="返回">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+                    </button>
+                    <div class="mp-title">我的档期</div>
+                    <span class="mp-nav__space"></span>
+                </div>
+                <div class="mp-scroll">
+                    <div class="view-switch" role="tablist">
+                        <button type="button" class="is-on" aria-selected="true">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+                            日历视图
+                        </button>
+                        <button type="button" data-jump="year">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+                            全年列表
+                        </button>
+                    </div>
+
+                    <div class="cal-month">
+                        <button type="button" class="cal-month__nav" id="cal-prev" aria-label="上一个月">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+                        </button>
+                        <div class="cal-month__center">
+                            <span class="cal-month__text" id="cal-title">2026 年 12 月</span>
+                            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" style="color: var(--c-ink-3)"><path d="M6 9l6 6 6-6"/></svg>
+                        </div>
+                        <div class="cal-month__right">
+                            <button type="button" class="cal-month__today" id="cal-today">本月</button>
+                            <button type="button" class="cal-month__nav" id="cal-next" aria-label="下一个月">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="cal-summary">
+                        <div class="cal-summary__item"><span class="cal-summary__num cal-summary__num--available t-num" id="sum-avail">5</span><span class="cal-summary__label">可预约</span></div>
+                        <div class="cal-summary__item"><span class="cal-summary__num cal-summary__num--occupied t-num" id="sum-occ">6</span><span class="cal-summary__label">已占用</span></div>
+                        <div class="cal-summary__item"><span class="cal-summary__num cal-summary__num--unavailable t-num" id="sum-unavail">3</span><span class="cal-summary__label">不可约</span></div>
+                        <div class="cal-summary__item"><span class="cal-summary__num cal-summary__num--pending t-num" id="sum-pending">4</span><span class="cal-summary__label">待服务</span></div>
+                    </div>
+                    <div class="cal-summary-biz"><i>商</i>本月含 2 笔商单</div>
+
+                    <div class="calendar">
+                        <div class="week">
+                            <span class="week__item">日</span><span class="week__item">一</span><span class="week__item">二</span><span class="week__item">三</span><span class="week__item">四</span><span class="week__item">五</span><span class="week__item">六</span>
+                        </div>
+                        <div class="grid" id="cal-grid"></div>
+                        <div class="legend">
+                            <div class="legend__item"><span class="legend__chip is-available">可约</span><span class="legend__label">可预约</span></div>
+                            <div class="legend__item"><span class="legend__chip is-booked">已约</span><span class="legend__label">已预约</span></div>
+                            <div class="legend__item"><span class="legend__chip is-reserved">预留</span><span class="legend__label">锁定·预留</span></div>
+                            <div class="legend__item"><span class="legend__chip is-unavailable">不可约</span><span class="legend__label">不可约</span></div>
+                            <div class="legend__item"><span class="legend__chip is-commercial">商</span><span class="legend__label">商单</span></div>
+                        </div>
+                    </div>
+
+                    <div class="day-detail">
+                        <div class="day-detail__head">
+                            <span class="day-detail__title" id="day-title">12 月 18 日</span>
+                            <span class="day-detail__sub" id="day-sub">冬月初十 · 周五</span>
+                        </div>
+                        <div class="day-card" id="day-card"></div>
+                        <div id="day-extra"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============ 屏 2：全年档期列表页 ============ -->
+    <section class="stage" data-view="year">
+        <div class="stage-bar">
+            <span class="stage-tag">屏 2 · 全年档期列表</span>
+            <span>点击眼睛切换金额脱敏；筛选芯片即时过滤</span>
+        </div>
+        <div class="mp-shell scheme-light" id="shell-year">
+            <div class="mp-screen">
+                <div class="mp-status">
+                    <span class="mp-status__time">9:41</span>
+                    <span class="mp-status__icons">
+                        <svg width="16" height="11" viewBox="0 0 16 11" fill="currentColor"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4" y="5" width="3" height="6" rx="1"/><rect x="8" y="3" width="3" height="8" rx="1"/><rect x="12" y="0" width="3" height="11" rx="1"/></svg>
+                        <svg width="20" height="11" viewBox="0 0 20 11" fill="none"><rect x="0.5" y="0.5" width="16" height="10" rx="3" stroke="currentColor"/><rect x="2" y="2" width="11" height="7" rx="1.6" fill="currentColor"/><rect x="18" y="3.5" width="1.6" height="4" rx="0.8" fill="currentColor"/></svg>
+                    </span>
+                </div>
+                <div class="mp-nav">
+                    <button type="button" class="mp-back" aria-label="返回">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+                    </button>
+                    <div class="mp-title">全年档期</div>
+                    <span class="mp-nav__space"></span>
+                </div>
+                <div class="mp-scroll">
+                    <div class="view-switch" role="tablist">
+                        <button type="button" data-jump="calendar">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+                            日历视图
+                        </button>
+                        <button type="button" class="is-on" aria-selected="true">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+                            全年列表
+                        </button>
+                    </div>
+
+                    <div class="hero">
+                        <div class="hero__top">
+                            <div class="hero__year">
+                                <button type="button" class="hero__nav" aria-label="上一年">
+                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+                                </button>
+                                <button type="button" class="hero__year-picker">
+                                    <span class="hero__year-text t-num">2026年</span>
+                                    <span class="hero__year-caret">▾</span>
+                                </button>
+                                <button type="button" class="hero__nav" aria-label="下一年">
+                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+                                </button>
+                            </div>
+                            <button type="button" class="hero__eye" id="year-eye" aria-label="隐藏金额">
+                                <svg id="eye-show" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
+                                <svg id="eye-hide" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" hidden><path d="M3 3l18 18"/><path d="M10.6 6.1A10.4 10.4 0 0 1 12 6c6.4 0 10 6 10 6a17 17 0 0 1-3.2 3.9"/><path d="M6.2 6.9A16.8 16.8 0 0 0 2 12s3.6 6 10 6c1.5 0 2.8-.3 4-.8"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
+                            </button>
+                        </div>
+                        <div class="hero__metrics">
+                            <div class="hero__metric"><span class="hero__metric-label">全年排单</span><span class="hero__metric-value t-num"><span id="metric-total">15</span><span class="hero__metric-unit"> 单</span></span></div>
+                            <div class="hero__metric"><span class="hero__metric-label">待履约</span><span class="hero__metric-value t-num"><span id="metric-upcoming">6</span><span class="hero__metric-unit"> 单</span></span></div>
+                            <div class="hero__metric"><span class="hero__metric-label">预估收入</span><span class="hero__metric-value hero__metric-value--income t-num" id="metric-income">¥18,600</span></div>
+                        </div>
+                    </div>
+
+                    <div class="filters">
+                        <div class="chip-group" id="scope-chips">
+                            <button type="button" class="fchip is-on" data-scope="all">全部</button>
+                            <button type="button" class="fchip" data-scope="upcoming">仅未来</button>
+                        </div>
+                        <div class="chip-group" id="biz-chips">
+                            <button type="button" class="fchip is-on" data-biz="all">全部类型</button>
+                            <button type="button" class="fchip" data-biz="normal">婚庆单</button>
+                            <button type="button" class="fchip" data-biz="commercial">商单</button>
+                        </div>
+                    </div>
+
+                    <div class="months" id="year-months"></div>
+                </div>
+                <button type="button" class="share-fab" data-jump="poster-ext">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg>
+                    分享档期图
+                </button>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============ 屏 3：对外查档版分享图 ============ -->
+    <section class="stage" data-view="poster-ext">
+        <div class="stage-bar">
+            <span class="stage-tag">屏 3 · 对外查档版（脱敏）</span>
+            <span>仅日期 / 农历 / 已定·商单；无客户、场地、套餐、备注、收入</span>
+        </div>
+        <div class="poster-one">
+            <div class="poster-one__inner">
+                <div class="poster-one__glow"></div>
+                <div class="poster-one__frame">
+                    <i class="poster-one__corner poster-one__corner--tl"></i>
+                    <i class="poster-one__corner poster-one__corner--tr"></i>
+                    <i class="poster-one__corner poster-one__corner--bl"></i>
+                    <i class="poster-one__corner poster-one__corner--br"></i>
+
+                    <div class="poster-one__eyebrow">
+                        <span class="poster-one__brand">婚礼服务工作台</span>
+                        <span class="poster-one__latin">SCHEDULE CARD</span>
+                    </div>
+                    <div class="poster-one__rule"></div>
+
+                    <div class="poster-one__head">
+                        <div class="poster-one__avatar">林</div>
+                        <div>
+                            <div class="poster-one__name">林予安</div>
+                            <div class="poster-one__cat">首席婚礼主持人</div>
+                            <div class="poster-one__year">2026年 已定档期表</div>
+                            <div class="poster-one__range">2026年 未来档期</div>
+                            <div class="poster-one__legend">
+                                <span><i class="poster-one__dot poster-one__dot--booked"></i>已定</span>
+                                <span><i class="poster-one__dot poster-one__dot--biz"></i>商单</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="poster-one__sheet">
+                        <div class="poster-one__month">── 12月 · 已定 6 场 ──</div>
+                        <div class="poster-one__grid">
+                            <div class="poster-one__cell">
+                                <div class="poster-one__cell-main"><span class="poster-one__cell-day">19日</span><span class="poster-one__cell-lunar">冬月十一 周六</span></div>
+                                <span class="poster-one__pill poster-one__pill--booked">已定</span>
+                            </div>
+                            <div class="poster-one__cell">
+                                <div class="poster-one__cell-main"><span class="poster-one__cell-day">19日</span><span class="poster-one__cell-lunar">冬月十一 周六</span></div>
+                                <span class="poster-one__pill poster-one__pill--biz">商单</span>
+                            </div>
+                            <div class="poster-one__cell">
+                                <div class="poster-one__cell-main"><span class="poster-one__cell-day">20日</span><span class="poster-one__cell-lunar">冬月十二 周日</span></div>
+                                <span class="poster-one__pill poster-one__pill--booked">已定</span>
+                            </div>
+                            <div class="poster-one__cell">
+                                <div class="poster-one__cell-main"><span class="poster-one__cell-day">21日</span><span class="poster-one__cell-lunar">冬月十三 周一</span></div>
+                                <span class="poster-one__pill poster-one__pill--booked">已定</span>
+                            </div>
+                            <div class="poster-one__cell">
+                                <div class="poster-one__cell-main"><span class="poster-one__cell-day">25日</span><span class="poster-one__cell-lunar">冬月十七 周五</span></div>
+                                <span class="poster-one__pill poster-one__pill--biz">商单</span>
+                            </div>
+                            <div class="poster-one__cell">
+                                <div class="poster-one__cell-main"><span class="poster-one__cell-day">27日</span><span class="poster-one__cell-lunar">冬月十九 周日</span></div>
+                                <span class="poster-one__pill poster-one__pill--booked">已定</span>
+                            </div>
+                        </div>
+                        <div class="poster-one__month">── 1月 · 已定 2 场（全年档期示例） ──</div>
+                        <div class="poster-one__grid">
+                            <div class="poster-one__cell">
+                                <div class="poster-one__cell-main"><span class="poster-one__cell-day">08日</span><span class="poster-one__cell-lunar">冬月二十 周四</span></div>
+                                <span class="poster-one__pill poster-one__pill--booked">已定</span>
+                            </div>
+                            <div class="poster-one__cell">
+                                <div class="poster-one__cell-main"><span class="poster-one__cell-day">18日</span><span class="poster-one__cell-lunar">冬月三十 周日</span></div>
+                                <span class="poster-one__pill poster-one__pill--biz">商单</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="poster-one__footer">
+                        <div class="poster-one__cta">
+                            <div class="poster-one__cta-title">长按或微信扫码查档直约</div>
+                            <div class="poster-one__cta-sub t-num">138 0000 0000</div>
+                        </div>
+                        <div class="qr-mock" aria-label="预约小程序码示意">
+                            <svg viewBox="0 0 100 100" fill="rgb(26,23,20)">
+                                <rect x="4" y="4" width="26" height="26" rx="2"/><rect x="10" y="10" width="14" height="14" fill="#fff"/><rect x="14" y="14" width="6" height="6"/>
+                                <rect x="70" y="4" width="26" height="26" rx="2"/><rect x="76" y="10" width="14" height="14" fill="#fff"/><rect x="80" y="14" width="6" height="6"/>
+                                <rect x="4" y="70" width="26" height="26" rx="2"/><rect x="10" y="76" width="14" height="14" fill="#fff"/><rect x="14" y="80" width="6" height="6"/>
+                                <rect x="38" y="6" width="6" height="6"/><rect x="48" y="6" width="6" height="12"/><rect x="58" y="6" width="6" height="6"/><rect x="38" y="18" width="12" height="6"/><rect x="56" y="18" width="8" height="6"/>
+                                <rect x="38" y="38" width="8" height="8"/><rect x="50" y="40" width="6" height="12"/><rect x="60" y="36" width="8" height="6"/><rect x="74" y="38" width="8" height="8"/><rect x="88" y="38" width="6" height="12"/>
+                                <rect x="36" y="54" width="12" height="6"/><rect x="52" y="56" width="6" height="6"/><rect x="62" y="50" width="6" height="14"/><rect x="72" y="56" width="10" height="6"/><rect x="86" y="56" width="8" height="8"/>
+                                <rect x="38" y="68" width="8" height="12"/><rect x="50" y="70" width="10" height="6"/><rect x="64" y="70" width="6" height="12"/><rect x="74" y="72" width="6" height="6"/><rect x="84" y="70" width="10" height="10"/>
+                                <rect x="38" y="86" width="6" height="8"/><rect x="48" y="84" width="12" height="6"/><rect x="66" y="86" width="8" height="8"/><rect x="78" y="84" width="6" height="10"/><rect x="88" y="86" width="6" height="6"/>
+                            </svg>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="poster-tagline">隐私红线：不读取客户姓名、场地、套餐、备注与收入字段</div>
+    </section>
+
+    <!-- ============ 屏 4：内部明细版分享图 ============ -->
+    <section class="stage" data-view="poster-int">
+        <div class="stage-bar">
+            <span class="stage-tag">屏 4 · 内部明细版（自用）</span>
+            <span>三列排期清单，独立开关控制场地 / 客户姓名 / 预估收入</span>
+        </div>
+        <div class="poster-two">
+            <div class="poster-two__inner">
+                <div class="poster-two__head">
+                    <div>
+                        <div class="poster-two__title">林予安 · 2026年 档期明细表</div>
+                        <div class="poster-two__range">2026年 全年档期</div>
+                    </div>
+                    <div class="poster-two__badge">
+                        <div class="poster-two__badge-line1">共计 15 单</div>
+                        <div class="poster-two__badge-line2">预估 ¥18,600</div>
+                    </div>
+                </div>
+                <div class="poster-two__sheet">
+                    <div class="poster-two__month">
+                        <span class="poster-two__month-name">—— 1月 ——</span>
+                        <span class="poster-two__month-sum">共计 2 单 · 预估 ¥2,800</span>
+                    </div>
+                    <div class="poster-two__row">
+                        <div class="poster-two__col-day">
+                            <div class="poster-two__day-line"><span class="poster-two__day">08日</span><span class="poster-two__tag poster-two__tag--order">(婚庆)</span></div>
+                            <div class="poster-two__lunar">冬月二十 周四</div>
+                        </div>
+                        <div class="poster-two__col-mid">西湖区文三路 1 号<small>轻奢森系婚礼主持</small></div>
+                        <div class="poster-two__col-right"><div class="poster-two__customer">陈女士</div><div class="poster-two__amount">¥1,400</div></div>
+                    </div>
+                    <div class="poster-two__row">
+                        <div class="poster-two__col-day">
+                            <div class="poster-two__day-line"><span class="poster-two__day">18日</span><span class="poster-two__tag poster-two__tag--order">(婚庆)</span></div>
+                            <div class="poster-two__lunar">冬月三十 周日</div>
+                        </div>
+                        <div class="poster-two__col-mid">滨江区江南大道<small>户外草坪婚礼</small></div>
+                        <div class="poster-two__col-right"><div class="poster-two__customer">周先生</div><div class="poster-two__amount">¥1,400</div></div>
+                    </div>
+                    <div class="poster-two__month">
+                        <span class="poster-two__month-name">—— 3月 ——</span>
+                        <span class="poster-two__month-sum">共计 2 单 · 预估 ¥3,000</span>
+                    </div>
+                    <div class="poster-two__row">
+                        <div class="poster-two__col-day">
+                            <div class="poster-two__day-line"><span class="poster-two__day">14日</span><span class="poster-two__tag poster-two__tag--order">(婚庆)</span></div>
+                            <div class="poster-two__lunar">正月廿六 周六</div>
+                        </div>
+                        <div class="poster-two__col-mid">上城区钱江新城<small>中式秀禾婚礼</small></div>
+                        <div class="poster-two__col-right"><div class="poster-two__customer">吴女士</div><div class="poster-two__amount">¥1,400</div></div>
+                    </div>
+                    <div class="poster-two__row">
+                        <div class="poster-two__col-day">
+                            <div class="poster-two__day-line"><span class="poster-two__day">22日</span><span class="poster-two__tag poster-two__tag--biz">(商单)</span></div>
+                            <div class="poster-two__lunar">二月初四 周日</div>
+                        </div>
+                        <div class="poster-two__col-mid">余杭区未来科技城<small>企业年会主持</small></div>
+                        <div class="poster-two__col-right"><div class="poster-two__customer">某科技公司</div><div class="poster-two__amount">¥1,600</div></div>
+                    </div>
+                    <div class="poster-two__month">
+                        <span class="poster-two__month-name">—— 5月 ——</span>
+                        <span class="poster-two__month-sum">共计 1 单 · 预估 ¥1,400</span>
+                    </div>
+                    <div class="poster-two__row">
+                        <div class="poster-two__col-day">
+                            <div class="poster-two__day-line"><span class="poster-two__day">01日</span><span class="poster-two__tag poster-two__tag--order">(婚庆)</span></div>
+                            <div class="poster-two__lunar">三月十五 周五</div>
+                        </div>
+                        <div class="poster-two__col-mid">萧山区湘湖景区<small>全案定制婚礼</small></div>
+                        <div class="poster-two__col-right"><div class="poster-two__customer">沈先生</div><div class="poster-two__amount">¥1,400</div></div>
+                    </div>
+                    <div class="poster-two__month">
+                        <span class="poster-two__month-name">—— 6月 ——</span>
+                        <span class="poster-two__month-sum">共计 2 单 · 预估 ¥1,600</span>
+                    </div>
+                    <div class="poster-two__row">
+                        <div class="poster-two__col-day">
+                            <div class="poster-two__day-line"><span class="poster-two__day">06日</span><span class="poster-two__tag poster-two__tag--manual">(线下)</span></div>
+                            <div class="poster-two__lunar">四月廿一 周六</div>
+                        </div>
+                        <div class="poster-two__col-mid">拱墅区运河广场<small>线下档期</small></div>
+                        <div class="poster-two__col-right"><div class="poster-two__customer">自建档期</div><div class="poster-two__status">待履约</div></div>
+                    </div>
+                    <div class="poster-two__row">
+                        <div class="poster-two__col-day">
+                            <div class="poster-two__day-line"><span class="poster-two__day">20日</span><span class="poster-two__tag poster-two__tag--order">(婚庆)</span></div>
+                            <div class="poster-two__lunar">五月初六 周六</div>
+                        </div>
+                        <div class="poster-two__col-mid">西湖区龙井路<small>园景轻婚礼</small></div>
+                        <div class="poster-two__col-right"><div class="poster-two__customer">林女士</div><div class="poster-two__amount">¥1,600</div></div>
+                    </div>
+                </div>
+                <div class="poster-two__foot">生成于 2026-12-18 10:30 · 仅供内部核对使用</div>
+            </div>
+        </div>
+        <div class="poster-tagline">独立开关：显示场地与套餐 / 显示客户姓名 / 显示预估收入</div>
+    </section>
+
+</div>
+
+<div class="pv-toast" id="pv-toast"></div>
+
+<script>
+(function () {
+    'use strict';
+
+    var TODAY = '2026-12-18';
+
+    /* ============================================================
+     * 月历数据：2026-12 六态展示（含农历短标、商单叠加、今天）
+     * tone: available | booked | reserved | locked | unavailable
+     * 1..17 为历史（无占档显示 past）
+     * ============================================================ */
+    var LUNAR_2026_12 = ['廿三','廿四','廿五','廿六','廿七','廿八','廿九','三十','冬月','初二','初三','初四','初五','初六','初七','初八','初九','初十','十一','十二','十三','十四','十五','十六','十七','十八','十九','二十','廿一','廿二','廿三'];
+    var GRID = {};
+    function setDay(day, tone, opts) {
+        var o = opts || {};
+        GRID[day] = {
+            tone: tone,
+            lunar: LUNAR_2026_12[day - 1],
+            isLunarMonth: day === 9,
+            hasCommercial: !!o.biz,
+            statusName: o.statusName || ({
+                available: '可预约', booked: '已预约', reserved: '内部预留',
+                locked: '已锁定', unavailable: '不可约', past: '历史日期'
+            }[tone]),
+            microLabel: o.microLabel !== undefined ? o.microLabel : ({
+                available: '可约', booked: '已约', reserved: '预留',
+                locked: '锁定', unavailable: '不可约', past: ''
+            }[tone]),
+            remark: o.remark || '',
+            orders: o.orders || []
+        };
+    }
+    // 历史：无占档日
+    for (var d = 1; d <= 17; d += 1) setDay(d, 'past');
+    // 历史两笔已完成单
+    setDay(5, 'booked', { statusName: '已预约', remark: '历史已完成单 · 仅查看', orders: [
+        { title: '西湖区文三路 1 号', meta: '轻奢森系婚礼主持 · 联系人：陈女士', tag: '已完成', tagClass: 'success' }
+    ]});
+    setDay(12, 'booked', { statusName: '已预约', orders: [
+        { title: '滨江区江南大道 88 号', meta: '户外草坪婚礼 · 联系人：周先生', tag: '已完成', tagClass: 'success' }
+    ]});
+    // 未来
+    setDay(18, 'available', { statusName: '可预约' });
+    setDay(19, 'booked', { biz: true, remark: '同日婚庆单 + 商单已占', orders: [
+        { title: '上城区钱江新城 66 号', meta: '中式秀禾婚礼 · 联系人：吴女士', tag: '待服务', tagClass: 'success' },
+        { title: '余杭区未来科技城', meta: '企业年会主持 · 商单', tag: '商单', tagClass: 'primary' }
+    ]});
+    setDay(20, 'booked', { orders: [
+        { title: '萧山区湘湖景区', meta: '全案定制婚礼 · 联系人：沈先生', tag: '服务中', tagClass: 'info' }
+    ]});
+    setDay(21, 'reserved', { orders: [
+        { title: '西湖区龙井路', meta: '线下档期 · 待履约', tag: '待履约', tagClass: 'neutral' }
+    ]});
+    setDay(22, 'locked', { orders: [
+        { title: '拱墅区运河广场', meta: '临时锁 · 有效期内', tag: '锁定', tagClass: 'info' }
+    ]});
+    setDay(23, 'unavailable');
+    setDay(24, 'available');
+    setDay(25, 'available', { biz: true, orders: [
+        { title: '临平区艺尚小镇', meta: '商单 · 拍摄统筹', tag: '商单', tagClass: 'primary' }
+    ]});
+    setDay(26, 'reserved');
+    setDay(27, 'booked', { orders: [
+        { title: '上城区西湖大道', meta: '轻奢婚礼主持 · 联系人：李女士', tag: '预占', tagClass: 'info' }
+    ]});
+    setDay(28, 'unavailable');
+    setDay(29, 'unavailable');
+    setDay(30, 'available');
+    setDay(31, 'available');
+
+    // 2026-12-01 是周二；日历首格偏移 2（周日、周一留空）
+    var FIRST_WEEKDAY = 2;
+    var DAYS_IN_MONTH = 31;
+    var selectedDay = 18;
+    var calMonth = 12;
+    var calYear = 2026;
+
+    var calGrid = document.getElementById('cal-grid');
+    var calTitle = document.getElementById('cal-title');
+    var dayTitle = document.getElementById('day-title');
+    var daySub = document.getElementById('day-sub');
+    var dayCard = document.getElementById('day-card');
+    var dayExtra = document.getElementById('day-extra');
+
+    var WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+
+    function weekdayOf(year, month, day) {
+        var dt = new Date(year, month - 1, day);
+        return WEEKDAYS[dt.getDay()];
+    }
+
+    function buildGrid() {
+        if (!calGrid) return;
+        var monthOffset = calMonth === 12 ? FIRST_WEEKDAY : (new Date(calYear, calMonth - 1, 1).getDay());
+        var days = new Date(calYear, calMonth, 0).getDate();
+        var html = '';
+        for (var i = 0; i < monthOffset; i += 1) html += '<div class="cell"></div>';
+        for (var day = 1; day <= days; day += 1) {
+            html += '<div class="cell">' + tileHtml(calYear, calMonth, day) + '</div>';
+        }
+        calGrid.innerHTML = html;
+    }
+
+    function tileHtml(year, month, day) {
+        var isDec = year === 2026 && month === 12;
+        var info;
+        if (isDec) {
+            info = GRID[day];
+        } else {
+            // 其它月份：仅示意稀疏可约 + 当前日期后默认可约、当前日期前历史
+            var dtStr = year + '-' + String(month).padStart(2, '0') + '-' + String(day).padStart(2, '0');
+            var isPast = dtStr < TODAY;
+            var isToday = dtStr === TODAY;
+            info = {
+                tone: isPast ? 'past' : 'available',
+                lunar: '农历' + day,
+                isLunarMonth: false,
+                hasCommercial: false,
+                statusName: isPast ? '历史日期' : '可预约',
+                microLabel: isPast ? '' : '可约',
+                remark: '',
+                orders: []
+            };
+        }
+        var cls = ['tile', 'is-' + info.tone];
+        var isPast = info.tone === 'past' || info.isPast;
+        if (info.tone === 'past' && info.hasCommercial) cls.push('is-past-occupied');
+        if (info.tone === 'booked' && isPast) cls.push('is-past-occupied');
+        var isToday = year === 2026 && month === 12 && day === 18;
+        if (isToday) cls.push('is-today');
+        var isSelected = isDec && day === selectedDay;
+        if (isSelected) cls.push('is-selected');
+        var topBadge = '';
+        if (info.hasCommercial) topBadge = '<span class="tile__biz">商</span>';
+        else if (isToday) topBadge = '<span class="tile__today">今</span>';
+        var stateLabel = info.microLabel ? '<span class="tile__state">' + info.microLabel + '</span>' : '<span class="tile__state" style="visibility:hidden">-</span>';
+        var aria = month + ' 月 ' + day + ' 日，' + info.statusName + (isToday ? '，今天' : '') + (info.hasCommercial ? '，含商单' : '');
+        return '<button type="button" class="' + cls.join(' ') + '" data-cal-day="' + day + '" aria-label="' + aria + '">' +
+            topBadge +
+            '<span class="tile__day t-num">' + day + '</span>' +
+            '<span class="tile__lunar' + (info.isLunarMonth ? ' is-lunar-month' : '') + '">' + info.lunar + '</span>' +
+            stateLabel +
+        '</button>';
+    }
+
+    function toneToneClass(tone) {
+        if (tone === 'available') return 'success';
+        if (tone === 'booked') return 'danger';
+        if (tone === 'reserved' || tone === 'locked') return 'info';
+        if (tone === 'unavailable') return 'neutral';
+        return 'neutral';
+    }
+
+    function renderDayDetail() {
+        if (!dayCard) return;
+        var isDec = calYear === 2026 && calMonth === 12;
+        var info = isDec ? GRID[selectedDay] : (function () {
+            var dtStr = calYear + '-' + String(calMonth).padStart(2, '0') + '-' + String(selectedDay).padStart(2, '0');
+            var isPast = dtStr < TODAY;
+            return {
+                tone: isPast ? 'past' : 'available',
+                lunar: '农历' + selectedDay,
+                hasCommercial: false,
+                statusName: isPast ? '历史日期' : '可预约',
+                microLabel: isPast ? '' : '可约',
+                remark: '',
+                orders: []
+            };
+        })();
+        dayTitle.textContent = calMonth + ' 月 ' + selectedDay + ' 日';
+        daySub.textContent = (isDec ? info.lunar : '农历' + selectedDay) + ' · ' + weekdayOf(calYear, calMonth, selectedDay);
+
+        var isFutureOrToday = isDec && selectedDay >= 18;
+        var toneClass = toneToneClass(info.tone);
+        var tags = '<span class="stag stag--' + toneClass + '">' + info.statusName + '</span>';
+        if (info.hasCommercial) tags += '<span class="stag stag--primary stag--plain">商单已占</span>';
+
+        var actions = '';
+        if (isFutureOrToday && info.tone === 'available') {
+            actions += '<button type="button" class="mbtn" data-demo-action="设为不可约">设为不可约</button>';
+            actions += '<button type="button" class="mbtn mbtn--ink" data-demo-action="录正常单">录正常单</button>';
+            actions += '<button type="button" class="mbtn mbtn--gold" data-demo-action="录商单">录商单</button>';
+        } else if (isFutureOrToday && info.tone === 'unavailable') {
+            actions += '<button type="button" class="mbtn" data-demo-action="恢复可预约">恢复可预约</button>';
+            actions += '<button type="button" class="mbtn mbtn--ink" data-demo-action="录正常单">录正常单</button>';
+        } else if (isFutureOrToday && info.orders.length) {
+            actions += '<button type="button" class="mbtn mbtn--gold" data-demo-action="现场开工">现场开工（' + info.orders.length + '）</button>';
+        }
+
+        dayCard.innerHTML =
+            '<div class="day-card__tags">' + tags + '</div>' +
+            (info.remark ? '<div class="day-card__remark">' + info.remark + '</div>' : '') +
+            (actions ? '<div class="day-card__actions">' + actions + '</div>' : '') +
+            (!isFutureOrToday ? '<span class="day-card__hint">历史日期仅可查看，不可调整档期或录单</span>' : '');
+
+        var extra = '';
+        info.orders.forEach(function (o) {
+            extra += '<div class="quick-order">' +
+                '<div class="quick-order__body"><span class="quick-order__title">' + o.title + '</span><span class="quick-order__meta">' + o.meta + '</span></div>' +
+                '<div class="quick-order__tags"><span class="stag stag--' + o.tagClass + '">' + o.tag + '</span></div>' +
+            '</div>';
+        });
+        if (!info.orders.length && isFutureOrToday) {
+            extra = '<div class="empty-box">该日暂无服务安排</div>';
+        }
+        dayExtra.innerHTML = extra;
+    }
+
+    if (calGrid) {
+        buildGrid();
+        renderDayDetail();
+        calGrid.addEventListener('click', function (e) {
+            var btn = e.target.closest('[data-cal-day]');
+            if (!btn) return;
+            selectedDay = Number(btn.getAttribute('data-cal-day'));
+            buildGrid();
+            renderDayDetail();
+        });
+        dayCard.addEventListener('click', function (e) {
+            var btn = e.target.closest('[data-demo-action]');
+            if (btn) toast('预览演示：' + btn.getAttribute('data-demo-action'));
+        });
+    }
+
+    var monthNames = ['1 月', '2 月', '3 月', '4 月', '5 月', '6 月', '7 月', '8 月', '9 月', '10 月', '11 月', '12 月'];
+    function stepMonth(delta) {
+        var next = calMonth + delta;
+        var nextYear = calYear;
+        if (next < 1) { next = 12; nextYear -= 1; }
+        if (next > 12) { next = 1; nextYear += 1; }
+        calMonth = next; calYear = nextYear;
+        calTitle.textContent = calYear + ' 年 ' + calMonth + ' 月';
+        var maxDay = new Date(calYear, calMonth, 0).getDate();
+        selectedDay = Math.min(selectedDay, maxDay);
+        buildGrid();
+        renderDayDetail();
+    }
+    var prevBtn = document.getElementById('cal-prev');
+    var nextBtn = document.getElementById('cal-next');
+    var todayBtn = document.getElementById('cal-today');
+    if (prevBtn) prevBtn.addEventListener('click', function () { stepMonth(-1); });
+    if (nextBtn) nextBtn.addEventListener('click', function () { stepMonth(1); });
+    if (todayBtn) todayBtn.addEventListener('click', function () {
+        calYear = 2026; calMonth = 12; selectedDay = 18;
+        calTitle.textContent = '2026 年 12 月';
+        buildGrid();
+        renderDayDetail();
+    });
+
+    /* ============================================================
+     * 全年列表数据（2026 全年：婚庆 + 商单 + 线下）
+     * ============================================================ */
+    var YEAR_DATA = [
+        {
+            month: 1, label: '1月',
+            items: [
+                { kind: 'order', date: '2026-01-08', day: '08', lunar: '冬月二十 周四', tag: '婚庆', venue: '西湖区文三路 1 号', service: '轻奢森系婚礼主持', customer: '陈女士', amount: 1600, status: '已完成' },
+                { kind: 'order', date: '2026-01-18', day: '18', lunar: '冬月三十 周日', tag: '婚庆', venue: '滨江区江南大道 88 号', service: '户外草坪婚礼', customer: '周先生', amount: 1600, status: '已完成' }
+            ]
+        },
+        {
+            month: 3, label: '3月',
+            items: [
+                { kind: 'order', date: '2026-03-14', day: '14', lunar: '正月廿六 周六', tag: '婚庆', venue: '上城区钱江新城 66 号', service: '中式秀禾婚礼', customer: '吴女士', amount: 1600, status: '已完成' },
+                { kind: 'commercial', date: '2026-03-22', day: '22', lunar: '二月初四 周日', tag: '商单', venue: '余杭区未来科技城', service: '企业年会主持', customer: '某科技公司', amount: 1800, status: '已完成' }
+            ]
+        },
+        {
+            month: 5, label: '5月',
+            items: [
+                { kind: 'order', date: '2026-05-01', day: '01', lunar: '三月十五 周五', tag: '婚庆', venue: '萧山区湘湖景区', service: '全案定制婚礼', customer: '沈先生', amount: 2400, status: '已完成' }
+            ]
+        },
+        {
+            month: 6, label: '6月',
+            items: [
+                { kind: 'manual', date: '2026-06-06', day: '06', lunar: '四月廿一 周六', tag: '线下', venue: '拱墅区运河广场', service: '线下档期', customer: '自建档期', amount: 0, hasAmount: false, status: '待履约' },
+                { kind: 'order', date: '2026-06-20', day: '20', lunar: '五月初六 周六', tag: '婚庆', venue: '西湖区龙井路', service: '园景轻婚礼', customer: '林女士', amount: 2200, status: '已完成' }
+            ]
+        },
+        {
+            month: 9, label: '9月',
+            items: [
+                { kind: 'order', date: '2026-09-12', day: '12', lunar: '八月初二 周六', tag: '婚庆', venue: '临平区艺尚小镇', service: '轻奢婚礼主持', customer: '赵先生', amount: 2000, status: '已完成' },
+                { kind: 'commercial', date: '2026-09-26', day: '26', lunar: '八月十六 周六', tag: '商单', venue: '上城区湖滨商圈', service: '品牌发布会主持', customer: '某品牌方', amount: 2600, status: '已完成' }
+            ]
+        },
+        {
+            month: 12, label: '12月',
+            items: [
+                { kind: 'order', date: '2026-12-19', day: '19', lunar: '冬月十一 周六', tag: '婚庆', venue: '上城区钱江新城 66 号', service: '中式秀禾婚礼', customer: '吴女士', amount: 1800, status: '待服务' },
+                { kind: 'commercial', date: '2026-12-19', day: '19', lunar: '冬月十一 周六', tag: '商单', venue: '余杭区未来科技城', service: '企业年会主持', customer: '某科技公司', amount: 2000, status: '待服务' },
+                { kind: 'order', date: '2026-12-20', day: '20', lunar: '冬月十二 周日', tag: '婚庆', venue: '萧山区湘湖景区', service: '全案定制婚礼', customer: '沈先生', amount: 2400, status: '服务中' },
+                { kind: 'order', date: '2026-12-21', day: '21', lunar: '冬月十三 周一', tag: '线下', venue: '西湖区龙井路', service: '线下档期', customer: '自建档期', amount: 0, hasAmount: false, status: '待履约' },
+                { kind: 'order', date: '2026-12-25', day: '25', lunar: '冬月十七 周五', tag: '商单', venue: '临平区艺尚小镇', service: '商单 · 拍摄统筹', customer: '某传媒', amount: 2200, status: '待服务' },
+                { kind: 'order', date: '2026-12-27', day: '27', lunar: '冬月十九 周日', tag: '预占', venue: '上城区西湖大道', service: '轻奢婚礼主持', customer: '李女士', amount: 1800, status: '预占' }
+            ]
+        }
+    ];
+
+    var yearState = { showIncome: true, scope: 'all', biz: 'all' };
+    var yearMonthsEl = document.getElementById('year-months');
+    var metricTotal = document.getElementById('metric-total');
+    var metricUpcoming = document.getElementById('metric-upcoming');
+    var metricIncome = document.getElementById('metric-income');
+
+    function formatIncome(n) {
+        var num = Math.round((Number(n) || 0) * 100) / 100;
+        var parts = num.toFixed(2).split('.');
+        var intPart = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+        var dec = parts[1].replace(/0+$/, '');
+        return dec ? intPart + '.' + dec : intPart;
+    }
+    function round2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
+
+    function computeYear() {
+        var months = [];
+        var totalCount = 0, upcoming = 0, totalIncome = 0;
+        YEAR_DATA.forEach(function (g) {
+            var items = g.items.filter(function (it) {
+                if (yearState.biz === 'commercial' && it.kind !== 'commercial') return false;
+                if (yearState.biz === 'normal' && it.kind === 'commercial') return false;
+                if (yearState.scope === 'upcoming' && it.date < TODAY) return false;
+                return true;
+            });
+            if (!items.length) return;
+            var income = 0;
+            items.forEach(function (it) {
+                if (it.hasAmount === false) return;
+                income += Number(it.amount || 0);
+                if (it.date >= TODAY) upcoming += 1;
+            });
+            income = round2(income);
+            months.push({ month: g.month, label: g.label, items: items, income: income, count: items.length });
+            totalCount += items.length;
+            totalIncome = round2(totalIncome + income);
+        });
+        return { months: months, totalCount: totalCount, upcoming: upcoming, totalIncome: totalIncome };
+    }
+
+    function renderYear() {
+        if (!yearMonthsEl) return;
+        var res = computeYear();
+        metricTotal.textContent = String(res.totalCount);
+        metricUpcoming.textContent = String(res.upcoming);
+        metricIncome.textContent = yearState.showIncome ? ('¥' + formatIncome(res.totalIncome)) : '****';
+
+        if (!res.months.length) {
+            yearMonthsEl.innerHTML = '<div class="empty-box">当前筛选无结果<br>试试放宽时间范围或业务类型</div>';
+            return;
+        }
+        var html = '';
+        res.months.forEach(function (g) {
+            html += '<div class="month-group">';
+            html += '<div class="month-head"><span class="month-head__rule"></span><span class="month-head__title t-num">2026年' + g.month + '月</span><span class="month-head__rule"></span></div>';
+            html += '<div class="month-sub"><span class="month-sub__stat t-num">共计 ' + g.count + ' 单</span>' +
+                (yearState.showIncome && g.income > 0 ? '<span class="month-sub__income t-num">预估 ¥' + formatIncome(g.income) + '</span>' : '') +
+                '</div>';
+            html += '<div class="month-card">';
+            g.items.forEach(function (it) {
+                var isPast = it.date < TODAY;
+                var tagClass = it.kind === 'commercial' ? 'is-commercial' : (it.kind === 'manual' ? 'is-manual' : (it.tag === '预占' ? 'is-reserved' : 'is-order'));
+                html += '<div class="row' + (isPast ? ' is-past' : '') + '">';
+                html += '<div class="row__left"><div class="row__date-line"><span class="row__day t-num">' + it.day + '日</span><span class="row__tag ' + tagClass + '">' + it.tag + '</span></div><span class="row__lunar">' + it.lunar + '</span></div>';
+                html += '<div class="row__mid"><span class="row__venue">' + it.venue + '</span><span class="row__service">' + it.service + '</span></div>';
+                html += '<div class="row__right"><span class="row__customer">' + it.customer + '</span>';
+                if (yearState.showIncome && it.hasAmount !== false) {
+                    html += '<span class="row__amount t-num">¥' + formatIncome(it.amount) + '</span>';
+                } else {
+                    html += '<span class="row__status">' + it.status + '</span>';
+                }
+                html += '</div></div>';
+            });
+            html += '</div></div>';
+        });
+        yearMonthsEl.innerHTML = html;
+    }
+
+    var yearEye = document.getElementById('year-eye');
+    var eyeShow = document.getElementById('eye-show');
+    var eyeHide = document.getElementById('eye-hide');
+    if (yearEye) {
+        yearEye.addEventListener('click', function () {
+            yearState.showIncome = !yearState.showIncome;
+            eyeShow.hidden = !yearState.showIncome;
+            eyeHide.hidden = yearState.showIncome;
+            yearEye.setAttribute('aria-label', yearState.showIncome ? '隐藏金额' : '显示金额');
+            renderYear();
+        });
+    }
+    var scopeChips = document.getElementById('scope-chips');
+    var bizChips = document.getElementById('biz-chips');
+    if (scopeChips) {
+        scopeChips.addEventListener('click', function (e) {
+            var btn = e.target.closest('[data-scope]');
+            if (!btn) return;
+            yearState.scope = btn.getAttribute('data-scope');
+            Array.prototype.forEach.call(scopeChips.children, function (b) {
+                b.classList.toggle('is-on', b === btn);
+            });
+            renderYear();
+        });
+    }
+    if (bizChips) {
+        bizChips.addEventListener('click', function (e) {
+            var btn = e.target.closest('[data-biz]');
+            if (!btn) return;
+            yearState.biz = btn.getAttribute('data-biz');
+            Array.prototype.forEach.call(bizChips.children, function (b) {
+                b.classList.toggle('is-on', b === btn);
+            });
+            renderYear();
+        });
+    }
+    renderYear();
+
+    /* ============================================================
+     * 顶部：主题切换 + 4 屏切换 + 跨屏快捷跳转
+     * ============================================================ */
+    var themeButtons = document.querySelectorAll('[data-theme-btn]');
+    function applyTheme(theme) {
+        Array.prototype.forEach.call(document.querySelectorAll('.mp-shell'), function (shell) {
+            shell.classList.remove('scheme-light', 'scheme-dark');
+            shell.classList.add('scheme-' + theme);
+        });
+        Array.prototype.forEach.call(themeButtons, function (b) {
+            b.classList.toggle('is-on', b.getAttribute('data-theme-btn') === theme);
+        });
+    }
+    Array.prototype.forEach.call(themeButtons, function (b) {
+        b.addEventListener('click', function () {
+            applyTheme(b.getAttribute('data-theme-btn'));
+        });
+    });
+
+    var viewButtons = document.querySelectorAll('.pv-view-btn');
+    var stages = document.querySelectorAll('.stage');
+    function switchView(view) {
+        Array.prototype.forEach.call(viewButtons, function (b) {
+            b.classList.toggle('is-on', b.getAttribute('data-view') === view);
+        });
+        Array.prototype.forEach.call(stages, function (s) {
+            s.classList.toggle('is-on', s.getAttribute('data-view') === view);
+        });
+    }
+    Array.prototype.forEach.call(viewButtons, function (b) {
+        b.addEventListener('click', function () {
+            switchView(b.getAttribute('data-view'));
+        });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-jump]'), function (btn) {
+        btn.addEventListener('click', function () {
+            switchView(btn.getAttribute('data-jump'));
+        });
+    });
+
+    var pvToast = document.getElementById('pv-toast');
+    var toastTimer = null;
+    function toast(msg) {
+        if (!pvToast) return;
+        pvToast.textContent = msg;
+        pvToast.classList.add('is-on');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { pvToast.classList.remove('is-on'); }, 1800);
+    }
+})();
+</script>
+</body>
+</html>

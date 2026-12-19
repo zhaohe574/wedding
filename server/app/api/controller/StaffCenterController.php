@@ -572,6 +572,23 @@ class StaffCenterController extends BaseApiController
         return $this->data($result);
     }
 
+    /**
+     * @notes 全年档期列表（有效订单 + 商单 + 历史线下档期，按月分组与预估收入）
+     */
+    public function scheduleYearList()
+    {
+        if (!$this->checkFeatureSwitch()) {
+            return $this->fail('服务人员中心已关闭');
+        }
+
+        $params = (new StaffCenterValidate())->get()->goCheck('scheduleYearList');
+        $result = StaffCenterLogic::scheduleYearList($this->userId, $params);
+        if (empty($result) && StaffCenterLogic::getError()) {
+            return $this->fail(StaffCenterLogic::getError());
+        }
+        return $this->data($result);
+    }
+
     public function manualScheduleAdd()
     {
         if (!$this->checkFeatureSwitch()) return $this->fail('服务人员中心已关闭');

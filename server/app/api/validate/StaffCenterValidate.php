@@ -379,6 +379,11 @@ class StaffCenterValidate extends BaseValidate
         return $this->only(['year', 'page_no', 'page_size']);
     }
 
+    public function sceneScheduleYearList(): StaffCenterValidate
+    {
+        return $this->only(['year', 'biz_scope']);
+    }
+
     public function sceneOrderLists(): StaffCenterValidate
     {
         return $this->only(['status', 'biz_scope', 'keyword', 'page_no', 'page_size']);

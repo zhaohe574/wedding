@@ -1,8 +1,8 @@
 {
-  "generated_at": "2026-12-17T00:59:03.416Z",
+  "generated_at": "2026-12-18T03:25:42.189Z",
   "base": "/api",
   "controller_count": 32,
-  "endpoint_count": 380,
+  "endpoint_count": 381,
   "client_endpoint_count": 278,
   "endpoints": [
     {
@@ -1741,6 +1741,16 @@
       "path": "/api/staff_center/scheduleBookedYear",
       "controller": "StaffCenter",
       "action": "scheduleBookedYear",
+      "auth": true,
+      "client": false,
+      "source": "app/api/controller/StaffCenterController.php"
+    },
+    {
+      "id": "staff_center.scheduleYearList",
+      "method": "ANY",
+      "path": "/api/staff_center/scheduleYearList",
+      "controller": "StaffCenter",
+      "action": "scheduleYearList",
       "auth": true,
       "client": false,
       "source": "app/api/controller/StaffCenterController.php"

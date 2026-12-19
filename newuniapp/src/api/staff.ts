@@ -69,6 +69,81 @@ export function getStaffScheduleMonth(params: { year: number; month: number }) {
     return request.get<any>('/staff_center/scheduleMonth', params, { auth: true, silent: true })
 }
 
+export interface StaffScheduleYearItem {
+    uid: string
+    kind: 'order' | 'commercial' | 'manual'
+    order_id: number
+    manual_schedule_id: number
+    order_sn: string
+    service_date: string
+    month: number
+    day: number
+    order_status: number
+    status_label: string
+    tag_label: string
+    is_commercial: boolean
+    is_reserved: boolean
+    is_past: boolean
+    venue_text: string
+    region_text: string
+    service_title: string
+    customer_name: string
+    amount: number
+    has_amount: boolean
+    remark: string
+}
+
+export interface StaffScheduleYearMonthGroup {
+    month: number
+    label: string
+    order_count: number
+    normal_count: number
+    commercial_count: number
+    manual_count: number
+    income: number
+    items: StaffScheduleYearItem[]
+}
+
+export interface StaffScheduleYearStaffInfo {
+    id: number
+    name: string
+    avatar: string
+    category_name: string
+    mobile: string
+}
+
+export interface StaffScheduleYearSummary {
+    total_count: number
+    normal_count: number
+    commercial_count: number
+    manual_count: number
+    upcoming_count: number
+    total_income: number
+    active_months: number
+}
+
+export interface StaffScheduleYearResponse {
+    year: number
+    biz_scope: 'all' | 'normal' | 'commercial'
+    today: string
+    server_now: number
+    staff: StaffScheduleYearStaffInfo
+    months: StaffScheduleYearMonthGroup[]
+    summary: StaffScheduleYearSummary
+    available_years: number[]
+}
+
+/** @endpoint staff_center.scheduleYearList */
+export function getStaffScheduleYearList(params?: {
+    year?: number
+    biz_scope?: 'all' | 'normal' | 'commercial'
+}) {
+    return request.get<StaffScheduleYearResponse>('/staff_center/scheduleYearList', params || {}, {
+        auth: true,
+        silent: true
+    })
+}
+
 export interface StaffScheduleSetStatusParams {
     date: string
     status: 0 | 1

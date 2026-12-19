@@ -130,8 +130,11 @@
                 "navigationStyle": "custom",
                 // #endif
                 // #ifdef H5
-                "navigationBarTitleText": "我的"
+                "navigationBarTitleText": "我的",
                 // #endif
+                // 下拉刷新与滚动交给 page-shell 内置 scroll-view（:pull-refresh）
+                "enablePullDownRefresh": false,
+                "disableScroll": true
             }
         },
         {
@@ -328,7 +331,8 @@
                         // #ifdef H5
                         "navigationBarTitleText": "我的收藏",
                         // #endif
-                        "enablePullDownRefresh": false
+                        "enablePullDownRefresh": false,
+                        "disableScroll": true
                     },
                     "meta": { "auth": true }
                 },
@@ -369,7 +373,8 @@
                         // #ifdef H5
                         "navigationBarTitleText": "我的出资",
                         // #endif
-                        "enablePullDownRefresh": false
+                        "enablePullDownRefresh": false,
+                        "disableScroll": true
                     },
                     "meta": { "auth": true }
                 }
@@ -726,6 +731,20 @@
                         // #ifdef H5
                         "navigationBarTitleText": "我的档期"
                         // #endif
+                    },
+                    "meta": { "auth": true }
+                },
+                {
+                    "path": "pages/schedule-year/schedule-year",
+                    "style": {
+                        // #ifndef H5
+                        "navigationStyle": "custom",
+                        // #endif
+                        // #ifdef H5
+                        "navigationBarTitleText": "全年档期",
+                        // #endif
+                        "enablePullDownRefresh": false,
+                        "disableScroll": true
                     },
                     "meta": { "auth": true }
                 },

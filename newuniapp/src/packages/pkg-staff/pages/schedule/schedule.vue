@@ -11,7 +11,27 @@
         />
 
         <view v-else class="page-wrap schedule">
-            <!-- 月份切换 -->
+            <!-- 顶部视图切换分段栏 -->
+            <view class="page-pad view-switch-wrap">
+                <view class="view-switch">
+                    <view class="view-switch__item is-active">
+                        <tn-icon name="calendar" :size="26" class="view-switch__icon" />
+                        <text class="view-switch__text">日历视图</text>
+                    </view>
+                    <view
+                        class="view-switch__item"
+                        hover-class="is-pressed"
+                        aria-role="button"
+                        aria-label="切换到全年列表"
+                        @tap="goScheduleYear"
+                    >
+                        <tn-icon name="menu" :size="26" class="view-switch__icon" />
+                        <text class="view-switch__text">全年列表</text>
+                    </view>
+                </view>
+            </view>
+
+            <!-- 月份切换与快速跳转栏 -->
             <view class="month">
                 <view
                     hover-class="is-pressed"
@@ -20,59 +40,80 @@
                     aria-role="button"
                     @tap="prevMonth"
                 >
-                    <!-- v1 u-icon → v2 tn-icon：arrow-left → left -->
-                    <tn-icon
-                        name="left"
-                        :size="32"
-                        class="month__icon"
-                        aria-hidden="true"
-                    />
+                    <tn-icon name="left" :size="32" class="month__icon" aria-hidden="true" />
                 </view>
-                <text class="month__text">{{ year }} 年 {{ month }} 月</text>
-                <view
-                    hover-class="is-pressed"
-                    class="month__nav hit-88"
-                    aria-label="下一个月"
-                    aria-role="button"
-                    @tap="nextMonth"
+                <picker
+                    class="month__picker"
+                    mode="date"
+                    fields="month"
+                    :value="monthPickerValue"
+                    start="2020-01"
+                    end="2035-12"
+                    @change="onPickMonth"
                 >
-                    <!-- v1 u-icon → v2 tn-icon：arrow-right → right -->
-                    <tn-icon
-                        name="right"
-                        :size="32"
-                        class="month__icon"
-                        aria-hidden="true"
-                    />
+                    <view class="month__center">
+                        <text class="month__text">{{ year }} 年 {{ month }} 月</text>
+                        <tn-icon name="down-arrow" :size="20" class="month__caret" />
+                    </view>
+                </picker>
+                <view class="month__right">
+                    <view
+                        v-if="!isCurrentMonth"
+                        class="month__today hit-88"
+                        hover-class="is-pressed"
+                        aria-role="button"
+                        aria-label="回到本月"
+                        @tap="goCurrentMonth"
+                    >
+                        <text class="month__today-text">本月</text>
+                    </view>
+                    <view
+                        hover-class="is-pressed"
+                        class="month__nav hit-88"
+                        aria-label="下一个月"
+                        aria-role="button"
+                        @tap="nextMonth"
+                    >
+                        <tn-icon name="right" :size="32" class="month__icon" aria-hidden="true" />
+                    </view>
                 </view>
             </view>
 
-            <!-- 汇总 -->
+            <!-- 月度汇总条 -->
             <view class="summary">
                 <view class="summary__item">
                     <rolling-number
-                        class="summary__num"
+                        class="summary__num summary__num--available"
                         :value="statNum(summary.available_days)"
                     />
                     <text class="summary__label">可预约</text>
                 </view>
                 <view class="summary__item">
-                    <rolling-number class="summary__num" :value="statNum(summary.occupied_days)" />
+                    <rolling-number
+                        class="summary__num summary__num--occupied"
+                        :value="statNum(summary.occupied_days)"
+                    />
                     <text class="summary__label">已占用</text>
                 </view>
                 <view class="summary__item">
                     <rolling-number
-                        class="summary__num"
+                        class="summary__num summary__num--unavailable"
                         :value="statNum(summary.unavailable_days)"
                     />
                     <text class="summary__label">不可约</text>
                 </view>
                 <view class="summary__item">
                     <rolling-number
-                        class="summary__num"
+                        class="summary__num summary__num--pending"
                         :value="statNum(summary.pending_service_count ?? pendingOrders.length)"
                     />
                     <text class="summary__label">待服务</text>
                 </view>
+            </view>
+            <view v-if="statNum(summary.commercial_count) > 0" class="summary-biz">
+                <text class="summary-biz__text">
+                    本月含 {{ statNum(summary.commercial_count) }} 笔商单
+                </text>
             </view>
 
             <!-- 候补名单快捷入口 -->
@@ -86,10 +127,16 @@
                 <view class="waitlist-entry__left">
                     <tn-icon name="clock" :size="28" class="waitlist-entry__icon" />
                     <text class="waitlist-entry__title">候补名单</text>
+                    <text
+                        v-if="pendingWaitlistCount > 0"
+                        class="waitlist-entry__badge t-num"
+                    >
+                        {{ pendingWaitlistCount }}
+                    </text>
                     <text class="waitlist-entry__desc">
                         {{
                             pendingWaitlistCount > 0
-                                ? `${pendingWaitlistCount} 条待通知候补，档期释放后可通知客户`
+                                ? `${pendingWaitlistCount} 条待通知候补`
                                 : '查看客户候补与释放通知状态'
                         }}
                     </text>
@@ -124,60 +171,78 @@
                     <view class="grid">
                         <view
                             v-for="(cell, i) in cells"
-                            :key="i"
+                            :key="cell.day ? cell.date : `empty-${i}`"
                             class="cell"
                             :class="{ 'is-empty': !cell.day }"
                         >
-                            <template v-if="cell.day">
-                                <view
-                                    hover-class="is-pressed"
-                                    class="cell__inner"
-                                    :class="[
-                                        `is-${cell.tone}`,
-                                        {
-                                            'is-today': cell.isToday,
-                                            'is-selected': cell.date === selected
-                                        }
-                                    ]"
-                                    :aria-label="`${month} 月 ${cell.day} 日，${toneLabel(
-                                        cell.tone
-                                    )}${cell.isToday ? '，今天' : ''}${
-                                        cell.hasCommercial ? '，含商单' : ''
-                                    }`"
-                                    @tap="pickDate(cell.date || '')"
+                            <view
+                                v-if="cell.day"
+                                hover-class="is-pressed"
+                                class="tile"
+                                :class="[
+                                    `is-${cell.tone}`,
+                                    {
+                                        'is-today': cell.isToday,
+                                        'is-selected': cell.date === selected,
+                                        'is-past-occupied':
+                                            cell.isPast &&
+                                            ['booked', 'reserved', 'locked'].includes(
+                                                cell.tone || ''
+                                            )
+                                    }
+                                ]"
+                                :aria-label="`${month} 月 ${cell.day} 日，${toneLabel(
+                                    cell.tone
+                                )}${cell.isToday ? '，今天' : ''}${
+                                    cell.hasCommercial ? '，含商单' : ''
+                                }`"
+                                @tap="pickDate(cell.date || '')"
+                            >
+                                <text v-if="cell.hasCommercial" class="tile__biz">商</text>
+                                <text v-else-if="cell.isToday" class="tile__today">今</text>
+                                <text class="tile__day">{{ cell.day }}</text>
+                                <text
+                                    class="tile__lunar"
+                                    :class="{ 'is-lunar-month': cell.isLunarMonth }"
                                 >
-                                    <text class="cell__day">{{ cell.day }}</text>
-                                    <view
-                                        v-if="cell.tone !== 'none' || cell.hasCommercial"
-                                        class="cell__dots"
-                                    >
-                                        <view v-if="cell.tone !== 'none'" class="cell__dot" />
-                                        <view
-                                            v-if="cell.hasCommercial"
-                                            class="cell__dot cell__dot--commercial"
-                                        />
-                                    </view>
-                                </view>
-                            </template>
+                                    {{ cell.lunarText }}
+                                </text>
+                                <text v-if="cell.microLabel" class="tile__state">
+                                    {{ cell.microLabel }}
+                                </text>
+                            </view>
                         </view>
                     </view>
 
                     <!-- 图例 -->
                     <view class="legend">
-                        <view v-for="l in LEGEND" :key="l.tone" class="legend__item">
-                            <view class="legend__dot" :class="`is-${l.tone}`" />
-                            <text class="legend__text">{{ l.label }}</text>
+                        <view v-for="l in CALENDAR_LEGEND" :key="l.tone" class="legend__item">
+                            <text class="legend__chip" :class="`is-${l.tone}`">{{ l.chip }}</text>
+                            <text class="legend__label">{{ l.label }}</text>
                         </view>
                     </view>
                 </view>
 
                 <!-- 选中日操作与详情 -->
                 <view class="page-pad detail">
-                    <section-header :title="selected || '选择日期'" :subtitle="selectedInfo" />
+                    <section-header :title="selectedDateTitle" :subtitle="selectedLunarWeek" />
 
                     <base-card v-if="selected" compact class="day-card">
                         <view class="day-card__top">
-                            <text class="day-card__state">{{ selectedInfo || '无档期记录' }}</text>
+                            <view class="day-card__tags">
+                                <status-tag
+                                    :label="selectedStatusLabel"
+                                    :tone="selectedStatusTone"
+                                    size="sm"
+                                />
+                                <status-tag
+                                    v-if="selectedHasCommercial"
+                                    label="商单已占"
+                                    tone="primary"
+                                    size="sm"
+                                    :dot="false"
+                                />
+                            </view>
                             <text v-if="selectedRecord?.remark" class="day-card__remark">{{
                                 selectedRecord.remark
                             }}</text>
@@ -239,9 +304,7 @@
                         >
                             <view class="manual">
                                 <view class="manual__head">
-                                    <text class="manual__title">{{
-                                        m.service_name || '线下档期'
-                                    }}</text>
+                                    <text class="manual__title">{{ m.service_name || '线下档期' }}</text>
                                     <status-tag
                                         :label="m.status_desc || '线下档期'"
                                         :tone="manualStatusTone(m)"
@@ -251,17 +314,13 @@
                                 <text v-if="m.customer_name || m.customer_mobile" class="manual__meta">
                                     客户：{{ m.customer_name || '未填写'
                                     }}{{
-                                        m.customer_mobile
-                                            ? ` · ${maskMobile(m.customer_mobile)}`
-                                            : ''
+                                        m.customer_mobile ? ` · ${maskMobile(m.customer_mobile)}` : ''
                                     }}
                                 </text>
                                 <text v-if="m.region_name || m.service_address" class="manual__meta">
                                     地点：{{ [m.region_name, m.service_address].filter(Boolean).join(' ') }}
                                 </text>
-                                <text v-if="m.remark" class="manual__meta">
-                                    备注：{{ m.remark }}
-                                </text>
+                                <text v-if="m.remark" class="manual__meta"> 备注：{{ m.remark }} </text>
                                 <view
                                     v-if="
                                         Number(m.can_complete) === 1 ||
@@ -306,20 +365,27 @@
                             :key="o.order_id || o.id"
                             compact
                         >
-                            <view
-                                hover-class="is-pressed"
-                                class="order"
-                                @tap="goOrderDetail(o)"
-                            >
+                            <view hover-class="is-pressed" class="order" @tap="goOrderDetail(o)">
                                 <view class="order__body">
-                                    <text class="order__sn">{{ o.order_sn }}</text>
-                                    <text class="order__meta">{{
-                                        o.package_summary ||
-                                        o.package_name ||
-                                        o.item_type_desc ||
-                                        '服务订单'
+                                    <text class="order__title">{{
+                                        o.venue_text || o.package_summary || o.package_name || '服务订单'
                                     }}</text>
-                                    <text v-if="o.collection_text" class="order__meta">{{ o.collection_text }}</text>
+                                    <text
+                                        v-if="
+                                            o.venue_text &&
+                                            o.package_summary &&
+                                            o.venue_text !== o.package_summary
+                                        "
+                                        class="order__meta"
+                                    >
+                                        {{ o.package_summary }}
+                                    </text>
+                                    <text v-if="o.contact_name" class="order__meta">
+                                        联系人：{{ o.contact_name }}
+                                    </text>
+                                    <text v-if="o.collection_text" class="order__meta">
+                                        {{ o.collection_text }}
+                                    </text>
                                 </view>
                                 <view class="order__tags">
                                     <status-tag
@@ -372,7 +438,7 @@
                                 @tap="pickDate(String(m.schedule_date || ''))"
                             >
                                 <view class="order__body">
-                                    <text class="order__sn">{{
+                                    <text class="order__title">{{
                                         `${m.schedule_date || ''} · ${m.service_name || '线下档期'}`
                                     }}</text>
                                     <text v-if="m.customer_name || m.service_address" class="order__meta">
@@ -402,13 +468,13 @@
 /**
  * 服务人员：我的档期（月历、档期状态开关与线下档期管理）。
  *
- * 数据来自 /staff_center/scheduleMonth，返回 { year, month, schedules{}, month_summary, pending_service_orders[], manual_schedules[] }。
+ * 数据来自 /staff_center/scheduleMonth，返回 { year, month, schedules{}, month_summary,
+ * pending_service_orders[], month_orders[], manual_schedules[], today, server_now }。
  */
 import { computed, ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onShow } from '@dcloudio/uni-app'
 import {
     ORDER_STATUS_TONE,
-    SCHEDULE_STATUS_NAME_MAP,
     ScheduleStatus,
     resolveTone
 } from '@shared/contracts'
@@ -424,6 +490,14 @@ import { useStaffGuard } from '@/composables/useStaffGuard'
 import { resolveErrorView } from '@/utils/resolveErrorView'
 import { navigate } from '@/utils/link'
 import { toast } from '@/composables/useToast'
+import {
+    CALENDAR_LEGEND,
+    classifyCalendarCell,
+    formatLunarWeek,
+    isCommercialOrder,
+    isCommercialRowOccupied,
+    isExpiredLockRecord
+} from './schedule-state'
 
 const {
     guardPhase,
@@ -436,13 +510,6 @@ const {
 } = useStaffGuard(() => load(true))
 
 const WEEK = ['日', '一', '二', '三', '四', '五', '六']
-const LEGEND = [
-    { tone: 'available', label: '可预约' },
-    { tone: 'booked', label: '已预约' },
-    { tone: 'locked', label: '锁定·预留' },
-    { tone: 'unavailable', label: '不可约' },
-    { tone: 'commercial', label: '商单' }
-]
 
 const now = new Date()
 const year = ref(now.getFullYear())
@@ -469,12 +536,31 @@ function onPrimary() {
     }
 }
 
+function pad(n: number) {
+    return String(n).padStart(2, '0')
+}
+
+function localTodayStr(): string {
+    const d = new Date()
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+/** 服务端时钟基准：优先取接口返回，兜底本地 */
+const serverToday = ref(localTodayStr())
+const serverNow = ref(Math.floor(Date.now() / 1000))
+const todayStr = computed(() => serverToday.value)
+
+const monthPickerValue = computed(() => `${year.value}-${pad(month.value)}`)
+const isCurrentMonth = computed(() => monthPickerValue.value === todayStr.value.slice(0, 7))
+
 /** 档期状态中文词（读屏 + 图例一致，不只靠颜色） */
 function toneLabel(tone?: string) {
     if (tone === 'available') return '可预约'
     if (tone === 'booked') return '已预约'
-    if (tone === 'locked') return '锁定·预留'
+    if (tone === 'reserved') return '内部预留'
+    if (tone === 'locked') return '已锁定'
     if (tone === 'unavailable') return '不可约'
+    if (tone === 'past') return '历史日期'
     return '无安排'
 }
 
@@ -482,20 +568,10 @@ const scheduleMap = ref<Record<string, any>>({})
 const commercialMap = ref<Record<string, any>>({})
 const summary = ref<Record<string, number>>({})
 const pendingOrders = ref<any[]>([])
+const monthOrders = ref<any[]>([])
 const manualSchedules = ref<any[]>([])
 const pendingWaitlistCount = ref(0)
 const selected = ref('')
-
-function pad(n: number) {
-    return String(n).padStart(2, '0')
-}
-
-function getTodayStr(): string {
-    const d = new Date()
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-}
-
-const todayStr = computed(() => getTodayStr())
 
 /** 汇总数字：rolling-number 只接受有限数，缺字段时落 0 */
 function statNum(value: unknown): number {
@@ -538,24 +614,6 @@ function normalizeSchedules(raw: unknown): Record<string, any> {
     return map
 }
 
-function isCommercialOrder(o: any): boolean {
-    return Boolean(o?.is_commercial) || Number(o?.order_type) === 4
-}
-
-/** 仅已占用（BOOKED / RESERVED / LOCKED 或带 order_id）的商单行才算占档，已释放回 AVAILABLE 且 order_id=0 的不算 */
-function isCommercialRowOccupied(row: any): boolean {
-    if (!row || typeof row !== 'object') return false
-    const status = Number(row.status)
-    if (
-        status === ScheduleStatus.BOOKED ||
-        status === ScheduleStatus.RESERVED ||
-        status === ScheduleStatus.LOCKED
-    ) {
-        return true
-    }
-    return Number(row.order_id || 0) > 0
-}
-
 /** 兼容服务端返回 { "YYYY-MM-DD": row } 对象或数组形态，仅保留已占用的日期 */
 function normalizeCommercialSchedules(raw: unknown): Record<string, any> {
     const map: Record<string, any> = {}
@@ -582,60 +640,136 @@ function normalizeCommercialSchedules(raw: unknown): Record<string, any> {
     return map
 }
 
-function toneOf(status?: number): string {
-    if (status === ScheduleStatus.AVAILABLE) return 'available'
-    if (status === ScheduleStatus.BOOKED) return 'booked'
-    if (status === ScheduleStatus.LOCKED) return 'locked'
-    if (status === ScheduleStatus.RESERVED) return 'locked'
-    if (status === ScheduleStatus.UNAVAILABLE) return 'unavailable'
-    return 'none'
-}
+const ordersByDate = computed(() => {
+    const map: Record<string, any[]> = {}
+    for (const order of monthOrders.value) {
+        const d = String(order?.service_date || '')
+        if (!d) continue
+        if (!map[d]) map[d] = []
+        map[d].push(order)
+    }
+    return map
+})
+
+const manualsByDate = computed(() => {
+    const map: Record<string, any[]> = {}
+    for (const item of manualSchedules.value) {
+        const d = String(item?.schedule_date || '')
+        if (!d) continue
+        if (!map[d]) map[d] = []
+        map[d].push(item)
+    }
+    return map
+})
 
 const cells = computed(() => {
     const first = new Date(year.value, month.value - 1, 1)
     const startWeekday = first.getDay()
     const daysInMonth = new Date(year.value, month.value, 0).getDate()
-    const currentToday = getTodayStr()
 
     const result: Array<{
         day?: number
         date?: string
         tone?: string
+        microLabel?: string
+        statusName?: string
+        isPast?: boolean
         isToday?: boolean
         hasCommercial?: boolean
+        lunarText?: string
+        isLunarMonth?: boolean
     }> = []
     for (let i = 0; i < startWeekday; i += 1) result.push({})
     for (let d = 1; d <= daysInMonth; d += 1) {
         const date = `${year.value}-${pad(month.value)}-${pad(d)}`
-        const row = scheduleMap.value[date]
+        const lunar = formatLunarWeek(date)
+        const state = classifyCalendarCell({
+            date,
+            today: todayStr.value,
+            serverNow: serverNow.value,
+            record: scheduleMap.value[date] || null,
+            commercialRecord: commercialMap.value[date] || null,
+            orders: ordersByDate.value[date] || [],
+            manualSchedules: manualsByDate.value[date] || []
+        })
         result.push({
             day: d,
             date,
-            tone: toneOf(row ? Number(row.status) : undefined),
-            isToday: date === currentToday,
-            hasCommercial:
-                Boolean(commercialMap.value[date]) ||
-                pendingOrders.value.some(
-                    (o) => String(o.service_date || '') === date && isCommercialOrder(o)
-                )
+            tone: state.tone,
+            microLabel: state.microLabel,
+            statusName: state.statusName,
+            isPast: state.isPast,
+            isToday: state.isToday,
+            hasCommercial: state.hasCommercial,
+            lunarText: lunar.shortLunar || '',
+            isLunarMonth: lunar.isLunarMonth
         })
     }
     return result
 })
 
-const selectedRecord = computed(() => (selected.value ? scheduleMap.value[selected.value] || null : null))
-
-const selectedCommercialRecord = computed(() =>
-    selected.value ? commercialMap.value[selected.value] || null : null
+const selectedRecord = computed(() =>
+    selected.value ? scheduleMap.value[selected.value] || null : null
 )
+
+const selectedCell = computed(() => {
+    if (!selected.value) return null
+    const hit = cells.value.find((c) => c.date === selected.value)
+    if (hit) return hit
+    const lunar = formatLunarWeek(selected.value)
+    const state = classifyCalendarCell({
+        date: selected.value,
+        today: todayStr.value,
+        serverNow: serverNow.value,
+        record: scheduleMap.value[selected.value] || null,
+        commercialRecord: commercialMap.value[selected.value] || null,
+        orders: ordersByDate.value[selected.value] || [],
+        manualSchedules: manualsByDate.value[selected.value] || []
+    })
+    return {
+        date: selected.value,
+        tone: state.tone,
+        microLabel: state.microLabel,
+        statusName: state.statusName,
+        isPast: state.isPast,
+        isToday: state.isToday,
+        hasCommercial: state.hasCommercial,
+        lunarText: lunar.shortLunar || '',
+        isLunarMonth: lunar.isLunarMonth
+    }
+})
+
+const selectedDateTitle = computed(() => {
+    if (!selected.value) return '选择日期'
+    const hit = /^\d{4}-(\d{2})-(\d{2})$/.exec(selected.value)
+    if (!hit) return selected.value
+    return `${Number(hit[1])}月${Number(hit[2])}日`
+})
+
+const selectedLunarWeek = computed(() =>
+    selected.value ? formatLunarWeek(selected.value).lunarWeekText : ''
+)
+
+const selectedStatusLabel = computed(() => {
+    const cell = selectedCell.value
+    if (!cell) return '可预约'
+    if (cell.tone === 'past') return '历史日期'
+    return cell.statusName || toneLabel(cell.tone)
+})
+
+const selectedStatusTone = computed<'neutral' | 'info' | 'success' | 'danger' | 'warning'>(() => {
+    const tone = selectedCell.value?.tone
+    if (tone === 'available') return 'success'
+    if (tone === 'booked') return 'danger'
+    if (tone === 'reserved' || tone === 'locked') return 'info'
+    return 'neutral'
+})
 
 const selectedManualSchedules = computed(() =>
     manualSchedules.value.filter((m) => String(m.schedule_date || '') === selected.value)
 )
 
-const selectedOrders = computed(() =>
-    pendingOrders.value.filter((o) => String(o.service_date || '') === selected.value)
-)
+const selectedOrders = computed(() => ordersByDate.value[selected.value] || [])
 
 const selectedNormalOrders = computed(() =>
     selectedOrders.value.filter((o) => !isCommercialOrder(o))
@@ -646,17 +780,11 @@ const selectedCommercialOrders = computed(() =>
 )
 
 const selectedHasCommercial = computed(
-    () => Boolean(selectedCommercialRecord.value) || selectedCommercialOrders.value.length > 0
+    () =>
+        Boolean(selectedCell.value?.hasCommercial) ||
+        (selected.value ? Boolean(commercialMap.value[selected.value]) : false) ||
+        selectedCommercialOrders.value.length > 0
 )
-
-const selectedInfo = computed(() => {
-    if (!selected.value) return ''
-    const rec = selectedRecord.value
-    const base = !rec
-        ? '可预约（默认空闲）'
-        : (SCHEDULE_STATUS_NAME_MAP as Record<number, string>)[Number(rec.status)] || ''
-    return selectedHasCommercial.value ? `${base} · 商单已占` : base
-})
 
 const isSelectedFutureOrToday = computed(
     () => !!selected.value && selected.value >= todayStr.value
@@ -687,7 +815,8 @@ const selectedIsNormalFree = computed(() => {
     const rec = selectedRecord.value
     if (!rec) return true
     return (
-        Number(rec.status) === ScheduleStatus.AVAILABLE &&
+        (Number(rec.status) === ScheduleStatus.AVAILABLE ||
+            isExpiredLockRecord(rec, serverNow.value)) &&
         Number(rec.order_id || 0) === 0 &&
         Number(rec.manual_schedule_id || 0) === 0
     )
@@ -705,7 +834,9 @@ function manualStatusTone(m: any): 'info' | 'success' | 'neutral' {
     return 'info'
 }
 
-const startCount = computed(() => selectedOrders.value.filter(o => Number(o.can_staff_start) === 1).length)
+const startCount = computed(
+    () => selectedOrders.value.filter((o) => Number(o.can_staff_start) === 1).length
+)
 
 function orderStatusLabel(o: any) {
     return String(o?.fulfillment_text || o?.order_status_desc || o?.status_desc || '待服务')
@@ -726,27 +857,51 @@ function goWaitlist() {
     navigate({ path: '/packages/pkg-staff/pages/waitlist/waitlist' })
 }
 
-async function load(forceGuard = false, targetDate = '') {
+function goScheduleYear() {
+    if (!guardAllowed.value) return
+    uni.redirectTo({
+        url: `/packages/pkg-staff/pages/schedule-year/schedule-year?year=${year.value}`
+    })
+}
+
+let loadSeq = 0
+
+async function load(forceGuard = false, targetDate = '', silent = false) {
     if (!(await verify(forceGuard))) return
-    loading.value = true
+    const seq = ++loadSeq
+    const reqYear = year.value
+    const reqMonth = month.value
+    if (!silent) loading.value = true
     error.value = false
     try {
-        const res = await getStaffScheduleMonth({ year: year.value, month: month.value })
-        scheduleMap.value = normalizeSchedules((res as any)?.schedules)
-        commercialMap.value = normalizeCommercialSchedules(
-            (res as any)?.commercial_schedules
-        )
-        summary.value = (res as any)?.month_summary || {}
-        pendingOrders.value = Array.isArray((res as any)?.pending_service_orders)
-            ? (res as any).pending_service_orders
-            : []
-        manualSchedules.value = Array.isArray((res as any)?.manual_schedules)
-            ? (res as any).manual_schedules
-            : []
-        pendingWaitlistCount.value = Number((res as any)?.pending_waitlist_count ?? 0)
+        const res: any = await getStaffScheduleMonth({ year: reqYear, month: reqMonth })
+        if (seq !== loadSeq) return
 
-        const monthPrefix = `${year.value}-${pad(month.value)}-`
-        const curToday = getTodayStr()
+        scheduleMap.value = normalizeSchedules(res?.schedules)
+        commercialMap.value = normalizeCommercialSchedules(res?.commercial_schedules)
+        summary.value = res?.month_summary || {}
+        pendingOrders.value = Array.isArray(res?.pending_service_orders)
+            ? res.pending_service_orders
+            : []
+        monthOrders.value = Array.isArray(res?.month_orders)
+            ? res.month_orders
+            : Array.isArray(res?.pending_service_orders)
+              ? res.pending_service_orders
+              : []
+        manualSchedules.value = Array.isArray(res?.manual_schedules)
+            ? res.manual_schedules
+            : []
+        pendingWaitlistCount.value = Number(res?.pending_waitlist_count ?? 0)
+
+        serverToday.value =
+            typeof res?.today === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(res.today)
+                ? res.today
+                : localTodayStr()
+        const sn = Number(res?.server_now)
+        serverNow.value = Number.isFinite(sn) && sn > 0 ? sn : Math.floor(Date.now() / 1000)
+
+        const monthPrefix = `${reqYear}-${pad(reqMonth)}-`
+        const curToday = serverToday.value
         if (targetDate && targetDate.startsWith(monthPrefix)) {
             selected.value = targetDate
         } else if (selected.value && selected.value.startsWith(monthPrefix)) {
@@ -757,10 +912,11 @@ async function load(forceGuard = false, targetDate = '') {
             selected.value = `${monthPrefix}01`
         }
     } catch (e) {
+        if (seq !== loadSeq) return
         rawError.value = e
         error.value = true
     } finally {
-        loading.value = false
+        if (seq === loadSeq) loading.value = false
     }
 }
 
@@ -916,7 +1072,70 @@ function nextMonth() {
     void load()
 }
 
-onLoad(() => void load())
+function onPickMonth(e: any) {
+    if (!guardAllowed.value) return
+    const value = String(e?.detail?.value || '')
+    const hit = /^(\d{4})-(\d{2})$/.exec(value)
+    if (!hit) return
+    const nextYear = Number(hit[1])
+    const nextMonth = Number(hit[2])
+    if (!nextYear || !nextMonth) return
+    year.value = nextYear
+    month.value = nextMonth
+    selected.value = ''
+    void load()
+}
+
+function goCurrentMonth() {
+    if (!guardAllowed.value) return
+    const hit = /^(\d{4})-(\d{2})/.exec(todayStr.value)
+    if (!hit) return
+    year.value = Number(hit[1])
+    month.value = Number(hit[2])
+    selected.value = ''
+    void load()
+}
+
+let shownOnce = false
+
+onLoad((options: any) => {
+    const dateParam = typeof options?.date === 'string' ? options.date.trim() : ''
+    const hitDate = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateParam)
+    if (hitDate) {
+        const y = Number(hitDate[1])
+        const m = Number(hitDate[2])
+        if (y >= 2020 && y <= 2035 && m >= 1 && m <= 12) {
+            year.value = y
+            month.value = m
+            selected.value = dateParam
+        }
+    } else {
+        const y = Number(options?.year)
+        const m = Number(options?.month)
+        if (
+            Number.isInteger(y) &&
+            y >= 2020 &&
+            y <= 2035 &&
+            Number.isInteger(m) &&
+            m >= 1 &&
+            m <= 12
+        ) {
+            year.value = y
+            month.value = m
+        }
+    }
+    void load()
+})
+
+onShow(() => {
+    if (!shownOnce) {
+        shownOnce = true
+        return
+    }
+    if (guardAllowed.value) {
+        void load(false, selected.value, true)
+    }
+})
 </script>
 
 <style lang="scss" scoped>
@@ -925,12 +1144,59 @@ onLoad(() => void load())
     /* 高度由 page-shell 承担：再写 100vh 会多出一个导航条的高度 */
 }
 
+/* ---------------- 顶部视图切换分段栏 ---------------- */
+.view-switch-wrap {
+    padding-top: var(--sp-2);
+}
+
+.view-switch {
+    display: flex;
+    gap: 6rpx;
+    padding: 6rpx;
+    border-radius: var(--r-pill);
+    background: var(--c-surface-2);
+    border: 1rpx solid var(--c-line);
+
+    &__item {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: var(--sp-1);
+        height: 64rpx;
+        border-radius: var(--r-pill);
+        color: var(--c-ink-2);
+        font-size: var(--fs-xs);
+        font-weight: var(--fw-medium);
+
+        &.is-active {
+            background: var(--c-active-bg);
+            color: var(--c-active-fg);
+            font-weight: var(--fw-semibold);
+        }
+    }
+
+    &__icon {
+        color: var(--c-ink-2);
+    }
+
+    &__item.is-active &__icon {
+        color: var(--c-active-fg);
+    }
+
+    &__text {
+        line-height: var(--lh-none);
+        white-space: nowrap;
+    }
+}
+
+/* ---------------- 月份切换与快速跳转栏 ---------------- */
 .month {
     display: flex;
     align-items: center;
-    justify-content: center;
-    gap: var(--sp-4);
-    padding: var(--sp-3) var(--sp-4) var(--sp-2);
+    gap: var(--sp-1);
+    padding: var(--sp-2) var(--sp-4) 0;
 
     &__nav {
         display: flex;
@@ -938,7 +1204,6 @@ onLoad(() => void load())
         justify-content: center;
         width: 88rpx;
         height: 88rpx;
-        margin: calc(-1 * var(--sp-2));
         border-radius: var(--r-pill);
         flex-shrink: 0;
 
@@ -951,23 +1216,68 @@ onLoad(() => void load())
         color: var(--c-ink-2);
     }
 
+    &__picker {
+        flex: 1;
+        min-width: 0;
+    }
+
+    &__center {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6rpx;
+        height: 72rpx;
+        border-radius: var(--r-pill);
+    }
+
     &__text {
-        min-width: 220rpx;
         text-align: center;
         font-size: var(--fs-lg);
-        font-weight: 500;
+        font-weight: var(--fw-semibold);
         color: var(--c-ink);
+        line-height: var(--lh-none);
+    }
+
+    &__caret {
+        color: var(--c-ink-3);
+        flex-shrink: 0;
+    }
+
+    &__right {
+        display: flex;
+        align-items: center;
+        gap: 4rpx;
+        flex-shrink: 0;
+    }
+
+    &__today {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        height: 56rpx;
+        padding: 0 16rpx;
+        border-radius: var(--r-pill);
+        background: var(--c-brand-bg);
+    }
+
+    &__today-text {
+        font-size: var(--fs-20);
+        font-weight: var(--fw-medium);
+        color: var(--c-brand-text);
+        line-height: var(--lh-none);
+        white-space: nowrap;
     }
 }
 
-/* P2 §3-4：四格数字条改为 v2 stats 的「降级版式」。
-   为什么降级：v2 stats 用 --fs-number（64rpx 衬线大字）是给「1,280 场 / 98%」这种三四位数用的，
-   本处是**月内天数计数（1–2 位）**，64rpx 会显得空；01 §3.1 也明确「--fs-number 禁止用于非金额数字」。
-   所以：数字 --fs-xl 衬线 + 标签 --fs-xs，靠竖线分层、**不加卡片底**（与 v2 stats 一致）。 */
+/* ---------------- 月度汇总条 ---------------- */
 .summary {
     display: flex;
-    margin: 0 var(--sp-4);
+    margin: var(--sp-2) var(--sp-4) 0;
     padding: var(--sp-3) 0;
+    border-radius: var(--r-lg);
+    border: 1rpx solid var(--c-card-border);
+    background: var(--c-surface);
+    box-shadow: var(--shadow-card);
 
     &__item {
         flex: 1;
@@ -977,7 +1287,6 @@ onLoad(() => void load())
         align-items: center;
         gap: var(--sp-1);
 
-        /* 四格之间 1rpx 竖线，替代原来的卡片底分层 */
         & + & {
             border-left: 1rpx solid var(--c-line);
         }
@@ -988,8 +1297,23 @@ onLoad(() => void load())
         font-size: var(--fs-xl);
         font-weight: var(--fw-semibold);
         line-height: var(--lh-tight);
-        color: var(--c-brand-text);
         font-variant-numeric: tabular-nums;
+
+        &--available {
+            color: var(--c-success);
+        }
+
+        &--occupied {
+            color: var(--c-danger);
+        }
+
+        &--unavailable {
+            color: var(--c-neutral);
+        }
+
+        &--pending {
+            color: var(--c-brand-text);
+        }
     }
 
     &__label {
@@ -997,6 +1321,22 @@ onLoad(() => void load())
         color: var(--c-ink-2);
         line-height: var(--lh-body);
         white-space: nowrap;
+    }
+}
+
+.summary-biz {
+    display: flex;
+    justify-content: flex-end;
+    margin: var(--sp-1) var(--sp-4) 0;
+
+    &__text {
+        padding: 4rpx 14rpx;
+        border-radius: var(--r-pill);
+        background: var(--c-brand-bg);
+        font-size: var(--fs-20);
+        font-weight: var(--fw-medium);
+        line-height: var(--lh-none);
+        color: var(--c-brand-text);
     }
 }
 
@@ -1031,6 +1371,20 @@ onLoad(() => void load())
         color: var(--c-ink);
     }
 
+    &__badge {
+        flex-shrink: 0;
+        min-width: 32rpx;
+        height: 32rpx;
+        padding: 0 8rpx;
+        border-radius: var(--r-pill);
+        background: var(--c-danger);
+        color: var(--c-on-danger);
+        font-size: var(--fs-20);
+        font-weight: var(--fw-semibold);
+        line-height: 32rpx;
+        text-align: center;
+    }
+
     &__desc {
         flex: 1;
         min-width: 0;
@@ -1048,6 +1402,7 @@ onLoad(() => void load())
     }
 }
 
+/* ---------------- 月历 ---------------- */
 .calendar {
     margin: var(--sp-3) var(--sp-4) 0;
     padding: var(--sp-2) var(--sp-2) 0;
@@ -1063,7 +1418,7 @@ onLoad(() => void load())
     padding: var(--sp-2) 0;
 
     &__item {
-        flex: 1;
+        width: 14.2857%;
         text-align: center;
         font-size: var(--fs-xs);
         color: var(--c-ink-3);
@@ -1077,108 +1432,158 @@ onLoad(() => void load())
 
 .cell {
     width: 14.2857%;
-    height: 96rpx;
+    padding: 4rpx;
+    box-sizing: border-box;
+
+    &.is-empty {
+        min-height: 112rpx;
+    }
+}
+
+.tile {
+    position: relative;
+    width: 100%;
+    min-height: 112rpx;
+    border-radius: var(--r-16);
+    border: 1rpx solid transparent;
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
+    gap: 4rpx;
+    box-sizing: border-box;
 
-    &__inner {
-        position: relative;
-        width: 100%;
-        max-width: 88rpx;
-        height: 88rpx;
-        border: 1rpx solid transparent;
-        border-radius: var(--r-pill);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        box-sizing: border-box;
+    &__biz {
+        position: absolute;
+        top: 4rpx;
+        right: 4rpx;
+        background: var(--c-brand);
+        color: var(--c-on-brand);
+        border-radius: var(--r-xs);
+        font-size: var(--fs-15);
+        padding: 2rpx 6rpx;
+        line-height: var(--lh-none);
+        font-weight: var(--fw-semibold);
+    }
 
-        &.is-today {
-            border-color: var(--c-control-border); /* 今天 1rpx 外框 ≥3:1 */
-        }
-
-        &.is-selected {
-            background: var(--c-active-bg);
-            border-color: var(--c-active-border);
-            /* 选中当日轻量弹性回弹：只动 transform，切格重挂动画自然重启 */
-            animation: cal-day-pop 260ms var(--ease-spring-soft) both;
-        }
-
-        &.is-selected .cell__day {
-            color: var(--c-active-fg);
-            font-weight: var(--fw-semibold);
-        }
+    &__today {
+        position: absolute;
+        top: 6rpx;
+        right: 8rpx;
+        font-size: var(--fs-15);
+        color: var(--c-brand-text);
+        line-height: var(--lh-none);
+        font-weight: var(--fw-semibold);
     }
 
     &__day {
-        font-size: var(--fs-xs);
+        font-family: var(--font-serif);
+        font-size: var(--fs-27);
+        font-weight: var(--fw-semibold);
+        line-height: var(--lh-none);
         color: var(--c-ink);
     }
 
-    &__dot {
-        width: 8rpx;
-        height: 8rpx;
-        border-radius: var(--r-pill);
+    &__lunar {
+        font-size: var(--fs-16);
+        line-height: var(--lh-none);
+        color: var(--c-ink-3);
+
+        &.is-lunar-month {
+            color: var(--c-brand-text);
+        }
     }
 
-    &__dots {
-        position: absolute;
-        bottom: 10rpx;
-        left: 50%;
-        transform: translateX(-50%);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 6rpx;
+    &__state {
+        font-size: var(--fs-16);
+        font-weight: var(--fw-medium);
+        line-height: var(--lh-none);
+        color: var(--c-ink-3);
     }
 
-    /* 形状编码：可约=实心点 / 已约=空心圈 / 锁定=斜线（不只靠颜色） */
-    &__inner.is-available &__dot {
-        background: var(--c-success);
-        border-radius: var(--r-pill);
+    /* 六态：单格浅底色块 + 边框 + 短字标，取代旧版小圆点 */
+    &.is-available {
+        background: var(--c-success-bg);
+        border-color: var(--c-success-border);
+
+        .tile__state {
+            color: var(--c-success);
+        }
     }
-    &__inner.is-booked &__dot {
+
+    &.is-booked {
+        background: var(--c-danger-bg);
+        border-color: var(--c-danger-border);
+
+        .tile__day,
+        .tile__state {
+            color: var(--c-danger);
+        }
+    }
+
+    &.is-reserved,
+    &.is-locked {
+        background: var(--c-info-bg);
+        border-color: var(--c-info-border);
+
+        .tile__day,
+        .tile__state {
+            color: var(--c-info);
+        }
+    }
+
+    &.is-unavailable {
+        background: var(--c-neutral-bg);
+        border-style: dashed;
+        border-color: var(--c-neutral-border);
+
+        .tile__day {
+            color: var(--c-ink-3);
+        }
+
+        .tile__state {
+            color: var(--c-neutral);
+        }
+    }
+
+    &.is-past {
         background: transparent;
-        border: 2rpx solid var(--c-danger);
-        border-radius: var(--r-pill);
-        width: 10rpx;
-        height: 10rpx;
-    }
-    &__inner.is-locked &__dot {
-        /* 批 1.5 F：锁定档从 --c-warning 改 --c-info（跨屏语义：query 的「紧张」才用琥珀） */
-        background: var(--c-info);
-        border-radius: 0;
-        transform: rotate(45deg);
-    }
-    &__inner.is-unavailable &__dot {
-        background: var(--c-ink-3);
-        width: 14rpx;
-        height: 4rpx;
-        border-radius: var(--r-pill);
+        border-color: transparent;
+        opacity: 0.38;
     }
 
-    /* 批 1.5 D：选中态状态点（墨黑底上语义色全部掉到 3:1 以下，统一换香槟金）
-       ⚠️ 这两条必须写在 is-available / is-booked / is-locked / is-unavailable 之后、.cell 块结束之前。
-       四条选择器同为 (0,3,0)，靠源序生效；写进 .is-selected 块内会被上面覆盖，
-       改完零变化且不报错。 */
-    &__inner.is-selected &__dot {
-        background: var(--c-brand-soft);
-        border-color: var(--c-brand-soft); /* 空心圈边框原为 --c-danger，墨黑底仅 2.77:1 */
-    }
-    /* (0,4,0) 稳赢：空心态填回透明，保住「空心圈=已约」的形状编码（色盲用户唯一通道） */
-    &__inner.is-selected.is-booked &__dot {
-        background: transparent;
+    &.is-past-occupied {
+        opacity: 0.72;
     }
 
-    /* 商单占用点：品牌金实心菱形，与 locked 的蓝色菱形同形不同色；源序放最后压过选中态金色 */
-    &__inner &__dot.cell__dot--commercial {
-        width: 8rpx;
-        height: 8rpx;
-        background: var(--c-brand);
-        border: none;
-        border-radius: 0;
-        transform: rotate(45deg);
+    &.is-today:not(.is-selected) {
+        box-shadow: inset 0 0 0 2rpx var(--c-brand);
+    }
+
+    /* 选中态：置于各状态规则之后，压过默认语义色 */
+    &.is-selected {
+        background: var(--c-active-bg);
+        border-style: solid;
+        border-color: var(--c-active-border);
+        opacity: 1;
+        animation: cal-day-pop 260ms var(--ease-spring-soft) both;
+
+        .tile__day {
+            color: var(--c-active-fg);
+        }
+
+        .tile__lunar {
+            color: var(--c-active-fg);
+            opacity: 0.76;
+        }
+
+        .tile__today {
+            color: var(--c-brand-soft);
+        }
+
+        .tile__state {
+            color: var(--c-brand-soft);
+        }
     }
 }
 
@@ -1186,8 +1591,9 @@ onLoad(() => void load())
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
-    gap: var(--sp-2) var(--sp-4);
-    padding: var(--sp-3) 0;
+    gap: var(--sp-2) var(--sp-3);
+    padding: var(--sp-3) var(--sp-1);
+
     &__item {
         display: flex;
         align-items: center;
@@ -1195,42 +1601,56 @@ onLoad(() => void load())
         min-height: 44rpx;
     }
 
-    &__dot {
-        width: 12rpx;
-        height: 12rpx;
-        border-radius: var(--r-pill);
+    &__chip {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 44rpx;
+        height: 36rpx;
+        padding: 0 6rpx;
+        border-radius: var(--r-xs);
+        border: 1rpx solid transparent;
+        font-size: var(--fs-15);
+        font-weight: var(--fw-semibold);
+        line-height: var(--lh-none);
+        box-sizing: border-box;
 
         &.is-available {
-            background: var(--c-success);
-            border-radius: var(--r-pill);
+            background: var(--c-success-bg);
+            border-color: var(--c-success-border);
+            color: var(--c-success);
         }
+
         &.is-booked {
-            background: transparent;
-            border: 2rpx solid var(--c-danger);
-            border-radius: var(--r-pill);
+            background: var(--c-danger-bg);
+            border-color: var(--c-danger-border);
+            color: var(--c-danger);
         }
-        &.is-locked {
-            /* 批 1.5 F：图例同步改 --c-info，漏改会出现「日历是蓝的、图例是琥珀的」 */
-            background: var(--c-info);
-            border-radius: 0;
-            transform: rotate(45deg);
+
+        &.is-reserved {
+            background: var(--c-info-bg);
+            border-color: var(--c-info-border);
+            color: var(--c-info);
         }
+
         &.is-unavailable {
-            background: var(--c-ink-3);
-            width: 14rpx;
-            height: 4rpx;
-            border-radius: var(--r-pill);
+            background: var(--c-neutral-bg);
+            border-style: dashed;
+            border-color: var(--c-neutral-border);
+            color: var(--c-neutral);
         }
+
         &.is-commercial {
             background: var(--c-brand);
-            border-radius: 0;
-            transform: rotate(45deg);
+            border-color: var(--c-brand);
+            color: var(--c-on-brand);
         }
     }
 
-    &__text {
-        font-size: var(--fs-xs);
-        color: var(--c-ink-3);
+    &__label {
+        font-size: var(--fs-20);
+        color: var(--c-ink-2);
+        line-height: var(--lh-none);
     }
 }
 
@@ -1248,10 +1668,11 @@ onLoad(() => void load())
         gap: var(--sp-1);
     }
 
-    &__state {
-        font-size: var(--fs-md);
-        font-weight: var(--fw-medium);
-        color: var(--c-ink);
+    &__tags {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--sp-1);
     }
 
     &__remark,
@@ -1333,8 +1754,10 @@ onLoad(() => void load())
         min-width: 0;
     }
 
-    &__sn {
-        font-size: var(--fs-xs);
+    &__title {
+        font-size: var(--fs-md);
+        font-weight: var(--fw-medium);
+        line-height: var(--lh-tight);
         color: var(--c-ink);
         overflow-wrap: anywhere;
     }
@@ -1364,14 +1787,6 @@ onLoad(() => void load())
     padding-top: var(--sp-2);
     padding-bottom: calc(var(--sp-5) + var(--safe-bottom));
 }
-/* 翻月纯图标 88rpx 热区 */
-.month__nav {
-    min-width: 88rpx;
-    min-height: 88rpx;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
 
 /* 日历选中日弹性回弹（轻量：0.9 → 1.04 → 1，260ms） */
 @keyframes cal-day-pop {
@@ -1387,7 +1802,7 @@ onLoad(() => void load())
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .cell__inner.is-selected {
+    .tile.is-selected {
         animation: none;
     }
 }
